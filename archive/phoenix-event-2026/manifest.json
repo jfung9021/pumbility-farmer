@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "archivedOnJapanDate": "2026-12-13",
+  "baseCommit": "01e60cc2dd2a7dbe248f9927067a398c1e552649",
+  "localOnly": true,
+  "installation": "manual-git-apply-only",
+  "generationId": "event-dd8e1ee7d79b0e246349444e",
+  "chartCount": 592,
+  "ratedCharts": 590,
+  "unratedCharts": 2,
+  "songCount": 80,
+  "eligibilityStatus": "provisional",
+  "sources": {
+    "official": {
+      "asOf": "2026-12-06T17:42:12.4946519+00:00",
+      "fetchedAtUtc": "2026-12-12T19:45:55.208371+00:00",
+      "mix": "Phoenix2"
+    },
+    "submitted": {
+      "asOf": "2026-11-28T07:14:29.962559Z",
+      "fetchedAtUtc": "2026-11-28T07:14:29.962559Z",
+      "mix": "Phoenix2"
+    }
+  },
+  "restorePaths": [
+    "app/local/phoenix2-event/event-tier-list.module.css",
+    "app/local/phoenix2-event/event-tier-list.tsx",
+    "app/local/phoenix2-event/page.tsx",
+    "config/fullmode-2026-qualifiers.json",
+    "config/phoenix2-event-songs.json",
+    "docs/phoenix2-event-scoring-implementation-plan.md",
+    "lib/event-qualifiers.ts",
+    "lib/local-phoenix2-event.ts",
+    "lib/phoenix2-event.ts",
+    "lib/tier-postprocessing.ts",
+    "package.json",
+    "phoenix2_event_scoring.py",
+    "scripts/build_phoenix2_event_scoring.py",
+    "tests/event-qualifiers.test.ts",
+    "tests/phoenix2-event.test.ts",
+    "tests/test_phoenix2_event_scoring.py"
+  ],
+  "sha256": {
+    ".gitattributes": "c0e7ba1cd6cc553d319beedb01a172cb770d92e01bb6c5c4e12b02a1fb9d59f3",
+    "implementation-plan.md": "4a5bdd0afa3a7c0219622fbdfc2d5dc1e4c900c7f7466557d9e82cb004a33c22",
+    "README.md": "f8683673a8fa788c20da6a5e4aa0eb0598429a0f3e983563a75cfb13c0e0e244",
+    "restore-local-page.patch": "f7a9b2b9a713defe0afa6a7d77a8a8b12687f2d7816318b90439e28f9024f3e1",
+    "snapshot/generations/event-dd8e1ee7d79b0e246349444e/event.json": "c0ab1c775edd82f659aea2a44ef6b7ad39c40b42bf3eb50d3697f3555ec1fff1",
+    "snapshot/generations/event-dd8e1ee7d79b0e246349444e/ratings.csv": "b5475f0b1d9dc57b11367a2a7ed9f433211a752f85874b54088d607cb958f90b",
+    "snapshot/generations/event-dd8e1ee7d79b0e246349444e/report.json": "befd12c228166b771c5891ba6ee79d7839b666a19042c32032ee8aef1caf02b2",
+    "snapshot/index.json": "1793b7e34bdfefb585afa14d71fecfbaa89b26728a47cc25d55e7d06f064b411"
+  }
+}
