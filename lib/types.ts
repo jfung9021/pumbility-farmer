@@ -110,7 +110,7 @@ export interface Level20ScoringWidthEvidence {
   version: 1;
   method: "level20-target-quantile-width-v1";
   group: string;
-  source: "stored-pre-tail" | "stored-final-width-pre-tail" | "stored-pre-tail-published-tie-block" | "stored-final-width-pre-tail-published-tie-block";
+  source: "stored-pre-tail" | "stored-final-width-pre-tail" | "stored-pre-tail-published-tie-block" | "stored-final-width-pre-tail-published-tie-block" | "stored-final-difficulty";
   original: Record<string, unknown> & Level20WidthValues;
   input: Level20WidthValues;
   final: Level20WidthValues;

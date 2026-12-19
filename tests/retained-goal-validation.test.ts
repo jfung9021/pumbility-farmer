@@ -51,3 +51,14 @@ test("retained payload rejects changed producer, support, means, uncertainty, go
     assert.throws(() => key === "full" ? validateRetainedAnalysisPayload(changed) : validateLevel20WidthPublicPayload(changed));
   }
 });
+
+test("retained width accepts final-difficulty evidence only when it matches the predecessor", () => {
+  const payload = load("compact");
+  const evidence = payload.singles.flatMap(row => row.scoringVariants?.sssplus?.scoringLevel20Width ?? []);
+  assert.ok(evidence.length > 0);
+  for (const point of evidence) point.source = "stored-final-difficulty";
+  assert.equal(validateLevel20WidthPublicPayload(payload), payload);
+
+  evidence[0].original.estimatedDifficulty! += .1;
+  assert.throws(() => validateLevel20WidthPublicPayload(payload), /final-difficulty inputs differ/);
+});

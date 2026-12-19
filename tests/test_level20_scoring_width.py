@@ -11,8 +11,9 @@ from level20_scoring_width import (FIELDS, GOALS, INTERVAL_METHOD, METHOD, NAMES
     POLICY, STAGE, apply_level20_scoring_width, distribution, recover_level20_scoring_width,
     source_values, validate_level20_scoring_width, validate_public_level20_scoring_width,
     width_parameters, width_value)
+from production_tiers import _finish_stage
 from sss_scoring import RANK_FIELDS, _composite, rank_variants
-from target_tail_policy import apply_tail_policy
+from target_tail_policy import apply_tail_policy, tail_value
 from tests.test_sssplus_tiers import row
 
 
@@ -135,6 +136,51 @@ class Level20WidthTests(unittest.TestCase):
         self.assertEqual(source, "stored-final-width-pre-tail")
         with self.assertRaises(ValueError):
             source_values({"estimatedDifficulty": 18.6})
+
+    def test_retained_width_uses_final_folder_values_when_pre_tail_order_inverts(self):
+        base = synthetic_base(41, goals=("sssplus",))
+        base["schemaVersion"] = 57
+        base["summary"]["method"]["retainedGoalProducer"] = {
+            "version": 1, "producer": "retained-goals-v1", "goals": ["general", "sssplus"],
+            "targetCohorts": 4, "targetBootstrapSamples": 200, "retiredTargetFits": 0,
+            "baseSchemaVersion": 48, "basePayloadSha256": "a" * 64, "clearingBootstrapSamples": 1000,
+        }
+        folder = [chart for chart in base["singles"] if chart["level"] == 20]
+        ordinary = folder[-2]["scoringVariants"]["sssplus"]
+        ordinary["scoringTailPolicy"].update(exceptionEligible=False, exceptionSelected=False)
+        ordinary_values, _ = source_values(ordinary)
+        for field, value in ordinary_values.items():
+            ordinary[field] = tail_value(value, 20)
+        exception = folder[-1]["scoringVariants"]["sssplus"]
+        exception["scoringTailPolicy"].update(
+            exceptionEligible=True, exceptionSelected=True, preTailDifficulty=22.75,
+            preTailDifficultyCi95Low=22.6, preTailDifficultyCi95High=22.9,
+        )
+        for field, value in zip(FIELDS, (22.75, 22.6, 22.9)):
+            exception[field] = tail_value(value, 20, exceptional=True)
+        self.assertGreater(exception["estimatedDifficulty"], ordinary["estimatedDifficulty"])
+        self.assertLess(source_values(exception)[0]["estimatedDifficulty"], ordinary_values["estimatedDifficulty"])
+
+        context = ({}, {}, {}, None, {"manifestSha256": "a" * 64}, None)
+        result = _finish_stage("retained-width", base, context, None, None, base["generatedAtUtc"])
+
+        self.assertEqual(recover_level20_scoring_width(result), base)
+        groups = result["summary"]["method"][NAMESPACE]["folders"]
+        parameters = groups["Single:sssplus:20"]
+        self.assertEqual(parameters["basis"], "folder")
+        self.assertIn("pre-tail-order-inversion", parameters["diagnostics"])
+        self.assertNotIn("pre-tail-order-inversion", groups["Double:sssplus:20"]["diagnostics"])
+        after = []
+        for chart in result["singles"]:
+            if chart["level"] != 20:
+                continue
+            metric = chart["scoringVariants"]["sssplus"]
+            evidence = metric["scoringLevel20Width"]
+            self.assertEqual(evidence["source"], "stored-final-difficulty")
+            self.assertEqual(evidence["input"], {field: evidence["original"][field] for field in FIELDS})
+            after.append((evidence["original"]["estimatedDifficulty"], metric["estimatedDifficulty"]))
+        self.assertEqual([value for _, value in sorted(after)], sorted(value for _, value in after))
+        self.assertEqual(median(value for _, value in after), 20.5)
 
     def test_deep_and_extreme_guards_require_existing_support_and_never_split_ties(self):
         values = [-1e8, -1e6, -1e5, -1e4, -1e3]+[19+i*.03 for i in range(96)]

@@ -126,8 +126,10 @@ function validateProjection(payload: AnalysisPayload, full: boolean) {
       && Array.isArray(p.extremeEligibleChartIds) && p.extremeEligibleChartIds.length<=1,"Incorrect level-20 tail limits.");
     for (const row of rows) {
       const s=obj(row.scoringVariants?.[goal]),e=obj(s.scoringLevel20Width),original=obj(e.original),input=obj(e.input);
+      const usesFinalDifficulty = payload.schemaVersion === 61 && e.source === "stored-final-difficulty";
       need(e.version===1 && e.method===METHOD && e.group===group
-        && /^stored-(?:pre-tail|final-width-pre-tail)(?:-published-tie-block)?$/.test(e.source),"Missing level-20 chart evidence.");
+        && (usesFinalDifficulty || /^stored-(?:pre-tail|final-width-pre-tail)(?:-published-tie-block)?$/.test(e.source)),"Missing level-20 chart evidence.");
+      if (usesFinalDifficulty) need(FIELDS.every(field => same(input[field], original[field])), "Level-20 final-difficulty inputs differ from the predecessor.");
       for (const f of FIELDS) need(same(s[f],level20WidthValue(input[f],p)) && same(s[f],obj(e.final)[f]),"Incorrect level-20 point or interval.");
       checkFit(s,row.level);
       need(s.difficultyCi95Low===null || s.difficultyCi95High===null || s.difficultyCi95Low<=s.difficultyCi95High,"Reversed level-20 interval.");
