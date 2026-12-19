@@ -21,6 +21,7 @@ METHOD = "level20-target-quantile-width-v1"
 STAGE = "level20WidthBaseline"
 GOALS = ("ss", "ssplus", "sss", "sssplus")
 FIELDS = ("estimatedDifficulty", "difficultyCi95Low", "difficultyCi95High")
+FINAL_DIFFICULTY_SOURCE = "stored-final-difficulty"
 INTERVAL_METHOD = "conditional-fixed-level20-width-no-new-evidence-v1"
 POLICY = {"version": 1, "method": METHOD, "level": 20, "goals": list(GOALS),
     "minimumCharts": 20, "targetCoreFraction": .65, "coreFractionRange": [.6, .7],
@@ -65,9 +66,8 @@ def distribution(values: Sequence[float]) -> dict:
 def source_values(metric: Mapping[str, Any]) -> tuple[dict, str]:
     """Read saved final-tail inputs; never invert a rounded/asymptotic output.
 
-    Source-aware SSS+ finalFolderWidth already rewrites scoringTailPolicy's
-    preTail fields after its width expansion. Its selected exceptions bypass that
-    last tail, so their current (full precision) values are the proper input.
+    Source-aware SSS+ finalFolderWidth rewrites scoringTailPolicy's preTail
+    fields after its width expansion. Selected exceptions bypass the last tail.
     """
     tail = metric.get("scoringTailPolicy", {})
     original = {field: metric.get(field) for field in FIELDS}
@@ -80,7 +80,7 @@ def source_values(metric: Mapping[str, Any]) -> tuple[dict, str]:
     return values, ("stored-final-width-pre-tail" if metric.get("finalFolderWidth") else "stored-pre-tail")
 
 
-def prepared_width_points(rows: Sequence[Mapping[str, Any]], goal: str) -> list[dict]:
+def prepared_width_points(rows: Sequence[Mapping[str, Any]], goal: str, *, retained: bool = False) -> list[dict]:
     """Use exact saved inputs, retaining exact ties made by older hard caps."""
     points = []
     for row in rows:
@@ -101,8 +101,15 @@ def prepared_width_points(rows: Sequence[Mapping[str, Any]], goal: str) -> list[
                 point["values"]["estimatedDifficulty"] = point["input"] = tied_input
                 point["source"] += "-published-tie-block"
     ordered = sorted(points, key=lambda p: (p["metric"]["estimatedDifficulty"], p["id"]))
-    _need(all(a["input"] <= b["input"] for a, b in zip(ordered, ordered[1:])),
-          "Saved level-20 inputs invert existing chart ordering.")
+    if any(a["input"] > b["input"] for a, b in zip(ordered, ordered[1:])):
+        _need(retained, "Saved level-20 inputs invert existing chart ordering.")
+        # Tail exceptions can put the same folder in a different order after
+        # the tail. Use one full-precision scale for the entire folder so the
+        # width curve preserves the predecessor's ranks and ties.
+        for point in points:
+            point["values"] = {field: point["metric"].get(field) for field in FIELDS}
+            point["input"] = point["values"]["estimatedDifficulty"]
+            point["source"] = FINAL_DIFFICULTY_SOURCE
     return points
 
 
@@ -272,7 +279,7 @@ def _apply(base: Mapping[str, Any]) -> dict:
             rows = [row for row in result[key] if row["level"] == 20
                     and goal in row["scoringVariants"]
                     and finite(row["scoringVariants"][goal].get("estimatedDifficulty"))]
-            points = prepared_width_points(rows, goal)
+            points = prepared_width_points(rows, goal, retained=retained)
             parameters = width_parameters(points)
             group = f"{mode}:{goal}:20"
             parameters["before"] = distribution([p["metric"]["estimatedDifficulty"] for p in points])
@@ -298,6 +305,8 @@ def _apply(base: Mapping[str, Any]) -> dict:
             parameters["coreTargetMet"] = bool(after["ratedCharts"] and .6 <= after["coreFraction"] <= .7)
             parameters["diagnostics"] = ([] if parameters["coreTargetMet"] else [
                 "tied-or-sparse-population-preserved" if parameters["basis"] != "folder" else "ties-prevent-core-target"])
+            if points and points[0]["source"] == FINAL_DIFFICULTY_SOURCE:
+                parameters["diagnostics"].append("pre-tail-order-inversion")
             folders[group] = parameters
             # Only affected composites are rebuilt. Other levels' numbers and
             # interval labels stay unchanged even when their global ranks move.
@@ -410,6 +419,9 @@ def validate_public_level20_scoring_width(payload: Mapping[str, Any]) -> None:
             evidence = metric.get("scoringLevel20Width", {})
             _need(evidence.get("version") == 1 and evidence.get("method") == METHOD and evidence.get("group") == group,
                   "Missing level-20 chart projection evidence.")
+            if evidence.get("source") == FINAL_DIFFICULTY_SOURCE:
+                _need(retained and all(evidence["input"].get(field) == evidence["original"].get(field) for field in FIELDS),
+                      "Level-20 final-difficulty inputs differ from the predecessor.")
             for field in FIELDS:
                 expected = width_value(evidence["input"].get(field), parameters)
                 _need(metric.get(field) == expected == evidence["final"].get(field), "Incorrect level-20 point or interval.")
