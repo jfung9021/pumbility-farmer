@@ -16,7 +16,10 @@ from piu_recommendations import (
     coop_master_goal_for_estimated_difficulty,
     public_player_key,
 )
-from pumbility_contract import recommendation_model_path, recommendation_player_path
+from pumbility_contract import (
+    MODEL_ARTIFACT_SCHEMA_VERSION, RECOMMENDATION_SCHEMA_VERSION,
+    recommendation_model_path, recommendation_player_path,
+)
 from recommendation_artifacts import (
     compact_player_recommendation_cache,
     materialize_player_recommendation_cache,
@@ -46,7 +49,6 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
                        for cid in ("low-target", "high-target")]
         self.snapshot = {"mix": "Phoenix2", "charts": self.charts, "players": players,
                          "scores": scores, "generatedAtUtc": "2026-11-27T00:00:00Z"}
-        self.phoenix1 = {"charts": self.charts, "scores": [], "players": []}
         self.index_path = "analysis/recommendations/latest.json"
 
     @staticmethod
@@ -62,32 +64,32 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
 
     def artifacts(self) -> tuple:
         return build_recommendation_model_artifacts(
-            self.phoenix1, self.snapshot, combined_charts=[], phoenix2_slopes={},
+            self.snapshot, combined_charts=[],
             generation_key=self.id(), generated_at_utc="2026-11-28T00:00:00Z",
         )
 
     def publish(self) -> tuple:
-        index, model, binary, p1, p2 = artifacts = self.artifacts()
+        index, model, binary, p2 = artifacts = self.artifacts()
         store = MemoryBlobStore()
         publish_recommendation_model_artifacts(
             store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1, phoenix2_shards=p2, index_path=self.index_path,
+            phoenix2_shards=p2, index_path=self.index_path,
         )
         return store, artifacts
 
     def test_bulk_and_persisted_refresh_agree_without_skill_fields(self) -> None:
-        full = build_recommendation_index(self.phoenix1, self.snapshot,
-                                         combined_charts=[], phoenix2_slopes={})
+        full = build_recommendation_index(self.snapshot,
+                                         combined_charts=[])
         expected = next(row for row in full["players"] if row["playerKey"] == public_player_key("subject"))
-        store, (index, model, _, _, _) = self.publish()
+        store, (index, model, _, _) = self.publish()
         client = Mock()
         client.fetch_page_collection.return_value = []
         actual = refresh_player_recommendations(
             store, client, index_path=self.index_path, player_key=expected["playerKey"],
             now=lambda: datetime(2026, 11, 28, tzinfo=timezone.utc),
         )
-        self.assertEqual(full["schemaVersion"], 30)
-        self.assertEqual(model["artifactSchemaVersion"], 9)
+        self.assertEqual(full["schemaVersion"], RECOMMENDATION_SCHEMA_VERSION)
+        self.assertEqual(model["artifactSchemaVersion"], MODEL_ARTIFACT_SCHEMA_VERSION)
         self.assertEqual(index["method"]["id"], METHOD)
         for mode in ("singles", "doubles", "overall"):
             result = actual["player"]["modes"][mode]
@@ -105,7 +107,7 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         peer_model = GeneralPumbilityModel.from_snapshot(self.snapshot)
         player = peer_model.build_player("subject", include_candidates=True)
         player["playerKey"] = public_player_key("subject")
-        payload = {"schemaVersion": 30, "player": player}
+        payload = {"schemaVersion": RECOMMENDATION_SCHEMA_VERSION, "player": player}
         cached = compact_player_recommendation_cache(payload)
         materialized = materialize_player_recommendation_cache(cached)
         self.assertEqual(materialized, payload)
@@ -124,7 +126,7 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         parts = []
         for kind in ("Single", "Double"):
             binary, metadata = build_recommendation_score_mode_artifact(
-                self.phoenix1, self.snapshot, combined_charts=[], chart_type=kind,
+                self.snapshot, combined_charts=[], chart_type=kind,
             )
             self.assertEqual(metadata["skillMethod"], METHOD)
             parts.append(GeneralPumbilityModel.from_npz_bytes(binary))
@@ -147,7 +149,7 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
             snapshot["scores"].append(self.score("subject", cid, low_expected - 25))
         player = GeneralPumbilityModel.from_snapshot(snapshot).build_player("subject", include_candidates=True)
         player["playerKey"] = public_player_key("subject")
-        payload = {"schemaVersion": 30, "player": player}
+        payload = {"schemaVersion": RECOMMENDATION_SCHEMA_VERSION, "player": player}
         single = {row["chartId"]: row for row in player["modes"]["singles"]["filterCandidates"]}
         overall = {row["chartId"]: row for row in player["modes"]["overall"]["filterCandidates"]}
         self.assertEqual(single["low-target"]["recommendationRank"], 1)
@@ -186,17 +188,16 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
             self.assertEqual(row["scoreCountRank"], count_rank)
             self.assertEqual(row["rankScore"], gain_rank + count_rank)
             self.assertEqual(peer_model.count_scores_at_least("peer-0", cid, row["projectedScore"]), count - 1)
-        wrapped = build_player_recommendation("subject", snapshot, annotations, {}, peer_model,
-                                              phoenix1_goals={})["modes"]["coop"]
+        wrapped = build_player_recommendation("subject", snapshot, annotations, peer_model)["modes"]["coop"]
         self.assertEqual(wrapped, mode)
-        index, model, binary, p1, p2 = build_recommendation_model_artifacts(
-            {"charts": charts, "scores": []}, snapshot, combined_charts=annotations,
-            phoenix2_slopes={}, generation_key=self.id(), generated_at_utc="2026-11-28T00:00:00Z",
+        index, model, binary, p2 = build_recommendation_model_artifacts(
+            snapshot, combined_charts=annotations,
+            generation_key=self.id(), generated_at_utc="2026-11-28T00:00:00Z",
         )
         store = MemoryBlobStore()
         publish_recommendation_model_artifacts(
             store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1, phoenix2_shards=p2, index_path=self.index_path,
+            phoenix2_shards=p2, index_path=self.index_path,
         )
         client = Mock()
         client.fetch_page_collection.return_value = []
@@ -282,7 +283,7 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         self.assertTrue(target["limitedData"])
 
     def test_latest_subject_replaces_only_subject_while_peers_stay_immutable(self) -> None:
-        store, (index, _, _, _, _) = self.publish()
+        store, (index, _, _, _) = self.publish()
         key = public_player_key("subject")
         _, peers = _load_model(store, index["generationKey"])
         before = peers.to_npz_bytes()
@@ -300,25 +301,17 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         cached = store.get_json(recommendation_player_path(key))
         self.assertEqual(materialize_player_recommendation_cache(cached)["player"], response["player"])
 
-    def test_stale_model_schema_requires_rebuild(self) -> None:
-        store, (index, model, _, _, _) = self.publish()
-        old = deepcopy(model)
-        old["artifactSchemaVersion"] = 6
-        store.put_json(recommendation_model_path(index["generationKey"]), old)
-        with self.assertRaisesRegex(RuntimeError, "rebuilt"):
-            _load_model(store, index["generationKey"])
-
     def test_cached_numeric_reuse_restores_current_peer_provenance_from_json(self) -> None:
         store = MemoryBlobStore()
         first = build_recommendation_model_artifacts(
-            self.phoenix1, self.snapshot, combined_charts=[], phoenix2_slopes={},
+            self.snapshot, combined_charts=[],
             generation_key=self.id() + "-first", generated_at_utc="2026-11-28T00:00:00Z",
             component_store=store,
         )
         checked = deepcopy(self.snapshot)
         checked["generatedAtUtc"] = "2026-11-28T00:00:00Z"
         second = build_recommendation_model_artifacts(
-            self.phoenix1, checked, combined_charts=[], phoenix2_slopes={},
+            checked, combined_charts=[],
             generation_key=self.id() + "-second", generated_at_utc="2026-11-29T00:00:00Z",
             component_store=store,
         )
@@ -327,10 +320,10 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         self.assertEqual(first[0]["modelComputedAtUtc"], second[0]["modelComputedAtUtc"])
         self.assertNotEqual(first[0]["sourceCheckedAtUtc"], second[0]["sourceCheckedAtUtc"])
         self.assertIsNone(GeneralPumbilityModel.from_npz_bytes(second[2]).source_timestamp)
-        index, model, binary, p1, p2 = second
+        index, model, binary, p2 = second
         publish_recommendation_model_artifacts(
             store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1, phoenix2_shards=p2, index_path=self.index_path,
+            phoenix2_shards=p2, index_path=self.index_path,
         )
         loaded_json, loaded_peers = _load_model(store, index["generationKey"])
         self.assertEqual(loaded_json["peerSourceAtUtc"], checked["generatedAtUtc"])
@@ -338,6 +331,14 @@ class GeneralPumbilityIntegrationTests(unittest.TestCase):
         self.assertEqual(loaded_json["method"]["sourceTimestamp"], checked["generatedAtUtc"])
         self.assertEqual(loaded_peers.build_player("subject")["modes"]["singles"]["peerGenerationAtUtc"],
                          checked["generatedAtUtc"])
+
+    def test_stale_model_schema_requires_rebuild(self) -> None:
+        store, (index, model, _, _) = self.publish()
+        old = deepcopy(model)
+        old["artifactSchemaVersion"] = 6
+        store.put_json(recommendation_model_path(index["generationKey"]), old)
+        with self.assertRaisesRegex(RuntimeError, "rebuilt"):
+            _load_model(store, index["generationKey"])
 
 
 if __name__ == "__main__":

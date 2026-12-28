@@ -23,8 +23,8 @@ INCREMENTAL_SCORE_LOOKBACK = timedelta(days=7)
 CHART_FIELDS = (
     "id",
     "songName",
-    "songType",
     "originalMix",
+    "songType",
     "type",
     "level",
     "difficulty",
@@ -109,6 +109,8 @@ def _finite_number(value: object) -> float | None:
 
 
 def sanitize_chart(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    if "mix" in row:
+        resolve_mix(row["mix"])
     chart_id = row.get("id")
     if chart_id is None or str(chart_id).strip() == "":
         return None
@@ -173,6 +175,8 @@ def attach_song_bpm_metadata(
 
 
 def sanitize_score(row: Mapping[str, Any], player_id: str | None = None) -> dict[str, Any] | None:
+    if "mix" in row:
+        resolve_mix(row["mix"])
     effective_player_id = player_id if player_id is not None else row.get("playerId")
     chart_id = row.get("chartId")
     pumbility = _finite_number(row.get("pumbility"))
@@ -248,8 +252,7 @@ def sanitize_snapshot(
         for raw in source.get("charts", [])
         if isinstance(raw, Mapping) and (sanitized := sanitize_chart(raw)) is not None
     ]
-    if requested.key == DEFAULT_MIX_KEY:
-        charts = enrich_charts_bpm(charts, mix=requested.api_value)
+    charts = enrich_charts_bpm(charts, mix=requested.api_value)
     scores = merge_best_scores(
         [],
         [raw for raw in source.get("scores", []) if isinstance(raw, Mapping)],
@@ -318,7 +321,7 @@ def _staging_payload(
     }
 
 
-def synchronize_mix_snapshot(
+def synchronize_phoenix2_snapshot(
     client: CollectionClient,
     current_snapshot: Mapping[str, Any] | None,
     *,
@@ -641,24 +644,10 @@ def synchronize_mix_snapshot(
     return final_snapshot, final_staging
 
 
-def synchronize_phoenix2_snapshot(
-    client: CollectionClient,
-    current_snapshot: Mapping[str, Any] | None,
-    **kwargs: Any,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Compatibility wrapper for the original Phoenix 2-only API."""
-    return synchronize_mix_snapshot(
-        client,
-        current_snapshot,
-        mix=DEFAULT_MIX_KEY,
-        **kwargs,
-    )
-
-
 def analyzer_input(
     snapshot: Mapping[str, Any],
     *,
-    minimum_scores_per_mode: int = 30,
+    minimum_scores_per_mode: int = 50,
     eligible_only: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Return deterministic analyzer rows, excluding empty/ineligible players."""

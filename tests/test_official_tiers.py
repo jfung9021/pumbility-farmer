@@ -38,7 +38,6 @@ def payload(charts):
             "relativeGroup": "High", "relativeGroupRank": 5,
             "effectBand": "Underrated", "effectBandRank": 7, "evidenceStatus": "Published",
             "nContributors": 900, "nPlayersScored": 900,
-            "phoenix1Contributors": 800, "phoenix2Contributors": 100,
             "scoringScoreProfile": [123] * 5, "scoringProfileMatchDifficulty": 99,
             "scoringFolderReferenceDifficulty": 99, "scoringDifficultyScale": 1,
             "scoringProfileRmse": 999, "scoringProfileExtrapolated": True,
@@ -117,8 +116,6 @@ class OfficialTierTests(unittest.TestCase):
         self.assertEqual(result["coop"], self.base["coop"])
         for row in after.values():
             if "officialEvidence" in row:
-                self.assertEqual(row["phoenix1Contributors"], 0)
-                self.assertEqual(row["phoenix2Contributors"], 0)
                 if is_official_clearing_target(row):
                     self.assertNotIn("q10Skill", row["tierMetrics"]["clearing"])
                 else:
@@ -329,7 +326,7 @@ class OfficialTierTests(unittest.TestCase):
         altered = copy.deepcopy(self.base)
         for row in altered["singles"] + altered["doubles"]:
             row.update(estimatedDifficulty=-999, difficultyDelta=-999, nContributors=100000,
-                       scoringScoreProfile=[999999] * 5, phoenix1Contributors=50000, phoenix2Contributors=50000)
+                       scoringScoreProfile=[999999] * 5)
             if is_official_clearing_target(row):
                 row["tierMetrics"]["clearing"] = {"q10Skill": 999, "estimatedDifficulty": 999}
         changed = by_id(apply_official_tiers(altered, self.snapshot, self.charts))

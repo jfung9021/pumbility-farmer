@@ -171,8 +171,8 @@ export function validateSssAnalysisPayload(payload: AnalysisPayload, validateGen
     && exact(method.sourceBoundary, {submitted: [16, 19], officialMinimum: 20})
     && exact(method.compression, {factor: compressionFactor(payload), reference: "current-official-level-plus-0.5", applications: 1}), "SSS model or processing policy differs.");
   const hashes = object(method.sourceHashes);
-  requireValue(Object.keys(hashes).length > 0 && Object.values(hashes).every(h => typeof h === "string" && HASH.test(h)), "Invalid SSS source hashes.");
-  requireValue(Object.values(object(method.sourceDates)).every(d => d === null || typeof d === "string"), "Invalid SSS source dates.");
+  requireValue(Object.keys(hashes).sort().join() === "currentCatalog,officialManifest,phoenix2" && Object.values(hashes).every(h => typeof h === "string" && HASH.test(h)), "Invalid SSS source hashes.");
+  requireValue(Object.keys(object(method.sourceDates)).join() === "Phoenix2" && Object.values(object(method.sourceDates)).every(d => d === null || typeof d === "string"), "Invalid SSS source dates.");
   requireValue(exact(composite, {version: 1, aggregation: "average", requiresBoth: true,
     calculation: "(SSS scoring difficulty + unchanged clearing difficulty) / 2 before rounding",
     componentValues: "after-midpoint-compression", intervalMethod: COMPOSITE_INTERVAL,
@@ -211,6 +211,7 @@ export function validateSssAnalysisPayload(payload: AnalysisPayload, validateGen
         && count(s.scoringBootstrapValidReplicates) && s.scoringBootstrapValidReplicates <= (method.bootstrapSamples as number)
         && s.intervalMethod === INTERVAL, "SSS target evidence or source differs.");
       const states = object(s.scoringSourceStates);
+      requireValue(Object.keys(states).every(key => key === "Phoenix2" && source === "official"), "SSS source boards differ.");
       requireValue(s.scoringPossiblyTruncated === Object.values(states).some(state => object(state).possiblyTruncated === true), "SSS truncation metadata differs.");
       for (const metric of [s, raw, p, rawP]) checkFit(metric, level);
       requireValue(Object.keys(raw).every(k => (FIT_FIELDS as readonly string[]).includes(k)), "SSS initial fit contains unknown fields.");
@@ -236,7 +237,7 @@ export function validateSssAnalysisPayload(payload: AnalysisPayload, validateGen
             : finite(endpoint) && same(raw[`difficultyCi95${side}`], inverse(endpoint, calibration!)), "SSS latent interval calibration differs.");
         }
         requireValue(s.evidenceStatus === (s.scoringProvisional ? "Provisional" : "Published"), "SSS evidence status differs.");
-        const knownComparable = source === "official" ? ["same", "single-source-known"].includes(s.scoringComparability as string)
+        const knownComparable = source === "official" ? s.scoringComparability === "single-source-known"
           : s.scoringComparability === "comparable";
         if (s.evidenceStatus === "Published") requireValue(Math.min(s.scoringTargetSuccesses as number, s.scoringBelowTarget as number) >= 5
           && finite(s.scoringInformation) && s.scoringInformation >= .25 && !s.scoringPossiblyTruncated

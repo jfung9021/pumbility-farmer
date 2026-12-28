@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { AnalysisPayload } from "../lib/types";
 import { applyAveragePumbility, averageDifficulties, recoverMaximumPumbility } from "../lib/pumbility-experiment.ts";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
 import { hasLimitedTierData, hasQualifiedSubmittedClearing, tierSupportLabel } from "../lib/tier-metrics.ts";
 
@@ -21,8 +21,8 @@ test("averages full-precision difficulties with mixed signs, equal values, and m
 
 test("local candidate validates and exactly preserves the maximum baseline and other metrics", () => {
   const before = structuredClone(fixture);
-  const candidate = applyAveragePumbility(validateLocalAnalysisPayload(fixture, "combined"));
-  validateLocalAnalysisPayload(candidate, "combined");
+  const candidate = applyAveragePumbility(validateLocalTierPayload(fixture));
+  validateLocalTierPayload(candidate);
   assert.deepEqual(fixture, before);
   assert.deepEqual(recoverMaximumPumbility(candidate), fixture);
   assert.deepEqual(applyAveragePumbility(candidate), candidate);
@@ -63,7 +63,7 @@ test("recomputes folder ranks and rejects corrupted values, policies, ranks, or 
     if (kind === "rank") row.tierMetrics!.pumbility.levelRank! += 1;
     if (kind === "policy") (bad.summary.method.pumbilityExperiment as Record<string, unknown>).reference = "other";
     if (kind === "baseline") row.tierMetrics!.pumbility.maximumBaseline!.estimatedDifficulty! += .1;
-    assert.throws(() => validateLocalAnalysisPayload(bad, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(bad), /incompatible/);
   }
 });
 
@@ -91,11 +91,11 @@ test("hybrid submitted Clearing retains provisional evidence separately from the
 });
 
 test("hybrid average restores lower-tier coverage without compressing or changing either component", () => {
-  const base = validateLocalAnalysisPayload(hybridFixture, "combined");
+  const base = validateLocalTierPayload(hybridFixture);
   const candidate = applyAveragePumbility(base);
   assert.equal(candidate.schemaVersion, 48);
   assert.equal(resolvePumbilityPolicy(candidate)?.aggregation, "average");
-  validateLocalAnalysisPayload(candidate, "combined");
+  validateLocalTierPayload(candidate);
   assert.deepEqual(recoverMaximumPumbility(candidate), base);
   assert.deepEqual(applyAveragePumbility(candidate), candidate);
   for (const mode of ["singles", "doubles"] as const) for (const [i, row] of candidate[mode].entries()) {
@@ -118,7 +118,7 @@ test("hybrid average restores lower-tier coverage without compressing or changin
     if (kind === "policy") (bad.summary.method.pumbilityExperiment as Record<string, unknown>).baseAnalysisSchemaVersion = 44;
     if (kind === "value") bad.singles[0].tierMetrics!.pumbility.estimatedDifficulty! += .1;
     if (kind === "range") bad.singles[0].scoringMethod = "official-cross-level-v1";
-    assert.throws(() => validateLocalAnalysisPayload(bad, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(bad), /incompatible/);
   }
 });
 

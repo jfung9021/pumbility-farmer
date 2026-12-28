@@ -1,20 +1,11 @@
-"""Combined Phoenix chart estimates and player-specific recommendations.
-
-Phoenix 1 and Phoenix 2 use different Pumbility scales.  This module therefore
-normalizes player residuals within each version and mode before pooling chart
-evidence.  Phoenix 2 is authoritative for the catalog and for every overlapping
-player/chart score.
-"""
+"""Phoenix 2 chart estimates and player-specific recommendations."""
 
 from __future__ import annotations
 
-import gc
 import hashlib
-import io
 import json
 import math
 from collections import Counter
-from dataclasses import dataclass, field
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Sequence
@@ -27,26 +18,17 @@ from pumbility_contract import (
     PHOENIX2_MINIMUM_ANALYSIS_SCORES,
     RECOMMENDATION_SCHEMA_VERSION,
     combined_tier_blob_path,
-    phoenix1_snapshot_path,
+    TIER_CONTRACT,
+    TIER_MIX,
     recommendation_blob_path,
     recommendation_generation_key,
-    recommendation_shard_path,
-    recommendation_shard_prefix,
     scoring_method_identity,
 )
 
-from phoenix1_score_overrides import (
-    Phoenix1ScoreNormalizations,
-    build_phoenix1_score_normalizations,
-    convert_phoenix1_pumbility,
-    convert_phoenix1_score,
-    phoenix1_score_overrides_metadata,
-)
 from piu_misgrade_analyzer import (
     AnalysisConfig,
     DIFFICULTY_DELTA_SCALE,
     EFFECT_BANDS,
-    FOLDER_RANGE_REFERENCE_CHARTS,
     MIN_TARGET_LEVEL,
     MODE_LABELS,
     MODE_TYPES,
@@ -58,23 +40,17 @@ from piu_misgrade_analyzer import (
 from phoenix2_pumbility import (
     GRADE_BANDS,
     PLATE_CODES,
-    SKILL_RATING_REFERENCE_GRADE,
-    SKILL_RATING_REFERENCE_MULTIPLIER,
-    SKILL_RATING_REFERENCE_PLATE,
-    PlateProjectionModel,
     grade_for_score,
     normalize_plate,
     phoenix2_coop_rating,
     phoenix2_pumbility,
     skill_rating_for_pumbility,
 )
-from phoenix2_sync import sanitize_score
 from general_pumbility import GeneralPumbilityModel
 from recommendation_ranking import RANKING_METHOD, rank_recommendations
 from tier_difficulty import build_tier_metrics, tier_metric_method
 from player_skill_ratings import (
     cleared_chart_ids_by_player, clearing_ratings_by_player_mode,
-    clearing_skill_for_chart_ids,
 )
 
 
@@ -85,20 +61,15 @@ WHAT_IF_LEVEL_RADIUS = 1
 CANDIDATE_OFFICIAL_LEVEL_RADIUS = 2
 BASELINE_START_RANK = 11
 BASELINE_END_RANK = 30
-RECOMMENDATION_RATING_SCORE_COUNT = 20
-PHOENIX2_RATING_SCORE_THRESHOLD = RECOMMENDATION_RATING_SCORE_COUNT
 PROJECTION_RATING_START_RANK = BASELINE_START_RANK
 PROJECTION_RATING_END_RANK = BASELINE_END_RANK
 PROJECTION_RATING_SCORE_THRESHOLD = PROJECTION_RATING_END_RANK
 TOP_PUMBILITY_COUNT = 50
 TOP_RECOMMENDATION_COUNT = 50
 MAX_RAW_SCORE = 1_000_000
-SCORE_RESPONSE_MODEL_NAME = "population-crossfit-monotone-v3"
-SCORE_PROJECTION_MODEL_NAME = "similar-skill-pumbility-11-30-weighted-q50-v9"
-COOP_SCORE_PROJECTION_MODEL_NAME = "estimated-difficulty-master-grade-ladder-v5"
-RECOMMENDATION_GOAL_POLICY = "grade-floor-with-phoenix1-personal-best-v1"
+COOP_SCORE_PROJECTION_MODEL_NAME = "estimated-difficulty-master-grade-ladder-v6"
 COOP_SCORE_QUANTILE = 0.75
-COOP_DIFFICULTY_MODEL_NAME = "conditional-q75-player-source-adjusted-log-miss-v4"
+COOP_DIFFICULTY_MODEL_NAME = "conditional-q75-player-adjusted-log-miss-v5"
 COOP_DIFFICULTY_REFERENCE_PERCENTILE = 0.50
 COOP_ABILITY_SCORE_COUNT = 20
 COOP_DIFFICULTY_EASIEST = 10
@@ -138,20 +109,7 @@ COOP_GOAL_GRADE_BANDS = (
 COOP_GOAL_SCORE_BY_GRADE = {
     grade: int(score) for score, grade, _ in GRADE_BANDS
 }
-SCORE_RESPONSE_FOLDS = 5
-SCORE_RESPONSE_GRID_STEP = 0.1
-SCORE_RESPONSE_SMOOTHING_RADIUS = 8
-SCORE_RESPONSE_MIN_SUPPORT = 5
-PEER_SCORE_QUANTILE = 0.50
-PEER_SCORE_SUPPORT_TARGETS = (20, 10, 5)
-PEER_SCORE_MIN_USABLE_SUPPORT = 5
-PEER_SCORE_INITIAL_RADIUS = 0.2
-PEER_SCORE_MAX_RADIUS = 0.5
-PEER_SCORE_RADIUS_STEP = 0.1
 PLAYER_KEY_NAMESPACE = "pumbility-farmer-recommendations-v1"
-TIER_SOURCE_WEIGHTS = {"phoenix1": 1.0, "phoenix2": 1.0}
-# Recommendation score projections keep their separate source weighting.
-SOURCE_WEIGHTS = {"phoenix1": 1.0, "phoenix2": 2.0}
 ABILITY_HALF_WEIGHT_DISTANCE = 1.0
 RECOMMENDATION_CHART_FIELDS = (
     "mode",
@@ -174,8 +132,6 @@ RECOMMENDATION_CHART_FIELDS = (
     "difficultyCi95Low",
     "difficultyCi95High",
     "nContributors",
-    "phoenix1Contributors",
-    "phoenix2Contributors",
     "evidenceStatus",
     "percentileScore",
     "percentileGrade",
@@ -261,8 +217,7 @@ def _ability_weight_from_distance(distance: object) -> float | np.ndarray:
     return float(weights) if weights.ndim == 0 else weights
 
 
-def _observation_weight(source: object, player_ability: object, level: int) -> float:
-    source_weight = TIER_SOURCE_WEIGHTS.get(str(source), 1.0)
+def _observation_weight(player_ability: object, level: int) -> float:
     try:
         ability = float(player_ability)
     except (TypeError, ValueError):
@@ -270,476 +225,7 @@ def _observation_weight(source: object, player_ability: object, level: int) -> f
     ability_weight = float(
         _ability_weight_from_distance(ability - (float(level) + 0.5))
     )
-    return source_weight * ability_weight
-
-
-@dataclass(frozen=True)
-class ScoreProjectionResult:
-    score: int | None
-    source: str
-    support_count: int
-    confidence: str
-
-
-@dataclass(frozen=True)
-class _PeerScoreCohort:
-    player_keys: np.ndarray
-    ratings: np.ndarray
-    scores: np.ndarray
-    ranks: np.ndarray
-    weights: np.ndarray | None = None
-
-    def __post_init__(self) -> None:
-        size = len(self.player_keys)
-        weights = (
-            np.ones(size, dtype=float)
-            if self.weights is None
-            else np.asarray(self.weights, dtype=float)
-        )
-        if (
-            len(self.ratings) != size
-            or len(self.scores) != size
-            or len(self.ranks) != size
-            or len(weights) != size
-            or np.any(~np.isfinite(weights))
-            or np.any(weights <= 0)
-        ):
-            raise ValueError("A peer score cohort has inconsistent array lengths.")
-        object.__setattr__(self, "weights", weights)
-
-    def to_payload(self) -> dict[str, Any]:
-        return {
-            "playerKeys": self.player_keys.tolist(),
-            "ratings": self.ratings.tolist(),
-            "scores": self.scores.tolist(),
-            "ranks": self.ranks.tolist(),
-            "weights": self.weights.tolist(),
-        }
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> "_PeerScoreCohort":
-        player_keys = np.asarray(payload.get("playerKeys", []), dtype=np.str_)
-        raw_ranks = payload.get("ranks")
-        if raw_ranks is None and len(player_keys):
-            return cls(
-                np.asarray([], dtype=np.str_),
-                np.asarray([], dtype=float),
-                np.asarray([], dtype=float),
-                np.asarray([], dtype=np.int64),
-            )
-        return cls(
-            player_keys,
-            np.asarray(payload.get("ratings", []), dtype=float),
-            np.asarray(payload.get("scores", []), dtype=float),
-            np.asarray(raw_ranks if raw_ranks is not None else [], dtype=np.int64),
-            np.asarray(payload.get("weights", np.ones(len(player_keys))), dtype=float),
-        )
-
-    def predict(
-        self, player_key: str, scoring_rating: float
-    ) -> tuple[float, int, str] | None:
-        if not math.isfinite(scoring_rating) or not len(self.ratings):
-            return None
-        distances = np.abs(self.ratings - float(scoring_rating))
-        eligible_player = self.player_keys != str(player_key)
-        radius_count = int(
-            round(
-                (PEER_SCORE_MAX_RADIUS - PEER_SCORE_INITIAL_RADIUS)
-                / PEER_SCORE_RADIUS_STEP
-            )
-        )
-        selected = np.zeros(len(self.ratings), dtype=bool)
-        support = 0
-        for target_support in PEER_SCORE_SUPPORT_TARGETS:
-            for step in range(radius_count + 1):
-                radius = round(
-                    PEER_SCORE_INITIAL_RADIUS + step * PEER_SCORE_RADIUS_STEP, 10
-                )
-                selected = eligible_player & (
-                    distances <= float(radius) + 1e-9
-                )
-                support = int(np.count_nonzero(selected))
-                if support >= target_support:
-                    break
-            if support >= target_support:
-                break
-        if support < PEER_SCORE_MIN_USABLE_SUPPORT:
-            return None
-        selected_scores = self.scores[selected]
-        selected_weights = self.weights[selected]
-        score = _weighted_quantile(
-            selected_scores, selected_weights, PEER_SCORE_QUANTILE
-        )
-        return (score, support, "peer-all-q50") if math.isfinite(score) else None
-
-
-def _peer_cohort_key(mode_key: str, chart_id: object) -> str:
-    return f"{mode_key}\u001f{str(chart_id)}"
-
-
-@dataclass(frozen=True)
-class _ScoreSurface:
-    rating_axis: np.ndarray
-    difficulty_axis: np.ndarray
-    score_grid: np.ndarray
-    support_grid: np.ndarray
-
-    def to_payload(self) -> dict[str, Any]:
-        return {
-            "ratingAxis": self.rating_axis.tolist(),
-            "difficultyAxis": self.difficulty_axis.tolist(),
-            "scoreGrid": self.score_grid.tolist(),
-            "supportGrid": self.support_grid.tolist(),
-        }
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> "_ScoreSurface":
-        rating_axis = np.asarray(payload.get("ratingAxis", []), dtype=float)
-        difficulty_axis = np.asarray(payload.get("difficultyAxis", []), dtype=float)
-        score_grid = np.asarray(payload.get("scoreGrid", []), dtype=float)
-        support_grid = np.asarray(payload.get("supportGrid", []), dtype=float)
-        expected = (len(rating_axis), len(difficulty_axis))
-        if (
-            len(rating_axis) < 2
-            or len(difficulty_axis) < 2
-            or score_grid.shape != expected
-            or support_grid.shape != expected
-        ):
-            raise ValueError("A stored score-response surface has an invalid shape.")
-        return cls(rating_axis, difficulty_axis, score_grid, support_grid)
-
-    def predict(self, rating: float, difficulty: float) -> tuple[float, int] | None:
-        if (
-            not math.isfinite(rating)
-            or not math.isfinite(difficulty)
-            or rating < float(self.rating_axis[0])
-            or rating > float(self.rating_axis[-1])
-            or difficulty < float(self.difficulty_axis[0])
-            or difficulty > float(self.difficulty_axis[-1])
-        ):
-            return None
-
-        def bounds(axis: np.ndarray, value: float) -> tuple[int, int, float]:
-            high = int(np.searchsorted(axis, value, side="right"))
-            high = min(max(high, 1), len(axis) - 1)
-            low = high - 1
-            width = float(axis[high] - axis[low])
-            fraction = 0.0 if width <= 0 else (value - float(axis[low])) / width
-            return low, high, min(1.0, max(0.0, fraction))
-
-        r0, r1, rw = bounds(self.rating_axis, rating)
-        d0, d1, dw = bounds(self.difficulty_axis, difficulty)
-
-        def bilinear(grid: np.ndarray) -> float:
-            low = float(grid[r0, d0]) * (1 - dw) + float(grid[r0, d1]) * dw
-            high = float(grid[r1, d0]) * (1 - dw) + float(grid[r1, d1]) * dw
-            return low * (1 - rw) + high * rw
-
-        score = bilinear(self.score_grid)
-        support = int(round(max(0.0, bilinear(self.support_grid))))
-        if not math.isfinite(score) or support < SCORE_RESPONSE_MIN_SUPPORT:
-            return None
-        return score, support
-
-
-@dataclass(frozen=True)
-class ScoreResponseModel:
-    full_surfaces: Mapping[str, _ScoreSurface]
-    crossfit_surfaces: Mapping[int, Mapping[str, _ScoreSurface]]
-    training_player_ids: frozenset[str]
-    peer_cohorts: Mapping[str, _PeerScoreCohort] = field(default_factory=dict)
-
-    def to_payload(self) -> dict[str, Any]:
-        return {
-            "fullSurfaces": {
-                mode: surface.to_payload()
-                for mode, surface in self.full_surfaces.items()
-            },
-            "crossfitSurfaces": {
-                str(fold): {
-                    mode: surface.to_payload()
-                    for mode, surface in surfaces.items()
-                }
-                for fold, surfaces in self.crossfit_surfaces.items()
-            },
-            "trainingPlayerIds": sorted(self.training_player_ids),
-            "peerCohorts": {
-                key: cohort.to_payload()
-                for key, cohort in sorted(self.peer_cohorts.items())
-            },
-        }
-
-    @classmethod
-    def from_payload(cls, payload: Mapping[str, Any]) -> "ScoreResponseModel":
-        raw_full = payload.get("fullSurfaces", {})
-        raw_crossfit = payload.get("crossfitSurfaces", {})
-        if not isinstance(raw_full, Mapping) or not isinstance(raw_crossfit, Mapping):
-            raise ValueError("The stored score-response model is invalid.")
-        full = {
-            str(mode): _ScoreSurface.from_payload(surface)
-            for mode, surface in raw_full.items()
-            if isinstance(surface, Mapping)
-        }
-        crossfit: dict[int, dict[str, _ScoreSurface]] = {}
-        for raw_fold, raw_surfaces in raw_crossfit.items():
-            if not isinstance(raw_surfaces, Mapping):
-                continue
-            fold = int(raw_fold)
-            crossfit[fold] = {
-                str(mode): _ScoreSurface.from_payload(surface)
-                for mode, surface in raw_surfaces.items()
-                if isinstance(surface, Mapping)
-            }
-        return cls(
-            full,
-            crossfit,
-            frozenset(str(value) for value in payload.get("trainingPlayerIds", [])),
-            {
-                str(key): _PeerScoreCohort.from_payload(cohort)
-                for key, cohort in payload.get("peerCohorts", {}).items()
-                if isinstance(cohort, Mapping)
-            }
-            if isinstance(payload.get("peerCohorts", {}), Mapping)
-            else {},
-        )
-
-    def to_npz_bytes(self) -> bytes:
-        """Serialize numeric surfaces compactly without executable pickle data."""
-        arrays: dict[str, np.ndarray] = {
-            "training_player_ids": np.asarray(
-                sorted(self.training_player_ids), dtype=np.str_
-            ),
-            "crossfit_folds": np.asarray(
-                sorted(self.crossfit_surfaces), dtype=np.int64
-            ),
-        }
-        cohort_keys = sorted(self.peer_cohorts)
-        cohort_offsets = [0]
-        peer_player_keys: list[np.ndarray] = []
-        peer_ratings: list[np.ndarray] = []
-        peer_scores: list[np.ndarray] = []
-        peer_ranks: list[np.ndarray] = []
-        peer_weights: list[np.ndarray] = []
-        for key in cohort_keys:
-            cohort = self.peer_cohorts[key]
-            peer_player_keys.append(np.asarray(cohort.player_keys, dtype=np.str_))
-            peer_ratings.append(np.asarray(cohort.ratings, dtype=float))
-            peer_scores.append(np.asarray(cohort.scores, dtype=float))
-            peer_ranks.append(np.asarray(cohort.ranks, dtype=np.int64))
-            peer_weights.append(np.asarray(cohort.weights, dtype=float))
-            cohort_offsets.append(cohort_offsets[-1] + len(cohort.ratings))
-        arrays.update(
-            {
-                "peer_cohort_keys": np.asarray(cohort_keys, dtype=np.str_),
-                "peer_cohort_offsets": np.asarray(cohort_offsets, dtype=np.int64),
-                "peer_player_keys": (
-                    np.concatenate(peer_player_keys)
-                    if peer_player_keys
-                    else np.asarray([], dtype=np.str_)
-                ),
-                "peer_ratings": (
-                    np.concatenate(peer_ratings)
-                    if peer_ratings
-                    else np.asarray([], dtype=float)
-                ),
-                "peer_scores": (
-                    np.concatenate(peer_scores)
-                    if peer_scores
-                    else np.asarray([], dtype=float)
-                ),
-                "peer_ranks": (
-                    np.concatenate(peer_ranks)
-                    if peer_ranks
-                    else np.asarray([], dtype=np.int64)
-                ),
-                "peer_weights": (
-                    np.concatenate(peer_weights)
-                    if peer_weights
-                    else np.asarray([], dtype=float)
-                ),
-            }
-        )
-        for prefix, surfaces in (
-            ("full", self.full_surfaces),
-            *(
-                (f"fold_{fold}", fold_surfaces)
-                for fold, fold_surfaces in sorted(self.crossfit_surfaces.items())
-            ),
-        ):
-            for mode, surface in sorted(surfaces.items()):
-                base = f"{prefix}__{mode}"
-                arrays[f"{base}__rating"] = surface.rating_axis
-                arrays[f"{base}__difficulty"] = surface.difficulty_axis
-                arrays[f"{base}__score"] = surface.score_grid
-                arrays[f"{base}__support"] = surface.support_grid
-        buffer = io.BytesIO()
-        np.savez_compressed(buffer, **arrays)
-        return buffer.getvalue()
-
-    @classmethod
-    def from_npz_bytes(cls, payload: bytes) -> "ScoreResponseModel":
-        """Restore a score model from the non-pickle compressed artifact."""
-        try:
-            with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
-                names = set(arrays.files)
-                training_ids = frozenset(
-                    str(value) for value in arrays["training_player_ids"].tolist()
-                )
-                fold_ids = [int(value) for value in arrays["crossfit_folds"].tolist()]
-                peer_names = {
-                    "peer_cohort_keys",
-                    "peer_cohort_offsets",
-                    "peer_player_keys",
-                    "peer_ratings",
-                    "peer_scores",
-                }
-                peer_rank_name = "peer_ranks"
-                peer_weight_name = "peer_weights"
-                peer_cohorts: dict[str, _PeerScoreCohort] = {}
-                present_peer_names = names & peer_names
-                if present_peer_names and present_peer_names != peer_names:
-                    raise ValueError("A stored peer score model is incomplete.")
-                if peer_rank_name in names and present_peer_names != peer_names:
-                    raise ValueError("A stored peer score model is incomplete.")
-                if present_peer_names and peer_rank_name in names:
-                    cohort_keys = [
-                        str(value) for value in arrays["peer_cohort_keys"].tolist()
-                    ]
-                    offsets = np.asarray(arrays["peer_cohort_offsets"], dtype=np.int64)
-                    player_keys = np.asarray(arrays["peer_player_keys"], dtype=np.str_)
-                    ratings = np.asarray(arrays["peer_ratings"], dtype=float)
-                    scores = np.asarray(arrays["peer_scores"], dtype=float)
-                    ranks = np.asarray(arrays[peer_rank_name], dtype=np.int64)
-                    weights = (
-                        np.asarray(arrays[peer_weight_name], dtype=float)
-                        if peer_weight_name in names
-                        else np.ones(len(player_keys), dtype=float)
-                    )
-                    if (
-                        len(offsets) != len(cohort_keys) + 1
-                        or not len(offsets)
-                        or int(offsets[0]) != 0
-                        or np.any(np.diff(offsets) < 0)
-                        or int(offsets[-1]) != len(player_keys)
-                        or len(ratings) != len(player_keys)
-                        or len(scores) != len(player_keys)
-                        or len(ranks) != len(player_keys)
-                        or len(weights) != len(player_keys)
-                        or np.any(ranks < 1)
-                        or np.any(~np.isfinite(weights))
-                        or np.any(weights <= 0)
-                    ):
-                        raise ValueError("A stored peer score model is invalid.")
-                    for index, key in enumerate(cohort_keys):
-                        start = int(offsets[index])
-                        end = int(offsets[index + 1])
-                        peer_cohorts[key] = _PeerScoreCohort(
-                            player_keys[start:end],
-                            ratings[start:end],
-                            scores[start:end],
-                            ranks[start:end],
-                            weights[start:end],
-                        )
-                surfaces: dict[str, dict[str, _ScoreSurface]] = {}
-                for name in sorted(names):
-                    if not name.endswith("__rating"):
-                        continue
-                    base = name.removesuffix("__rating")
-                    prefix, mode = base.split("__", 1)
-                    required = {
-                        f"{base}__difficulty",
-                        f"{base}__score",
-                        f"{base}__support",
-                    }
-                    if not required.issubset(names):
-                        raise ValueError("A stored score-response surface is incomplete.")
-                    surface = _ScoreSurface(
-                        np.asarray(arrays[name], dtype=float),
-                        np.asarray(arrays[f"{base}__difficulty"], dtype=float),
-                        np.asarray(arrays[f"{base}__score"], dtype=float),
-                        np.asarray(arrays[f"{base}__support"], dtype=float),
-                    )
-                    expected = (len(surface.rating_axis), len(surface.difficulty_axis))
-                    if (
-                        len(surface.rating_axis) < 2
-                        or len(surface.difficulty_axis) < 2
-                        or surface.score_grid.shape != expected
-                        or surface.support_grid.shape != expected
-                    ):
-                        raise ValueError(
-                            "A stored score-response surface has an invalid shape."
-                        )
-                    surfaces.setdefault(prefix, {})[mode] = surface
-        except (KeyError, OSError, ValueError) as exc:
-            raise ValueError("The stored score-response model is invalid.") from exc
-        full = surfaces.pop("full", {})
-        crossfit: dict[int, Mapping[str, _ScoreSurface]] = {
-            fold: {} for fold in fold_ids
-        }
-        for prefix, fold_surfaces in surfaces.items():
-            if not prefix.startswith("fold_"):
-                raise ValueError("The stored score-response model is invalid.")
-            crossfit[int(prefix.removeprefix("fold_"))] = fold_surfaces
-        return cls(full, crossfit, training_ids, peer_cohorts)
-
-    def predict(
-        self,
-        player_id: str,
-        mode_key: str,
-        scoring_rating: float,
-        estimated_difficulty: float,
-        chart_id: str | None = None,
-    ) -> ScoreProjectionResult:
-        player_id = str(player_id)
-        if chart_id is not None:
-            cohort = self.peer_cohorts.get(_peer_cohort_key(mode_key, chart_id))
-            if cohort is not None:
-                peer_prediction = cohort.predict(
-                    public_player_key(player_id), float(scoring_rating)
-                )
-                if peer_prediction is not None:
-                    score, support, source = peer_prediction
-                    confidence = (
-                        "high"
-                        if support >= 20
-                        else "medium"
-                        if support >= 10
-                        else "low"
-                        if support >= PEER_SCORE_MIN_USABLE_SUPPORT
-                        else "limited"
-                    )
-                    return ScoreProjectionResult(
-                        int(round(min(MAX_RAW_SCORE, max(0.0, score)))),
-                        source,
-                        support,
-                        confidence,
-                    )
-        if player_id in self.training_player_ids:
-            fold = _score_response_fold(player_id)
-            surface = self.crossfit_surfaces.get(fold, {}).get(mode_key)
-            source = "population-crossfit"
-        else:
-            surface = self.full_surfaces.get(mode_key)
-            source = "population-full"
-        if surface is None:
-            return ScoreProjectionResult(None, source, 0, "unavailable")
-        prediction = surface.predict(float(scoring_rating), float(estimated_difficulty))
-        if prediction is None:
-            return ScoreProjectionResult(None, source, 0, "unavailable")
-        score, support = prediction
-        confidence = "high" if support >= 200 else "medium" if support >= 50 else "low"
-        return ScoreProjectionResult(
-            int(round(min(MAX_RAW_SCORE, max(0.0, score)))),
-            source,
-            support,
-            confidence,
-        )
-
-
-def _score_response_fold(player_id: object) -> int:
-    digest = hashlib.sha256(str(player_id).encode("utf-8")).digest()
-    return int.from_bytes(digest[:4], "big") % SCORE_RESPONSE_FOLDS
-
+    return ability_weight
 
 def public_player_key(player_id: object) -> str:
     value = f"{PLAYER_KEY_NAMESPACE}:{player_id}".encode("utf-8")
@@ -754,47 +240,6 @@ def _folder(chart_type: str, level: int) -> str:
     return f"{'S' if chart_type == 'Single' else 'D'}{level}"
 
 
-COMBINED_MIX = {
-    "key": "combined",
-    "apiValue": "Phoenix+Phoenix2",
-    "label": "Phoenix 1 + 2",
-}
-
-
-def _records_to_frame_consuming(
-    rows: list[Any],
-    *,
-    included_columns: Sequence[str] | None = None,
-    row_consumer: Callable[[Mapping[str, Any]], None] | None = None,
-) -> pd.DataFrame:
-    """Build a frame while releasing owned row dictionaries during iteration."""
-    columns: dict[str, list[Any]] = (
-        {name: [] for name in included_columns}
-        if included_columns is not None
-        else {}
-    )
-    row_count = 0
-    for index in range(len(rows)):
-        raw = rows[index]
-        rows[index] = None
-        if not isinstance(raw, Mapping):
-            continue
-        if row_consumer is not None:
-            row_consumer(raw)
-        if included_columns is None:
-            for key in raw:
-                name = str(key)
-                if name not in columns:
-                    columns[name] = [None] * row_count
-        for name, values in columns.items():
-            values.append(raw.get(name))
-        row_count += 1
-    rows.clear()
-    frame = pd.DataFrame(columns)
-    columns.clear()
-    return frame
-
-
 def _clean_snapshot_dataframes(
     charts: pd.DataFrame,
     scores: pd.DataFrame,
@@ -806,6 +251,8 @@ def _clean_snapshot_dataframes(
     if not required_scores.issubset(scores.columns):
         raise ValueError("A recommendation snapshot has no usable score rows.")
 
+    if any("mix" in frame and frame["mix"].dropna().ne("Phoenix2").any() for frame in (charts, scores)):
+        raise ValueError("Conflicting mix in Phoenix 2 recommendation data.")
     charts = charts.copy().rename(columns={"id": "chartId"})
     charts["chartId"] = charts["chartId"].astype(str)
     charts["level"] = pd.to_numeric(charts["level"], errors="coerce")
@@ -845,15 +292,8 @@ def _clean_snapshot_dataframes(
 def _clean_snapshot_frames(
     snapshot: Mapping[str, Any],
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    # An explicitly empty source contributes no evidence. Malformed or partially
-    # missing snapshots still go through the usual validation below.
-    if snapshot.get("charts") == [] and snapshot.get("scores") == []:
-        return (
-            pd.DataFrame(columns=["chartId", "songName", "type", "level"]),
-            pd.DataFrame(columns=[
-                "playerId", "chartId", "pumbility", "score", "recordedAt", "isBroken", "plate",
-            ]).astype({"pumbility": float, "score": float, "isBroken": bool}),
-        )
+    if snapshot.get("mix", "Phoenix2") != "Phoenix2":
+        raise ValueError("Expected a Phoenix 2 recommendation snapshot.")
     raw_scores = snapshot.get("scores")
     scores = (
         pd.DataFrame(columns=["playerId", "chartId", "pumbility", "isBroken"])
@@ -861,33 +301,6 @@ def _clean_snapshot_frames(
         else pd.DataFrame(raw_scores or [])
     )
     return _clean_snapshot_dataframes(pd.DataFrame(snapshot.get("charts", [])), scores)
-
-
-def _clean_snapshot_frames_consuming(
-    snapshot: dict[str, Any],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Clean a uniquely owned snapshot without overlapping all raw row dicts."""
-    raw_charts = snapshot.pop("charts", [])
-    raw_scores = snapshot.pop("scores", [])
-    if not isinstance(raw_charts, list) or not isinstance(raw_scores, list):
-        raise ValueError("A consumed recommendation snapshot is invalid.")
-    # Players and snapshot metadata are not inputs to combined chart analysis.
-    snapshot.clear()
-    charts = pd.DataFrame(raw_charts)
-    raw_charts.clear()
-    scores = _records_to_frame_consuming(
-        raw_scores,
-        included_columns=(
-            "playerId",
-            "chartId",
-            "pumbility",
-            "isBroken",
-            "score",
-            "recordedAt",
-            "plate",
-        ),
-    )
-    return _clean_snapshot_dataframes(charts, scores)
 
 
 def _retain_player_modes_with_minimum_scores(
@@ -910,171 +323,19 @@ def _retain_player_modes_with_minimum_scores(
     )
 
 
-def _normalizations_from_frames(
-    phoenix1_charts: pd.DataFrame,
-    phoenix2_charts: pd.DataFrame,
-) -> dict[str, Any]:
-    return build_phoenix1_score_normalizations(
-        phoenix1_charts.to_dict(orient="records"),
-        phoenix2_charts.to_dict(orient="records"),
-    )
-
-
-def _apply_phoenix1_score_overrides(
-    scores: pd.DataFrame,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
-) -> pd.DataFrame:
-    """Normalize Phoenix 1 score and Pumbility rows from catalog note counts."""
-    result = scores.copy()
-    original_scores = result["score"].copy()
-    result["score"] = [
-        convert_phoenix1_score(chart_id, raw_score, normalizations)
-        for chart_id, raw_score in zip(
-            result["chartId"], original_scores, strict=True
-        )
-    ]
-    result["pumbility"] = [
-        convert_phoenix1_pumbility(
-            chart_id, raw_score, pumbility, normalizations
-        )
-        for chart_id, raw_score, pumbility in zip(
-            result["chartId"],
-            original_scores,
-            result["pumbility"],
-            strict=True,
-        )
-    ]
-    return result
-
-
-def retain_catalog_source_rows(
+def _chart_contributions(
     charts: pd.DataFrame,
     scores: pd.DataFrame,
-    allowed_chart_ids: set[str],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Apply the Phoenix 2 catalog allowlist before any source calculation."""
-    retained_charts = charts[charts["chartId"].astype(str).isin(allowed_chart_ids)].copy()
-    retained_ids = set(retained_charts["chartId"].astype(str))
-    retained_scores = scores[scores["chartId"].astype(str).isin(retained_ids)].copy()
-    return retained_charts, retained_scores
-
-
-def rebase_source_rows_to_catalog(
-    charts: pd.DataFrame,
-    scores: pd.DataFrame,
-    authoritative_catalog: pd.DataFrame,
-    pumbility_per_level: Mapping[str, float],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Apply source scores to the authoritative catalog's type and level."""
-    source_metadata = charts[["chartId", "type", "level"]].rename(
-        columns={"type": "sourceType", "level": "sourceLevel"}
-    )
-    target_metadata = authoritative_catalog[["chartId", "type", "level"]].rename(
-        columns={"type": "targetType", "level": "targetLevel"}
-    )
-    mapping = source_metadata.merge(
-        target_metadata,
-        on="chartId",
-        how="inner",
-        validate="one_to_one",
-    )
-    mapping["pumbilityPerLevel"] = mapping["sourceType"].map(pumbility_per_level)
-    mapping = mapping[
-        mapping["pumbilityPerLevel"].notna()
-        & mapping["targetType"].isin(MODE_TYPES)
-    ].copy()
-    if mapping.empty:
-        return target_metadata.iloc[0:0].rename(
-            columns={"targetType": "type", "targetLevel": "level"}
-        ), scores.iloc[0:0].copy()
-
-    mapping["levelDelta"] = mapping["targetLevel"] - mapping["sourceLevel"]
-    rebased_scores = scores.merge(
-        mapping[["chartId", "levelDelta", "pumbilityPerLevel"]],
-        on="chartId",
-        how="inner",
-        validate="many_to_one",
-    )
-    rebased_scores["pumbility"] = (
-        rebased_scores["pumbility"]
-        + rebased_scores["levelDelta"] * rebased_scores["pumbilityPerLevel"]
-    )
-    rebased_scores = rebased_scores[rebased_scores["pumbility"] > 0].drop(
-        columns=["levelDelta", "pumbilityPerLevel"]
-    )
-    retained_ids = set(mapping["chartId"].astype(str))
-    rebased_charts = authoritative_catalog[
-        authoritative_catalog["chartId"].astype(str).isin(retained_ids)
-    ].copy()
-    return rebased_charts, rebased_scores
-
-
-def _source_level_slopes(
-    charts: pd.DataFrame,
-    scores: pd.DataFrame,
-) -> dict[str, float]:
-    merged = scores.merge(
-        charts[["chartId", "type", "level"]],
-        on="chartId",
-        how="inner",
-        validate="many_to_one",
-    )
-    slopes: dict[str, float] = {}
-    for chart_type in MODE_TYPES:
-        mode = merged[merged["type"] == chart_type]
-        if mode.empty:
-            continue
-        try:
-            slope, _ = _fit_level_calibration(mode)
-        except ValueError:
-            continue
-        slopes[chart_type] = slope
-    return slopes
-
-
-def _source_contributions(
-    snapshot: Mapping[str, Any],
-    source: str,
     *,
     contribution_fraction: float = 0.20,
-    allowed_chart_ids: set[str] | None = None,
-    authoritative_catalog: pd.DataFrame | None = None,
-    prepared_frames: tuple[pd.DataFrame, pd.DataFrame] | None = None,
-    phoenix1_normalizations: Phoenix1ScoreNormalizations | None = None,
-    minimum_score_count: int = BASELINE_END_RANK,
 ) -> tuple[pd.DataFrame, dict[str, float]]:
-    charts, scores = (
-        prepared_frames
-        if prepared_frames is not None
-        else _clean_snapshot_frames(snapshot)
-    )
-    if source == "phoenix1":
-        normalizations = (
-            phoenix1_normalizations
-            if phoenix1_normalizations is not None
-            else _normalizations_from_frames(charts, authoritative_catalog)
-            if authoritative_catalog is not None
-            else {}
-        )
-        scores = _apply_phoenix1_score_overrides(scores, normalizations)
-    if authoritative_catalog is not None:
-        authoritative_ids = set(authoritative_catalog["chartId"].astype(str))
-        charts, scores = retain_catalog_source_rows(charts, scores, authoritative_ids)
-        source_slopes = _source_level_slopes(charts, scores)
-        charts, scores = rebase_source_rows_to_catalog(
-            charts,
-            scores,
-            authoritative_catalog,
-            source_slopes,
-        )
-    if allowed_chart_ids is not None:
-        charts, scores = retain_catalog_source_rows(charts, scores, allowed_chart_ids)
+    """Compute independent mode residuals from the current catalog."""
+    minimum_score_count = PHOENIX2_MINIMUM_ANALYSIS_SCORES
     if charts.empty or scores.empty:
         columns = [
             "playerId",
             "chartId",
             "mode",
-            "source",
             "normalizedResidual",
             "chartType",
             "chartLevel",
@@ -1166,7 +427,6 @@ def _source_contributions(
             contribution["pumbility"] - contribution["baselinePumbility"]
         ) / slope
         contribution["mode"] = MODE_LABELS[chart_type]
-        contribution["source"] = source
         contribution["chartType"] = chart_type
         contribution["chartLevel"] = contribution["level"].astype(int)
         contribution["sourceSlope"] = slope
@@ -1178,7 +438,6 @@ def _source_contributions(
                     "playerId",
                     "chartId",
                     "mode",
-                    "source",
                     "normalizedResidual",
                     "chartType",
                     "chartLevel",
@@ -1192,7 +451,6 @@ def _source_contributions(
         "playerId",
         "chartId",
         "mode",
-        "source",
         "normalizedResidual",
         "chartType",
         "chartLevel",
@@ -1208,71 +466,45 @@ def _source_contributions(
 
 def _attach_contribution_weights(
     contributions: pd.DataFrame,
-    phoenix1_snapshot: Mapping[str, Any] | None,
     phoenix2_scores: pd.DataFrame,
     phoenix2_catalog: pd.DataFrame,
-    *,
-    phoenix1_rating_scores: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Attach source and leave-one-chart-out ability weights to observations."""
+    """Weight observations using the leave-one-chart-out mode rating."""
     weighted = contributions.copy()
     if weighted.empty:
         weighted["playerAbility"] = pd.Series(dtype=float)
-        weighted["sourceWeight"] = pd.Series(dtype=float)
         weighted["abilityWeight"] = pd.Series(dtype=float)
         weighted["observationWeight"] = pd.Series(dtype=float)
         return weighted
 
-    if phoenix1_rating_scores is None:
-        if phoenix1_snapshot is None:
-            raise ValueError("Phoenix 1 rating rows are required.")
-        _, phoenix1_rating_scores = _prepare_phoenix1_rating_frames(
-            phoenix1_snapshot, phoenix2_catalog
-        )
-
-    def attach_mode(scores: pd.DataFrame) -> pd.DataFrame:
-        return scores.merge(
-            phoenix2_catalog[["chartId", "type"]],
-            on="chartId",
-            how="inner",
-            validate="many_to_one",
-        )
-
-    source_frames = {
-        "phoenix1": attach_mode(phoenix1_rating_scores),
-        "phoenix2": attach_mode(phoenix2_scores),
+    frame = phoenix2_scores.merge(
+        phoenix2_catalog[["chartId", "type"]],
+        on="chartId",
+        how="inner",
+        validate="many_to_one",
+    )
+    lookups = {
+        (str(player_id), str(chart_type)): _rating_lookup(group, str(chart_type))
+        for (player_id, chart_type), group in frame.groupby(["playerId", "type"], sort=False)
     }
-    lookups: dict[
-        tuple[str, str, str], tuple[float | None, dict[str, float | None]]
-    ] = {}
-    for source, frame in source_frames.items():
-        for (player_id, chart_type), group in frame.groupby(
-            ["playerId", "type"], sort=False
-        ):
-            lookups[(source, str(player_id), str(chart_type))] = _rating_lookup(
-                group, str(chart_type)
-            )
 
     abilities: list[float | None] = []
     for row in weighted[
-        ["source", "playerId", "chartType", "chartId"]
+        ["playerId", "chartType", "chartId"]
     ].itertuples(index=False):
         full, leave_one_out = lookups.get(
-            (str(row.source), str(row.playerId), str(row.chartType)),
+            (str(row.playerId), str(row.chartType)),
             (None, {}),
         )
         abilities.append(leave_one_out.get(str(row.chartId), full))
     weighted["playerAbility"] = pd.to_numeric(
         pd.Series(abilities, index=weighted.index), errors="coerce"
     )
-    weighted["sourceWeight"] = weighted["source"].map(TIER_SOURCE_WEIGHTS).fillna(1.0)
     weighted["abilityWeight"] = _ability_weight_from_distance(
         weighted["playerAbility"].to_numpy(dtype=float)
         - (weighted["chartLevel"].to_numpy(dtype=float) + 0.5)
     )
-    weighted["observationWeight"] = (
-        weighted["sourceWeight"] * weighted["abilityWeight"]
-    )
+    weighted["observationWeight"] = weighted["abilityWeight"]
     return weighted
 
 
@@ -1342,9 +574,6 @@ def _what_if_residual_shift(
     """Revalue one selected contribution while leaving its baseline frozen."""
     current_level = int(observation["chartLevel"])
     level_delta = float(target_level - current_level)
-    if observation.get("source") != "phoenix2":
-        return level_delta
-
     grade = grade_for_score(observation.get("score"))
     plate = normalize_plate(observation.get("plate"))
     slope = float(observation.get("sourceSlope") or math.nan)
@@ -1422,7 +651,6 @@ def build_chart_what_if_estimates(
                 hypothetical_weights = np.asarray(
                     [
                         _observation_weight(
-                            observation.get("source"),
                             observation.get("playerAbility"),
                             target_level,
                         )
@@ -1460,38 +688,6 @@ def build_chart_what_if_estimates(
     return pd.Series(estimates, index=result.index, dtype=object)
 
 
-def merge_source_contributions(
-    phoenix1: pd.DataFrame,
-    phoenix2: pd.DataFrame,
-    *,
-    authoritative_phoenix2_keys: pd.DataFrame | None = None,
-) -> pd.DataFrame:
-    """Merge source observations with unconditional Phoenix 2 precedence."""
-    keys = ["playerId", "chartId", "mode"]
-    key_source = (
-        authoritative_phoenix2_keys
-        if authoritative_phoenix2_keys is not None
-        else phoenix2
-    )
-    if key_source.empty:
-        return pd.concat([phoenix1, phoenix2], ignore_index=True)
-    phoenix2_keys = pd.MultiIndex.from_frame(key_source[keys])
-    if phoenix1.empty:
-        return phoenix2.copy()
-    phoenix1_keys = pd.MultiIndex.from_frame(phoenix1[keys])
-    retained_phoenix1 = phoenix1[~phoenix1_keys.isin(phoenix2_keys)].copy()
-    return pd.concat([retained_phoenix1, phoenix2], ignore_index=True)
-
-
-def retain_phoenix2_catalog_contributions(
-    contributions: pd.DataFrame,
-    phoenix2_catalog: pd.DataFrame,
-) -> pd.DataFrame:
-    """Remove every observation whose chart is absent from Phoenix 2 charts.json."""
-    valid_ids = set(phoenix2_catalog["chartId"].astype(str))
-    return contributions[contributions["chartId"].astype(str).isin(valid_ids)].copy()
-
-
 def _round_half_up(value: Decimal) -> int:
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
@@ -1499,61 +695,6 @@ def _round_half_up(value: Decimal) -> int:
 def _truncate_estimated_difficulty(value: float) -> int:
     """Truncate a non-negative continuous estimate without floating-point drift."""
     return math.trunc(float(value) + 1e-9)
-
-
-def _recommendation_goal_from_projected_score(
-    projected_score: object,
-) -> tuple[int | None, str | None]:
-    """Truncate a projected result to the lower boundary of its earned grade."""
-    projected_grade = grade_for_score(projected_score)
-    if projected_grade is None:
-        return None, None
-    goal_score = next(
-        threshold
-        for threshold, grade, _ in GRADE_BANDS
-        if grade == projected_grade
-    )
-    return int(goal_score), str(projected_grade)
-
-
-def _phoenix1_goals_by_player(
-    scores: Sequence[Mapping[str, Any]],
-    valid_chart_ids: set[str],
-    *,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
-) -> dict[str, dict[str, tuple[int, str]]]:
-    """Return best normalized, grade-floored Phoenix 1 goals by player/chart."""
-    best_scores: dict[str, dict[str, float]] = {}
-    for row in scores:
-        player_id = str(row.get("playerId") or "").strip()
-        chart_id = str(row.get("chartId") or "").strip()
-        if (
-            not player_id
-            or chart_id not in valid_chart_ids
-            or bool(row.get("isBroken"))
-        ):
-            continue
-        normalized_score = convert_phoenix1_score(
-            chart_id,
-            row.get("score"),
-            normalizations,
-        )
-        if normalized_score is None or not math.isfinite(float(normalized_score)):
-            continue
-        player_scores = best_scores.setdefault(player_id, {})
-        player_scores[chart_id] = max(
-            float(normalized_score),
-            player_scores.get(chart_id, float("-inf")),
-        )
-    return {
-        player_id: {
-            chart_id: (int(goal_score), str(goal_grade))
-            for chart_id, score in player_scores.items()
-            for goal_score, goal_grade in [_recommendation_goal_from_projected_score(score)]
-            if goal_score is not None and goal_grade is not None
-        }
-        for player_id, player_scores in best_scores.items()
-    }
 
 
 def coop_master_goal_for_estimated_difficulty(
@@ -1581,7 +722,7 @@ def _coop_catalog_rows(
     """Return the authoritative 2x-5x Phoenix 2 Co-op catalog."""
     by_id: dict[str, dict[str, Any]] = {}
     for raw in phoenix2_snapshot.get("charts", []):
-        if not isinstance(raw, Mapping) or str(raw.get("type")) != "CoOp":
+        if not isinstance(raw, Mapping) or raw.get("mix", "Phoenix2") != "Phoenix2" or str(raw.get("type")) != "CoOp":
             continue
         chart_id = str(raw.get("id") or "").strip()
         try:
@@ -1607,24 +748,17 @@ def _coop_catalog_rows(
 def _coop_snapshot_observations(
     snapshot: Mapping[str, Any],
     allowed_chart_ids: set[str],
-    *,
-    source: str,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
 ) -> list[dict[str, Any]]:
     """Clean raw Co-op scores without requiring a positive Pumbility value."""
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for raw in snapshot.get("scores", []):
-        if not isinstance(raw, Mapping) or bool(raw.get("isBroken", False)):
+        if not isinstance(raw, Mapping) or raw.get("mix", "Phoenix2") != "Phoenix2" or bool(raw.get("isBroken", False)):
             continue
         player_id = str(raw.get("playerId") or "").strip()
         chart_id = str(raw.get("chartId") or "").strip()
         if not player_id or chart_id not in allowed_chart_ids:
             continue
         raw_score = raw.get("score")
-        if source == "phoenix1":
-            raw_score = convert_phoenix1_score(
-                chart_id, raw_score, normalizations
-            )
         if isinstance(raw_score, bool):
             continue
         try:
@@ -1642,7 +776,6 @@ def _coop_snapshot_observations(
             "score": score,
             "grade": grade,
             "plate": plate,
-            "source": source,
             "recordedAt": str(raw.get("recordedAt") or ""),
         }
         key = (player_id, chart_id)
@@ -1669,57 +802,18 @@ def _coop_snapshot_observations(
 
 
 def build_coop_observations(
-    phoenix1_snapshot: Mapping[str, Any] | None,
     phoenix2_snapshot: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the P2 Co-op catalog and merged raw scores with P2 precedence."""
+    """Return current Co-op charts and one best score per player and chart."""
+    if phoenix2_snapshot.get("mix", "Phoenix2") != "Phoenix2":
+        raise ValueError("Expected a Phoenix 2 Co-op snapshot.")
     catalog = _coop_catalog_rows(phoenix2_snapshot)
-    allowed_ids = {str(row["chartId"]) for row in catalog}
-    normalizations = build_phoenix1_score_normalizations(
-        [
-            row
-            for row in (phoenix1_snapshot or {}).get("charts", [])
-            if isinstance(row, Mapping)
-        ],
-        [
-            row
-            for row in phoenix2_snapshot.get("charts", [])
-            if isinstance(row, Mapping)
-        ],
-    )
-    phoenix1 = _coop_snapshot_observations(
-        phoenix1_snapshot or {},
-        allowed_ids,
-        source="phoenix1",
-        normalizations=normalizations,
-    )
-    phoenix2 = _coop_snapshot_observations(
-        phoenix2_snapshot, allowed_ids, source="phoenix2"
-    )
-    phoenix2_keys = {
-        (str(row["playerId"]), str(row["chartId"])) for row in phoenix2
-    }
-    merged = [
-        row
-        for row in phoenix1
-        if (str(row["playerId"]), str(row["chartId"])) not in phoenix2_keys
-    ]
-    merged.extend(phoenix2)
-    merged.sort(
-        key=lambda row: (
-            str(row["chartId"]),
-            str(row["playerId"]),
-            str(row["source"]),
-        )
-    )
-    return catalog, merged
+    chart_ids = {str(row["chartId"]) for row in catalog}
+    return catalog, _coop_snapshot_observations(phoenix2_snapshot, chart_ids)
 
 
 def _coop_player_ability_percentiles(
     snapshot: Mapping[str, Any] | None,
-    *,
-    source: str,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
 ) -> dict[str, float]:
     """Return source-local 0..1 ability percentiles from top-20 S/D PBs."""
     if not snapshot:
@@ -1731,21 +825,14 @@ def _coop_player_ability_percentiles(
     return _coop_player_ability_percentiles_from_frames(
         charts,
         scores,
-        source=source,
-        normalizations=normalizations,
     )
 
 
 def _coop_player_ability_percentiles_from_frames(
     charts: pd.DataFrame,
     scores: pd.DataFrame,
-    *,
-    source: str,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
 ) -> dict[str, float]:
     """Return co-op ability percentiles from already-cleaned source frames."""
-    if source == "phoenix1":
-        scores = _apply_phoenix1_score_overrides(scores, normalizations)
     scored = scores.merge(
         charts[["chartId", "type"]],
         on="chartId",
@@ -1782,15 +869,14 @@ def _coop_player_ability_percentiles_from_frames(
 
 def _coop_adjusted_difficulty_signals(
     observations: Sequence[Mapping[str, Any]],
-    phoenix1_snapshot: Mapping[str, Any] | None,
     phoenix2_snapshot: Mapping[str, Any],
     *,
-    ability_percentiles: Mapping[str, Mapping[str, float]] | None = None,
+    ability_percentiles: Mapping[str, float] | None = None,
 ) -> tuple[dict[str, float], dict[str, int], dict[str, Any]]:
     """Estimate conditional chart q75s at median ability in Phoenix 2.
 
     The response is log miss-points so scores near the one-million ceiling retain
-    useful separation.  Player ability and source effects are estimated after
+    useful separation.  Player ability effects are estimated after
     removing chart means.  The final chart signal is q25 adjusted log-miss,
     which supplies outlier resistance after adjustment and corresponds to q75
     score because the transformation reverses score ordering.  Raw chart scores
@@ -1800,65 +886,23 @@ def _coop_adjusted_difficulty_signals(
     if not chart_ids:
         return {}, {}, {
             "abilityCoverageObservations": 0,
-            "abilitySameSourceObservations": 0,
-            "abilityOppositeSourceObservations": 0,
             "abilityMedianFallbackObservations": 0,
             "difficultyFitObservations": 0,
             "difficultyResidualRefitIterations": 0,
             "abilityCoefficients": [0.0, 0.0, 0.0],
-            "phoenix2SourceCoefficient": 0.0,
         }
 
-    if ability_percentiles is None:
-        normalizations = build_phoenix1_score_normalizations(
-            [
-                row
-                for row in (phoenix1_snapshot or {}).get("charts", [])
-                if isinstance(row, Mapping)
-            ],
-            [
-                row
-                for row in phoenix2_snapshot.get("charts", [])
-                if isinstance(row, Mapping)
-            ],
-        )
-        abilities = {
-            "phoenix1": _coop_player_ability_percentiles(
-                phoenix1_snapshot,
-                source="phoenix1",
-                normalizations=normalizations,
-            ),
-            "phoenix2": _coop_player_ability_percentiles(
-                phoenix2_snapshot, source="phoenix2"
-            ),
-        }
-    else:
-        abilities = {
-            source: {
-                str(player_id): float(value)
-                for player_id, value in ability_percentiles.get(source, {}).items()
-            }
-            for source in ("phoenix1", "phoenix2")
-        }
+    abilities = (_coop_player_ability_percentiles(phoenix2_snapshot)
+                 if ability_percentiles is None else ability_percentiles)
     chart_index = {chart_id: index for index, chart_id in enumerate(chart_ids)}
     response: list[float] = []
     covariates: list[list[float]] = []
     groups: list[int] = []
-    ability_sources: list[str] = []
+    coverage_count = 0
     for row in observations:
-        source = str(row["source"])
-        player_id = str(row["playerId"])
-        ability = abilities.get(source, {}).get(player_id)
-        ability_source = "same-source"
-        if ability is None or not math.isfinite(float(ability)):
-            fallback_source = (
-                "phoenix2" if source == "phoenix1" else "phoenix1"
-            )
-            ability = abilities.get(fallback_source, {}).get(player_id)
-            ability_source = "opposite-source"
+        ability = abilities.get(str(row["playerId"]))
         has_ability = ability is not None and math.isfinite(float(ability))
-        if not has_ability:
-            ability_source = "median"
+        coverage_count += int(has_ability)
         centered = (
             float(ability) - COOP_DIFFICULTY_REFERENCE_PERCENTILE
             if has_ability
@@ -1871,11 +915,9 @@ def _coop_adjusted_difficulty_signals(
                 centered,
                 centered * centered,
                 centered * centered * centered,
-                1.0 if source == "phoenix2" else 0.0,
             ]
         )
         groups.append(chart_index[str(row["chartId"])])
-        ability_sources.append(ability_source)
 
     y = np.asarray(response, dtype=float)
     x = np.asarray(covariates, dtype=float)
@@ -1902,13 +944,8 @@ def _coop_adjusted_difficulty_signals(
 
     coefficients = fit_within_chart()
 
-    # Evaluate every original row at median ability and in Phoenix 2.  The
-    # reference-source term is common to all charts but makes the signal's
-    # interpretation explicit and stable as source coverage changes.
-    reference_covariates = np.asarray([0.0, 0.0, 0.0, 1.0], dtype=float)
-    adjusted_log_miss = y - x @ coefficients + float(
-        reference_covariates @ coefficients
-    )
+    # Ability is centered on the median, so its reference contribution is zero.
+    adjusted_log_miss = y - x @ coefficients
     signals: dict[str, float] = {}
     model_support: dict[str, int] = {}
     for chart_id, group in chart_index.items():
@@ -1918,23 +955,12 @@ def _coop_adjusted_difficulty_signals(
         )
         model_support[chart_id] = int(np.count_nonzero(selected))
 
-    ability_source_counts = Counter(ability_sources)
-    coverage_count = int(len(y) - ability_source_counts.get("median", 0))
     return signals, model_support, {
         "abilityCoverageObservations": coverage_count,
-        "abilitySameSourceObservations": int(
-            ability_source_counts.get("same-source", 0)
-        ),
-        "abilityOppositeSourceObservations": int(
-            ability_source_counts.get("opposite-source", 0)
-        ),
-        "abilityMedianFallbackObservations": int(
-            ability_source_counts.get("median", 0)
-        ),
+        "abilityMedianFallbackObservations": int(len(y)) - coverage_count,
         "difficultyFitObservations": int(len(y)),
         "difficultyResidualRefitIterations": 0,
         "abilityCoefficients": [round(float(value), 9) for value in coefficients[:3]],
-        "phoenix2SourceCoefficient": round(float(coefficients[3]), 9),
     }
 
 
@@ -2014,23 +1040,12 @@ def _coop_estimated_difficulties(
 
 
 def build_coop_chart_results(
-    phoenix1_snapshot: Mapping[str, Any] | None,
     phoenix2_snapshot: Mapping[str, Any],
     *,
-    prepared_inputs: tuple[
-        Sequence[Mapping[str, Any]], Sequence[Mapping[str, Any]]
-    ]
-    | None = None,
-    ability_percentiles: Mapping[str, Mapping[str, float]] | None = None,
+    ability_percentiles: Mapping[str, float] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Build raw q75 projections and independently adjusted tier estimates."""
-    if prepared_inputs is None:
-        catalog, observations = build_coop_observations(
-            phoenix1_snapshot, phoenix2_snapshot
-        )
-    else:
-        catalog = [dict(row) for row in prepared_inputs[0]]
-        observations = [dict(row) for row in prepared_inputs[1]]
+    catalog, observations = build_coop_observations(phoenix2_snapshot)
     observations_by_chart: dict[str, list[dict[str, Any]]] = {}
     for observation in observations:
         observations_by_chart.setdefault(str(observation["chartId"]), []).append(
@@ -2045,7 +1060,6 @@ def build_coop_chart_results(
                 int(row["score"]),
                 phoenix2_coop_rating(str(row["grade"]), str(row["plate"])),
                 str(row["playerId"]),
-                str(row["source"]),
             ),
         )
         index = max(0, math.ceil(COOP_SCORE_QUANTILE * len(ordered)) - 1)
@@ -2053,7 +1067,6 @@ def build_coop_chart_results(
     difficulty_signals, model_support, difficulty_metadata = (
         _coop_adjusted_difficulty_signals(
             observations,
-            phoenix1_snapshot,
             phoenix2_snapshot,
             ability_percentiles=ability_percentiles,
         )
@@ -2083,7 +1096,6 @@ def build_coop_chart_results(
         chart_id = str(chart["chartId"])
         rows = observations_by_chart.get(chart_id, [])
         percentile = percentile_rows.get(chart_id)
-        counts = Counter(str(row["source"]) for row in rows)
         support = len(rows)
         estimated = difficulties.get(chart_id)
         evidence_status = (
@@ -2119,13 +1131,13 @@ def build_coop_chart_results(
                 "imageUrl": chart.get("imageUrl"),
                 "noteCount": chart.get("noteCount"),
                 "stepArtist": chart.get("stepArtist"),
-                **({"originalMix": chart["originalMix"]} if "originalMix" in chart else {}),
                 "bpmMin": chart.get("bpmMin"),
                 "bpmMax": chart.get("bpmMax"),
                 **_omit_unavailable_bpm_fields({
                     "bpmFocal": chart.get("bpmFocal"),
                     "songType": chart.get("songType"),
                 }),
+                **({"originalMix": chart["originalMix"]} if "originalMix" in chart else {}),
                 "estimatedDifficulty": estimated,
                 "difficultyModelContinuous": (
                     round(float(continuous_difficulties[chart_id]), 6)
@@ -2152,8 +1164,6 @@ def build_coop_chart_results(
                 "pumbilityPerLevel": None,
                 "nContributors": support,
                 "nPlayersScored": support,
-                "phoenix1Contributors": int(counts.get("phoenix1", 0)),
-                "phoenix2Contributors": int(counts.get("phoenix2", 0)),
                 "evidenceStatus": evidence_status,
                 "percentileScore": (
                     int(percentile["score"]) if percentile is not None else None
@@ -2182,19 +1192,13 @@ def build_coop_chart_results(
     )
     metadata = {
         "eligiblePlayers": len({str(row["playerId"]) for row in observations}),
-        "phoenix1Observations": sum(
-            1 for row in observations if row["source"] == "phoenix1"
-        ),
-        "phoenix2Observations": sum(
-            1 for row in observations if row["source"] == "phoenix2"
-        ),
+        "sourceObservations": len(observations),
         "catalogCharts": len(catalog),
         "measuredCharts": len(percentile_rows),
         "difficultyModel": COOP_DIFFICULTY_MODEL_NAME,
         "difficultyTransform": "log1p(1,000,000 - score)",
         "difficultyConditionalQuantile": COOP_SCORE_QUANTILE,
         "difficultyReferenceAbilityPercentile": COOP_DIFFICULTY_REFERENCE_PERCENTILE,
-        "difficultyReferenceSource": "phoenix2",
         "difficultyCalibrationAnchors": {
             "easiest": COOP_DIFFICULTY_EASIEST,
             "median": COOP_DIFFICULTY_MEDIAN,
@@ -2205,179 +1209,36 @@ def build_coop_chart_results(
     return output, metadata
 
 
-def _clearers_by_chart(
-    phoenix1_snapshot: Mapping[str, Any],
-    phoenix2_snapshot: Mapping[str, Any],
-) -> dict[str, set[str]]:
-    """Capture unique successful players before rating filters or consumption."""
+def _clearers_by_chart(snapshot: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Count unique successful players before applying scoring filters."""
     clearers: dict[str, set[str]] = {}
-    for snapshot in (phoenix1_snapshot, phoenix2_snapshot):
-        for player, chart_ids in cleared_chart_ids_by_player(
-            snapshot, phoenix2_snapshot.get("charts", []),
-        ).items():
-            for chart_id in chart_ids:
-                clearers.setdefault(chart_id, set()).add(player)
+    for player, chart_ids in cleared_chart_ids_by_player(snapshot).items():
+        for chart_id in chart_ids:
+            clearers.setdefault(chart_id, set()).add(player)
     return clearers
 
 
-def _player_mode_scoring_ratings(
-    phoenix1_catalog: pd.DataFrame,
-    phoenix1_scores: pd.DataFrame,
-    phoenix2_catalog: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-) -> dict[tuple[str, str], float]:
-    """Compute current scoringRating once per player/mode from complete history."""
-    sources: list[dict[tuple[str, str], tuple[int, float]]] = []
-    for catalog, scores in (
-        (phoenix1_catalog, phoenix1_scores),
-        (phoenix2_catalog, phoenix2_scores),
-    ):
-        type_by_id = dict(zip(catalog["chartId"], catalog["type"]))
-        rows = scores[["playerId", "chartId", "pumbility", "score"]].copy()
-        rows["type"] = rows["chartId"].map(type_by_id)
-        rows = rows[rows["type"].isin(MODE_TYPES)].sort_values(
-            ["playerId", "type", "pumbility", "score", "chartId"],
-            ascending=[True, True, False, False, True],
-            kind="mergesort",
-        )
-        keys = ["playerId", "type"]
-        counts = rows.groupby(keys, sort=False).size()
-        means = (
-            rows.groupby(keys, sort=False).head(RECOMMENDATION_RATING_SCORE_COUNT)
-            .groupby(keys, sort=False)["pumbility"].mean()
-        )
-        sources.append({
-            (str(player), str(chart_type)): (int(counts.loc[(player, chart_type)]), float(mean))
-            for (player, chart_type), mean in means.items()
-        })
-    phoenix1, phoenix2 = sources
-    skills: dict[tuple[str, str], float] = {}
-    for key in phoenix1.keys() | phoenix2.keys():
-        p1_count, p1_mean = phoenix1.get(key, (0, math.nan))
-        p2_count, p2_mean = phoenix2.get(key, (0, math.nan))
-        source = _rating_source_for_counts(p1_count, p2_count)
-        if source is None:
-            continue
-        mean = p2_mean if source == "phoenix2" else p1_mean
-        if math.isfinite(mean):
-            skills[key] = skill_rating_for_pumbility(key[1], mean)
-    return skills
-
-
-def _combined_scoring_evidence(
-    phoenix1_frames: tuple[pd.DataFrame, pd.DataFrame],
-    phoenix2_catalog: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-    score_normalizations: Mapping[str, Any],
-) -> tuple[pd.DataFrame, dict[str, float], dict[str, float]]:
-    eligible_phoenix2_scores = _retain_player_modes_with_minimum_scores(
-        phoenix2_catalog, phoenix2_scores, PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-    )
-    phoenix2_chart_ids = set(phoenix2_catalog["chartId"].astype(str))
-    phoenix1, phoenix1_slopes = _source_contributions(
-        {},
-        "phoenix1",
-        authoritative_catalog=phoenix2_catalog,
-        prepared_frames=phoenix1_frames,
-        phoenix1_normalizations=score_normalizations,
-    )
-    phoenix1_rating_catalog, phoenix1_rating_scores = _prepare_phoenix1_rating_frames_from_frames(
-        *phoenix1_frames,
-        phoenix2_catalog,
-        normalizations=score_normalizations,
-    )
-    phoenix2, phoenix2_slopes = _source_contributions(
-        {},
-        "phoenix2",
-        allowed_chart_ids=phoenix2_chart_ids,
-        prepared_frames=(phoenix2_catalog, eligible_phoenix2_scores),
-        minimum_score_count=PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-    )
-    type_by_chart = dict(zip(phoenix2_catalog["chartId"], phoenix2_catalog["type"]))
-    phoenix2_score_keys = eligible_phoenix2_scores[["playerId", "chartId"]].copy()
-    phoenix2_score_keys["mode"] = phoenix2_score_keys["chartId"].map(type_by_chart).map(
-        MODE_LABELS
-    )
-    phoenix2_score_keys = phoenix2_score_keys[phoenix2_score_keys["mode"].notna()]
-    combined = merge_source_contributions(
-        phoenix1,
-        phoenix2,
-        authoritative_phoenix2_keys=phoenix2_score_keys,
-    )
-
-    catalog = phoenix2_catalog
-    combined = retain_phoenix2_catalog_contributions(combined, catalog)
-    combined = _attach_contribution_weights(
-        combined,
-        None,
-        eligible_phoenix2_scores,
-        catalog,
-        phoenix1_rating_scores=phoenix1_rating_scores,
-    )
-    return combined, phoenix2_slopes, phoenix1_slopes
-
-
 def build_combined_chart_results(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
     *,
     bootstrap_samples: int = 0,
-    consume_phoenix1_snapshot: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, float], dict[str, Any]]:
-    """Build Phoenix 2-catalog chart estimates from normalized two-version evidence."""
+    """Build Singles, Doubles and Co-op estimates from the Phoenix 2 snapshot."""
     del bootstrap_samples  # Normal-approximation intervals keep full refreshes bounded.
-    clearers = _clearers_by_chart(phoenix1_snapshot, phoenix2_snapshot)
+    catalog, scores = _clean_snapshot_frames(phoenix2_snapshot)
+    clearers = _clearers_by_chart(phoenix2_snapshot)
     player_mode_clearing_skills = clearing_ratings_by_player_mode(
         clearers, phoenix2_snapshot.get("charts", []),
     )
-    score_normalizations = build_phoenix1_score_normalizations(
-        [
-            row
-            for row in phoenix1_snapshot.get("charts", [])
-            if isinstance(row, Mapping)
-        ],
-        [
-            row
-            for row in phoenix2_snapshot.get("charts", [])
-            if isinstance(row, Mapping)
-        ],
-    )
-    phoenix2_catalog, phoenix2_scores = _clean_snapshot_frames(phoenix2_snapshot)
-    # Preserve Co-op's raw-score observations before releasing Phoenix 1. Its
-    # large ability calculation can then reuse the cleaned S/D frames below.
-    coop_inputs = build_coop_observations(phoenix1_snapshot, phoenix2_snapshot)
-    if consume_phoenix1_snapshot:
-        if not isinstance(phoenix1_snapshot, dict):
-            raise TypeError("A consumed Phoenix 1 snapshot must be a mutable dict.")
-        phoenix1_frames = _clean_snapshot_frames_consuming(phoenix1_snapshot)
-    else:
-        phoenix1_frames = _clean_snapshot_frames(phoenix1_snapshot)
-    coop_abilities = {
-        "phoenix1": _coop_player_ability_percentiles_from_frames(
-            *phoenix1_frames,
-            source="phoenix1",
-            normalizations=score_normalizations,
-        ),
-        "phoenix2": _coop_player_ability_percentiles_from_frames(
-            phoenix2_catalog,
-            phoenix2_scores,
-            source="phoenix2",
-        ),
-    }
     coop_records, coop_metadata = build_coop_chart_results(
-        None,
         phoenix2_snapshot,
-        prepared_inputs=coop_inputs,
-        ability_percentiles=coop_abilities,
+        ability_percentiles=_coop_player_ability_percentiles_from_frames(catalog, scores),
     )
-    del coop_inputs, coop_abilities
-    gc.collect()
-    catalog = phoenix2_catalog.copy()
-    combined, phoenix2_slopes, _ = _combined_scoring_evidence(
-        phoenix1_frames, phoenix2_catalog, phoenix2_scores, score_normalizations,
+    eligible = _retain_player_modes_with_minimum_scores(
+        catalog, scores, PHOENIX2_MINIMUM_ANALYSIS_SCORES,
     )
-    del phoenix1_frames
-    gc.collect()
+    combined, phoenix2_slopes = _chart_contributions(catalog, eligible)
+    combined = _attach_contribution_weights(combined, eligible, catalog)
     rows: list[pd.DataFrame] = []
     config = AnalysisConfig(
         mix="phoenix2",
@@ -2390,8 +1251,7 @@ def build_combined_chart_results(
         observed = combined[combined["mode"] == MODE_LABELS[chart_type]]
         mode_metadata[_mode_key(chart_type)] = {
             "eligiblePlayers": int(observed["playerId"].nunique()),
-            "phoenix1Observations": int((observed["source"] == "phoenix1").sum()),
-            "phoenix2Observations": int((observed["source"] == "phoenix2").sum()),
+            "sourceObservations": len(observed),
         }
     for chart_type in MODE_TYPES:
         mode_name = MODE_LABELS[chart_type]
@@ -2406,7 +1266,6 @@ def build_combined_chart_results(
             values = group["normalizedResidual"].to_numpy(dtype=float)
             weights = group["observationWeight"].to_numpy(dtype=float)
             statistics = _weighted_residual_statistics(values, weights)
-            counts = Counter(group["source"])
             stat_rows.append(
                 {
                     "chartId": str(chart_id),
@@ -2420,8 +1279,6 @@ def build_combined_chart_results(
                     "residualCi95LowPb": statistics["ciLow"],
                     "residualCi95HighPb": statistics["ciHigh"],
                     "meanContributorBaselinePb": 0.0,
-                    "phoenix1Contributors": int(counts.get("phoenix1", 0)),
-                    "phoenix2Contributors": int(counts.get("phoenix2", 0)),
                 }
             )
         stats = pd.DataFrame(stat_rows)
@@ -2439,8 +1296,6 @@ def build_combined_chart_results(
                     "residualCi95LowPb",
                     "residualCi95HighPb",
                     "meanContributorBaselinePb",
-                    "phoenix1Contributors",
-                    "phoenix2Contributors",
                 ]
             )
         result = mode_catalog.merge(stats, on="chartId", how="left")
@@ -2449,8 +1304,6 @@ def build_combined_chart_results(
         for column in (
             "nContributors",
             "nPlayersScored",
-            "phoenix1Contributors",
-            "phoenix2Contributors",
         ):
             result[column] = result[column].fillna(0).astype(int)
         result["contributionAppearanceRate"] = np.where(
@@ -2480,7 +1333,7 @@ def build_combined_chart_results(
         rows.append(result)
 
     if not rows:
-        raise ValueError("The combined recommendation catalog had no Single or Double charts.")
+        raise ValueError("The Phoenix 2 recommendation catalog had no Single or Double charts.")
     output = pd.concat(rows, ignore_index=True)
     output["tierMetrics"], folder_references = build_tier_metrics(
         output.to_dict(orient="records"), clearers, player_mode_clearing_skills
@@ -2523,8 +1376,6 @@ def build_combined_chart_results(
         "pumbilityPerLevel",
         "nContributors",
         "nPlayersScored",
-        "phoenix1Contributors",
-        "phoenix2Contributors",
         "evidenceStatus",
     ]
     if "originalMix" in output.columns:
@@ -2541,31 +1392,17 @@ def build_combined_chart_results(
         "tierMetrics": tier_metric_method(folder_references),
         "modes": {**mode_metadata, "coop": coop_metadata},
         "sourceObservations": int(len(combined)),
-        "phoenix1Observations": int((combined["source"] == "phoenix1").sum()),
-        "phoenix2Observations": int((combined["source"] == "phoenix2").sum()),
-        "coopSourceObservations": int(
-            coop_metadata["phoenix1Observations"]
-            + coop_metadata["phoenix2Observations"]
-        ),
-        "phoenix1ScoreOverrides": phoenix1_score_overrides_metadata(
-            score_normalizations
-        ),
+        "coopSourceObservations": coop_metadata["sourceObservations"],
     }
     metadata["scoring"] = scoring_method_identity()
     return records, phoenix2_slopes, metadata
 
 
 def build_scoring_tier_results(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
-    *,
-    consume_phoenix1_snapshot: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Build tiers using the same combined scoring estimator as recommendations."""
-    records, _, metadata = build_combined_chart_results(
-        phoenix1_snapshot, phoenix2_snapshot,
-        consume_phoenix1_snapshot=consume_phoenix1_snapshot,
-    )
+    """Use the same scoring estimator for tiers and recommendations."""
+    records, _, metadata = build_combined_chart_results(phoenix2_snapshot)
     return records, metadata
 
 
@@ -2646,17 +1483,13 @@ def build_combined_tier_payload(
             "publishedCharts": int((subset["evidenceStatus"] == "Published").sum()),
             "pumbilityPerLevel": 1.0 if not measured.empty else None,
             "calibration": {
-                "method": "version- and mode-normalized residuals in level units",
+                "method": "mode-normalized residuals in level units",
                 "slope": 1.0,
             },
             "shrinkage": {
                 "method": "mode-wide empirical Bayes variance ratio",
             },
-            "sources": {
-                "phoenix1Observations": int(mode_meta.get("phoenix1Observations", 0)),
-                "phoenix2Observations": int(mode_meta.get("phoenix2Observations", 0)),
-                "weights": dict(TIER_SOURCE_WEIGHTS),
-            },
+            "sourceObservations": int(mode_meta.get("sourceObservations", 0)),
             "folders": folders,
         }
 
@@ -2689,7 +1522,7 @@ def build_combined_tier_payload(
             (coop_subset["evidenceStatus"] == "Published").sum()
         ),
         "calibration": {
-            "method": "conditional q75 score difficulty from player/source-adjusted log miss points, piecewise-scaled through 10/16/24.9 continuous anchors before integer truncation",
+            "method": "conditional q75 score difficulty from player-adjusted log miss points, piecewise-scaled through 10/16/24.9 continuous anchors before integer truncation",
             "quantile": COOP_SCORE_QUANTILE,
             "medianDifficulty": COOP_DIFFICULTY_MEDIAN,
             "rounding": "truncate to a whole-number difficulty bucket",
@@ -2701,23 +1534,15 @@ def build_combined_tier_payload(
                 "difficultyTransform",
                 "difficultyConditionalQuantile",
                 "difficultyReferenceAbilityPercentile",
-                "difficultyReferenceSource",
                 "difficultyCalibrationAnchors",
                 "abilityCoverageObservations",
-                "abilitySameSourceObservations",
-                "abilityOppositeSourceObservations",
                 "abilityMedianFallbackObservations",
                 "difficultyFitObservations",
                 "difficultyResidualRefitIterations",
                 "abilityCoefficients",
-                "phoenix2SourceCoefficient",
             )
         },
-        "sources": {
-            "phoenix1Observations": int(coop_meta.get("phoenix1Observations", 0)),
-            "phoenix2Observations": int(coop_meta.get("phoenix2Observations", 0)),
-            "weights": {"phoenix1": 1, "phoenix2": 1},
-        },
+        "sourceObservations": int(coop_meta.get("sourceObservations", 0)),
         "folders": coop_folders,
     }
 
@@ -2734,21 +1559,15 @@ def build_combined_tier_payload(
         )
     )
     summary = {
-        "scriptVersion": f"{SCRIPT_VERSION}+combined-tier-v{COMBINED_TIER_SCHEMA_VERSION}",
+        "scriptVersion": f"{SCRIPT_VERSION}+phoenix2-tier-v{COMBINED_TIER_SCHEMA_VERSION}",
         "generatedAtUtc": generated_at,
-        "mix": dict(COMBINED_MIX),
+        "mix": dict(TIER_MIX),
         "method": {
             "tierMetrics": dict(metadata.get("tierMetrics") or tier_metric_method({})),
             "scoring": dict(metadata.get("scoring") or scoring_method_identity()),
             "catalog": "Phoenix 2 authoritative catalog",
-            "overlapRule": "Phoenix 2 replaces Phoenix 1 for the same player and chart",
-            "sourceMinimumScoresPerPlayer": {
-                "phoenix1": BASELINE_END_RANK,
-                "phoenix2": PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-            },
-            "crossVersionNormalization": "Phoenix 1 raw scores use PIUScores catalog-derived note-count normalization before version- and mode-specific Pumbility residuals are converted to level units",
+            "minimumScoresPerPlayer": PHOENIX2_MINIMUM_ANALYSIS_SCORES,
             "observationWeighting": {
-                "sourceWeights": dict(TIER_SOURCE_WEIGHTS),
                 "playerAbility": "per-mode S+FG-equivalent rating from Pumbility ranks 11-30, leave-one-chart-out",
                 "curve": "inverse-square distance decay",
                 "formula": "1 / (1 + (abs(playerAbility - midpoint) / halfWeightDistance)^2)",
@@ -2776,10 +1595,9 @@ def build_combined_tier_payload(
                 "rawEvidenceSelection": "nearest-rank observed score-and-plate pair retained for analysis provenance",
                 "difficultyModel": COOP_DIFFICULTY_MODEL_NAME,
                 "difficultyResponse": "log1p(1,000,000 - score)",
-                "playerAbility": "source-specific percentile of the player's mean top-20 Single and Double Pumbility",
-                "sourceAdjustment": "Phoenix 2 indicator estimated after within-chart demeaning",
+                "playerAbility": "percentile of the player's mean top-20 Single and Double Pumbility",
                 "robustFit": "the conditional quantile supplies post-adjustment outlier resistance; residual refit iterations are disabled and raw scores are not trimmed",
-                "difficultyStatistic": "25th percentile adjusted log miss at median player ability and Phoenix 2 source, equivalent to conditional 75th-percentile score",
+                "difficultyStatistic": "25th percentile adjusted log miss at median player ability, equivalent to conditional 75th-percentile score",
                 "difficultyRange": [10, 24],
                 "difficultyContinuousRange": [
                     COOP_DIFFICULTY_EASIEST,
@@ -2795,14 +1613,11 @@ def build_combined_tier_payload(
             "difficultyDeltaScale": DIFFICULTY_DELTA_SCALE,
             "effectBands": "seven fixed absolute bands with Overrated and Underrated beyond +/-0.5",
             "folderRangeNormalization": {
-                "method": "disabled for the nearby-ability weighted combined estimator",
+                "method": "disabled for the nearby-ability weighted estimator",
                 "referenceMeasuredCharts": None,
                 "formula": "1.0",
                 "expandsFolders": False,
             },
-            "phoenix1ScoreOverrides": list(
-                metadata.get("phoenix1ScoreOverrides", [])
-            ),
             "displayMinimumOfficialLevel": MIN_TARGET_LEVEL,
             "whatIfEstimates": {
                 "calculation": "chart-only weighted contribution revaluation against frozen target-folder models",
@@ -2824,8 +1639,6 @@ def build_combined_tier_payload(
         },
         "coverage": {
             "sourceObservations": int(metadata.get("sourceObservations", 0)),
-            "phoenix1Observations": int(metadata.get("phoenix1Observations", 0)),
-            "phoenix2Observations": int(metadata.get("phoenix2Observations", 0)),
             "targetCatalogCharts": len(records),
             "targetChartsMeasured": measured_count,
             "targetChartsPublished": sum(
@@ -2836,8 +1649,9 @@ def build_combined_tier_payload(
     }
     return {
         "schemaVersion": COMBINED_TIER_SCHEMA_VERSION,
+        "tierContract": TIER_CONTRACT,
         "generatedAtUtc": generated_at,
-        "mix": dict(COMBINED_MIX),
+        "mix": dict(TIER_MIX),
         "summary": summary,
         "singles": [chart for chart in records if chart.get("type") == "Single"],
         "doubles": [chart for chart in records if chart.get("type") == "Double"],
@@ -2851,10 +1665,6 @@ def build_combined_tier_payload(
             for rank, name, low, high in EFFECT_BANDS
         ],
     }
-
-
-def _top_total(values: Sequence[float]) -> float:
-    return float(sum(sorted((value for value in values if value > 0), reverse=True)[:TOP_PUMBILITY_COUNT]))
 
 
 def _top50_marginal_gain(
@@ -2872,17 +1682,6 @@ def _top50_marginal_gain(
     if current_score_count < TOP_PUMBILITY_COUNT:
         return retained
     return max(0.0, retained - float(cutoff or 0.0))
-
-
-def _projected_gain_sort_key(row: Mapping[str, Any]) -> tuple[float, float, float, str, str]:
-    """Rank gain first, then prefer easier charts for displayed-gain ties."""
-    return (
-        -float(row.get("projectedGain") or 0),
-        float(row["estimatedDifficulty"]),
-        -float(row.get("expectedPumbility") or 0),
-        str(row.get("songName") or "").casefold(),
-        str(row.get("chartId") or ""),
-    )
 
 
 def _recommendation_chart_rows(
@@ -2945,62 +1744,6 @@ def _public_top_score_value(value: Any) -> int:
     ):
         raise ValueError("A public Top 50 score must be an integer from 0 to 1000000.")
     return int(numeric)
-
-
-def _public_top_scores(
-    ordered_scores: pd.DataFrame,
-    catalog_by_id: Mapping[str, Mapping[str, Any]],
-    chart_analysis_by_id: Mapping[str, Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """Serialize the exact retained score rows without exposing private score data."""
-    output: list[dict[str, Any]] = []
-    for score in ordered_scores.iloc[:TOP_PUMBILITY_COUNT].to_dict(orient="records"):
-        chart_id = str(score["chartId"])
-        catalog_chart = catalog_by_id.get(chart_id, {})
-        analysis_chart = chart_analysis_by_id.get(chart_id, {})
-        chart_type = str(
-            analysis_chart.get("type") or catalog_chart.get("type") or ""
-        )
-        level_value = analysis_chart.get("level") or catalog_chart.get("level")
-        try:
-            level = int(level_value)
-        except (TypeError, ValueError, OverflowError):
-            level = 0
-        difficulty = analysis_chart.get("difficulty") or catalog_chart.get(
-            "difficulty"
-        )
-        if not difficulty and chart_type in MODE_TYPES and level > 0:
-            difficulty = _folder(chart_type, level)
-        normalized_plate = normalize_plate(score.get("plate"))
-        public_score = _public_top_score_value(score.get("score"))
-
-        def chart_value(field: str) -> Any:
-            if field in analysis_chart:
-                return _json_safe_scalar(analysis_chart.get(field))
-            return _json_safe_scalar(catalog_chart.get(field))
-
-        row = _omit_unavailable_bpm_fields({field: chart_value(field) for field in TOP_SCORE_CHART_FIELDS})
-        row.update(
-            {
-                "mode": chart_value("mode") or MODE_LABELS.get(chart_type),
-                "songName": chart_value("songName") or "Unknown chart",
-                "difficulty": _json_safe_scalar(difficulty),
-                "type": chart_type,
-                "level": level,
-                "chartId": chart_id,
-                "score": public_score,
-                "pumbility": float(score["pumbility"]),
-                "grade": grade_for_score(public_score),
-                "plate": normalized_plate,
-                "plateCode": (
-                    PLATE_CODES[normalized_plate]
-                    if normalized_plate is not None
-                    else None
-                ),
-            }
-        )
-        output.append(row)
-    return output
 
 
 def build_manual_recommendation_mode(
@@ -3081,25 +1824,6 @@ def build_manual_recommendation_mode(
     }
 
 
-def _skill_rating_from_rows(
-    rows: pd.DataFrame,
-    chart_type: str,
-    *,
-    start_rank: int,
-    end_rank: int,
-) -> float | None:
-    """Convert one ordered Pumbility window to its S+FG-equivalent level."""
-    if rows.empty or start_rank < 1 or end_rank < start_rank:
-        return None
-    window = rows.iloc[start_rank - 1 : end_rank]
-    if window.empty:
-        return None
-    values = pd.to_numeric(window["pumbility"], errors="coerce").dropna()
-    if len(values) != len(window):
-        return None
-    return skill_rating_for_pumbility(chart_type, float(values.mean()))
-
-
 def _rating_lookup(
     rows: pd.DataFrame,
     chart_type: str,
@@ -3145,942 +1869,17 @@ def _rating_lookup(
     return full, leave_one_out
 
 
-def _rating_source_for_counts(phoenix1_count: int, phoenix2_count: int) -> str | None:
-    """Shared source policy for individual and bulk mode skill calculations."""
-    if phoenix2_count >= PHOENIX2_RATING_SCORE_THRESHOLD:
-        return "phoenix2"
-    if phoenix1_count >= RECOMMENDATION_RATING_SCORE_COUNT:
-        return "phoenix1"
-    if phoenix2_count > 0:
-        return "phoenix2"
-    return None
-
-
-def _select_rating_scores(
-    phoenix1_scores: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-) -> tuple[str, pd.DataFrame]:
-    """Choose one mode's recommendation-rating source consistently."""
-    source = _rating_source_for_counts(len(phoenix1_scores), len(phoenix2_scores))
-    if source == "phoenix2":
-        return "phoenix2", phoenix2_scores
-    if source == "phoenix1":
-        return "phoenix1", phoenix1_scores
-    return "phoenix1", phoenix1_scores.iloc[0:0].copy()
-
-
-def _select_projection_rating_scores(
-    phoenix1_scores: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-) -> tuple[str | None, pd.DataFrame]:
-    """Choose a complete ranks 11-30 source for score projection matching."""
-    if len(phoenix2_scores) >= PROJECTION_RATING_SCORE_THRESHOLD:
-        return "phoenix2", phoenix2_scores
-    if len(phoenix1_scores) >= PROJECTION_RATING_SCORE_THRESHOLD:
-        return "phoenix1", phoenix1_scores
-    return None, phoenix2_scores.iloc[0:0].copy()
-
-
-def _smooth_grid(values: np.ndarray, kernel: np.ndarray) -> np.ndarray:
-    result = np.apply_along_axis(
-        lambda row: np.convolve(row, kernel, mode="same"), 1, values
-    )
-    return np.apply_along_axis(
-        lambda column: np.convolve(column, kernel, mode="same"), 0, result
-    )
-
-
-def _weighted_isotonic(
-    values: np.ndarray,
-    weights: np.ndarray,
-    *,
-    increasing: bool,
-) -> np.ndarray:
-    """Pool adjacent violations without letting one noisy cell flatten an axis."""
-    target = values.astype(float).copy()
-    if not increasing:
-        target = -target
-    block_values: list[float] = []
-    block_weights: list[float] = []
-    block_starts: list[int] = []
-    block_ends: list[int] = []
-    for index, (value, weight) in enumerate(zip(target, weights, strict=True)):
-        block_values.append(float(value))
-        block_weights.append(max(float(weight), 1e-6))
-        block_starts.append(index)
-        block_ends.append(index + 1)
-        while len(block_values) >= 2 and block_values[-2] > block_values[-1]:
-            combined_weight = block_weights[-2] + block_weights[-1]
-            combined_value = (
-                block_values[-2] * block_weights[-2]
-                + block_values[-1] * block_weights[-1]
-            ) / combined_weight
-            block_values[-2:] = [combined_value]
-            block_weights[-2:] = [combined_weight]
-            block_ends[-2:] = [block_ends[-1]]
-            block_starts.pop()
-    result = np.empty_like(target)
-    for value, start, end in zip(
-        block_values, block_starts, block_ends, strict=True
-    ):
-        result[start:end] = value
-    return result if increasing else -result
-
-
-def _project_monotone_score_grid(
-    values: np.ndarray,
-    weights: np.ndarray,
-) -> np.ndarray:
-    """Alternately project onto rating-up and difficulty-down constraints."""
-    result = values.astype(float).copy()
-    stable_weights = np.maximum(weights.astype(float), 1e-6)
-    for _ in range(12):
-        previous = result.copy()
-        for column in range(result.shape[1]):
-            result[:, column] = _weighted_isotonic(
-                result[:, column],
-                stable_weights[:, column],
-                increasing=True,
-            )
-        for row in range(result.shape[0]):
-            result[row, :] = _weighted_isotonic(
-                result[row, :],
-                stable_weights[row, :],
-                increasing=False,
-            )
-        if float(np.max(np.abs(result - previous))) < 0.01:
-            break
-    # Remove only floating-point remnants after weighted pooling.
-    result = np.maximum.accumulate(result, axis=0)
-    result = np.minimum.accumulate(result, axis=1)
-    return np.clip(result, 0, MAX_RAW_SCORE)
-
-
-def _calibrate_score_rows(rows: pd.DataFrame) -> tuple[pd.DataFrame, float]:
-    """Calibrate P1 to P2 without using rows outside the supplied train split."""
-    calibrated = rows.copy()
-    if calibrated.empty:
-        calibrated["calibratedScore"] = pd.Series(dtype=float)
-        return calibrated, 0.0
-    centered_x = calibrated["estimatedDifficulty"] - calibrated.groupby(
-        ["source", "playerId"], sort=False
-    )["estimatedDifficulty"].transform("mean")
-    centered_y = calibrated["score"] - calibrated.groupby(
-        ["source", "playerId"], sort=False
-    )["score"].transform("mean")
-    denominator = float(np.dot(centered_x, centered_x))
-    slope = (
-        -float(np.dot(centered_x, centered_y) / denominator)
-        if denominator > 0
-        else 0.0
-    )
-    grouped = calibrated.groupby(["playerId", "source"], sort=False).agg(
-        score=("score", "mean"), difficulty=("estimatedDifficulty", "mean")
-    )
-    grouped["intercept"] = grouped["score"] + max(0.0, slope) * grouped["difficulty"]
-    pivot = grouped["intercept"].unstack("source")
-    if {"phoenix1", "phoenix2"}.issubset(pivot.columns):
-        dual = pivot.dropna(subset=["phoenix1", "phoenix2"])
-        offset = (
-            float((dual["phoenix2"] - dual["phoenix1"]).median())
-            if not dual.empty
-            else 0.0
-        )
-    else:
-        offset = 0.0
-    if not math.isfinite(offset):
-        offset = 0.0
-    calibrated["calibratedScore"] = calibrated["score"].astype(float)
-    mask = calibrated["source"] == "phoenix1"
-    calibrated.loc[mask, "calibratedScore"] += offset
-    calibrated["calibratedScore"] = calibrated["calibratedScore"].clip(
-        0, MAX_RAW_SCORE
-    )
-    return calibrated, offset
-
-
-def _phoenix2_normalized_pumbility(
-    chart_type: object,
-    level: object,
-    calibrated_score: object,
-    plate: object,
-) -> float | None:
-    """Return comparable Phoenix 2 Pumbility for one joined score row."""
-    grade = grade_for_score(calibrated_score)
-    normalized_plate = normalize_plate(plate)
-    if grade is None or normalized_plate is None:
-        return None
-    try:
-        value = phoenix2_pumbility(
-            str(chart_type), int(level), grade, normalized_plate
-        )
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return float(value) if math.isfinite(value) else None
-
-
-def _build_score_surface(rows: pd.DataFrame) -> _ScoreSurface | None:
-    if len(rows) < SCORE_RESPONSE_MIN_SUPPORT:
-        return None
-    rating_min = math.floor((float(rows["scoringRating"].min()) - 0.5) * 10) / 10
-    rating_max = math.ceil((float(rows["scoringRating"].max()) + 0.5) * 10) / 10
-    difficulty_min = math.floor((float(rows["estimatedDifficulty"].min()) - 0.5) * 10) / 10
-    difficulty_max = math.ceil((float(rows["estimatedDifficulty"].max()) + 0.5) * 10) / 10
-    rating_axis = np.arange(
-        rating_min, rating_max + SCORE_RESPONSE_GRID_STEP / 2, SCORE_RESPONSE_GRID_STEP
-    )
-    difficulty_axis = np.arange(
-        difficulty_min,
-        difficulty_max + SCORE_RESPONSE_GRID_STEP / 2,
-        SCORE_RESPONSE_GRID_STEP,
-    )
-    if len(rating_axis) < 2 or len(difficulty_axis) < 2:
-        return None
-
-    # Balance prolific players first, then give each retained Phoenix 2 score
-    # twice the influence of a Phoenix 1 score.
-    balanced = rows.copy()
-    player_counts = balanced.groupby("playerId", sort=False)["chartId"].transform(
-        "count"
-    )
-    balanced["modelWeight"] = (
-        balanced["source"].map(SOURCE_WEIGHTS).fillna(1.0)
-        / player_counts.clip(lower=1).astype(float)
-    )
-
-    numerator = np.zeros((len(rating_axis), len(difficulty_axis)), dtype=float)
-    denominator = np.zeros_like(numerator)
-    raw_count = np.zeros_like(numerator)
-    rating_index = np.rint(
-        (balanced["scoringRating"].to_numpy(float) - rating_axis[0])
-        / SCORE_RESPONSE_GRID_STEP
-    ).astype(int)
-    difficulty_index = np.rint(
-        (balanced["estimatedDifficulty"].to_numpy(float) - difficulty_axis[0])
-        / SCORE_RESPONSE_GRID_STEP
-    ).astype(int)
-    rating_index = np.clip(rating_index, 0, len(rating_axis) - 1)
-    difficulty_index = np.clip(difficulty_index, 0, len(difficulty_axis) - 1)
-    weights = balanced["modelWeight"].to_numpy(float)
-    scores = balanced["calibratedScore"].to_numpy(float)
-    np.add.at(numerator, (rating_index, difficulty_index), weights * scores)
-    np.add.at(denominator, (rating_index, difficulty_index), weights)
-    np.add.at(raw_count, (rating_index, difficulty_index), 1.0)
-
-    radius = min(
-        SCORE_RESPONSE_SMOOTHING_RADIUS,
-        (len(rating_axis) - 1) // 2,
-        (len(difficulty_axis) - 1) // 2,
-    )
-    offsets = np.arange(-radius, radius + 1, dtype=float)
-    sigma = max(1.0, radius / 2.0)
-    kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
-    smoothed_numerator = _smooth_grid(numerator, kernel)
-    smoothed_denominator = _smooth_grid(denominator, kernel)
-    global_mean = float(np.average(scores, weights=weights))
-    score_grid = np.divide(
-        smoothed_numerator,
-        smoothed_denominator,
-        out=np.full_like(smoothed_numerator, global_mean),
-        where=smoothed_denominator > 0,
-    )
-    support_radius = min(5, radius)
-    support_kernel = np.ones(2 * support_radius + 1, dtype=float)
-    support_grid = _smooth_grid(raw_count, support_kernel)
-    score_grid = _project_monotone_score_grid(score_grid, support_grid)
-    return _ScoreSurface(rating_axis, difficulty_axis, score_grid, support_grid)
-
-
-def _score_response_estimates(
-    combined_charts: Sequence[Mapping[str, Any]],
-) -> pd.DataFrame | None:
-    estimates = pd.DataFrame(combined_charts)
-    required = ["chartId", "type", "estimatedDifficulty"]
-    if estimates.empty or not set(required).issubset(estimates.columns):
-        return None
-    estimates = estimates[required].copy()
-    estimates["chartId"] = estimates["chartId"].astype(str)
-    estimates["estimatedDifficulty"] = pd.to_numeric(
-        estimates["estimatedDifficulty"], errors="coerce"
-    )
-    estimates = estimates.sort_values("chartId", kind="mergesort").drop_duplicates(
-        "chartId", keep="last"
-    )
-    return estimates
-
-
-def fit_score_response_model(
-    phoenix1_snapshot: Mapping[str, Any] | None,
-    phoenix2_snapshot: Mapping[str, Any],
-    combined_charts: Sequence[Mapping[str, Any]],
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Fit P2-calibrated, player-balanced monotone population score surfaces."""
-    estimates = _score_response_estimates(combined_charts)
-    if estimates is None:
-        return ScoreResponseModel({}, {}, frozenset()), {"modes": {}}
-    catalog, phoenix2_scores = _clean_snapshot_frames(phoenix2_snapshot)
-
-    if phoenix1_snapshot is not None:
-        _, phoenix1_scores = _prepare_phoenix1_rating_frames(
-            phoenix1_snapshot, catalog
-        )
-    else:
-        phoenix1_scores = phoenix2_scores.iloc[0:0].copy()
-    return _fit_score_response_model_from_frames(
-        phoenix1_scores,
-        catalog,
-        phoenix2_scores,
-        estimates,
-    )
-
-
-def fit_score_response_model_from_frames(
-    phoenix1_scores: pd.DataFrame,
-    phoenix2_catalog: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-    combined_charts: Sequence[Mapping[str, Any]],
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Fit score surfaces from the builder's already-normalized source frames."""
-    estimates = _score_response_estimates(combined_charts)
-    if estimates is None:
-        return ScoreResponseModel({}, {}, frozenset()), {"modes": {}}
-    return _fit_score_response_model_from_frames(
-        phoenix1_scores,
-        phoenix2_catalog,
-        phoenix2_scores,
-        estimates,
-    )
-
-
-def fit_score_response_model_mode_from_frames(
-    phoenix1_scores: pd.DataFrame,
-    phoenix2_catalog: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-    combined_charts: Sequence[Mapping[str, Any]],
-    chart_type: str,
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Fit one independently calibrated recommendation mode."""
-    if chart_type not in MODE_TYPES:
-        raise ValueError("A score-response mode must be Single or Double.")
-    estimates = _score_response_estimates(combined_charts)
-    if estimates is None:
-        return ScoreResponseModel({}, {}, frozenset()), {"modes": {}}
-    return _fit_score_response_model_from_frames(
-        phoenix1_scores,
-        phoenix2_catalog,
-        phoenix2_scores,
-        estimates,
-        mode_types=(chart_type,),
-    )
-
-
-def merge_score_response_mode_models(
-    parts: Mapping[str, tuple[ScoreResponseModel, Mapping[str, Any]]],
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Reassemble independently fitted modes into the legacy model contract."""
-    expected = {"singles", "doubles"}
-    if set(parts) != expected:
-        raise ValueError("Both recommendation score-response modes are required.")
-    full_surfaces: dict[str, _ScoreSurface] = {}
-    crossfit_surfaces: dict[int, dict[str, _ScoreSurface]] = {
-        fold: {} for fold in range(SCORE_RESPONSE_FOLDS)
-    }
-    training_player_ids: set[str] = set()
-    peer_cohorts: dict[str, _PeerScoreCohort] = {}
-    mode_metadata: dict[str, Any] = {}
-    shared_metadata: dict[str, Any] | None = None
-    overlap_rows_removed = 0
-    for mode_key in ("singles", "doubles"):
-        model, raw_metadata = parts[mode_key]
-        metadata = dict(raw_metadata)
-        raw_modes = metadata.pop("modes", None)
-        overlap_rows_removed += int(
-            metadata.pop("phoenix2OverlapRowsRemovedFromPhoenix1", 0)
-        )
-        if not isinstance(raw_modes, Mapping) or set(raw_modes) != {mode_key}:
-            raise ValueError("A score-response mode metadata payload is invalid.")
-        if shared_metadata is None:
-            shared_metadata = metadata
-        elif metadata != shared_metadata:
-            raise ValueError("Score-response mode metadata is inconsistent.")
-        if set(model.full_surfaces) - {mode_key}:
-            raise ValueError("A score-response mode model contains another mode.")
-        full_surfaces.update(model.full_surfaces)
-        for fold, surfaces in model.crossfit_surfaces.items():
-            if fold not in crossfit_surfaces or set(surfaces) - {mode_key}:
-                raise ValueError("A score-response mode model has invalid folds.")
-            crossfit_surfaces[fold].update(surfaces)
-        if any(
-            not str(key).startswith(f"{mode_key}\x1f")
-            for key in model.peer_cohorts
-        ):
-            raise ValueError("A score-response peer cohort has the wrong mode.")
-        peer_cohorts.update(model.peer_cohorts)
-        training_player_ids.update(model.training_player_ids)
-        mode_metadata[mode_key] = dict(raw_modes[mode_key])
-    assert shared_metadata is not None
-    return (
-        ScoreResponseModel(
-            full_surfaces,
-            crossfit_surfaces,
-            frozenset(training_player_ids),
-            peer_cohorts,
-        ),
-        {
-            **shared_metadata,
-            "phoenix2OverlapRowsRemovedFromPhoenix1": overlap_rows_removed,
-            "modes": mode_metadata,
-        },
-    )
-
-
-def _fit_score_response_model_from_frames(
-    phoenix1_scores: pd.DataFrame,
-    catalog: pd.DataFrame,
-    phoenix2_scores: pd.DataFrame,
-    estimates: pd.DataFrame,
-    *,
-    mode_types: Sequence[str] = MODE_TYPES,
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Shared fitting implementation after source-frame preparation."""
-
-    selected_mode_types = tuple(mode_types)
-    if not selected_mode_types or any(
-        chart_type not in MODE_TYPES for chart_type in selected_mode_types
-    ):
-        raise ValueError("A score-response fit has invalid modes.")
-    if selected_mode_types != tuple(MODE_TYPES):
-        selected_chart_ids = set(
-            catalog.loc[
-                catalog["type"].isin(selected_mode_types), "chartId"
-            ].astype(str)
-        )
-        catalog = catalog[
-            catalog["chartId"].astype(str).isin(selected_chart_ids)
-        ].copy()
-        phoenix1_scores = phoenix1_scores[
-            phoenix1_scores["chartId"].astype(str).isin(selected_chart_ids)
-        ].copy()
-        phoenix2_scores = phoenix2_scores[
-            phoenix2_scores["chartId"].astype(str).isin(selected_chart_ids)
-        ].copy()
-        estimates = estimates[
-            estimates["chartId"].astype(str).isin(selected_chart_ids)
-        ].copy()
-
-    phoenix2_keys = pd.MultiIndex.from_frame(
-        phoenix2_scores[["playerId", "chartId"]]
-    )
-    if not phoenix1_scores.empty:
-        phoenix1_keys = pd.MultiIndex.from_frame(
-            phoenix1_scores[["playerId", "chartId"]]
-        )
-        retained_phoenix1 = phoenix1_scores[~phoenix1_keys.isin(phoenix2_keys)].copy()
-    else:
-        retained_phoenix1 = phoenix1_scores.copy()
-    overlap_rows_removed = int(len(phoenix1_scores) - len(retained_phoenix1))
-
-    def attach_source(scores: pd.DataFrame, source: str) -> pd.DataFrame:
-        rows = scores.merge(
-            catalog[["chartId", "type", "level"]],
-            on="chartId",
-            how="inner",
-            validate="many_to_one",
-        ).merge(
-            estimates[["chartId", "estimatedDifficulty"]],
-            on="chartId",
-            how="inner",
-            validate="many_to_one",
-        )
-        rows["source"] = source
-        return rows
-
-    merged = pd.concat(
-        [
-            attach_source(retained_phoenix1, "phoenix1"),
-            attach_source(phoenix2_scores, "phoenix2"),
-        ],
-        ignore_index=True,
-    )
-    merged = merged[
-        merged["score"].notna()
-        & merged["score"].between(0, MAX_RAW_SCORE)
-        & merged["estimatedDifficulty"].notna()
-    ].copy()
-
-    # Projection matching uses the S+FG-equivalent rating from Pumbility ranks
-    # 11-30. For a target chart in that source, remove the chart and promote the
-    # next rank when available so an outcome cannot directly set its predictor.
-    def attach_rating_mode(scores: pd.DataFrame) -> pd.DataFrame:
-        return scores.merge(
-            catalog[["chartId", "type", "level"]],
-            on="chartId",
-            how="inner",
-            validate="many_to_one",
-        )
-
-    rating_frames = {
-        "phoenix1": attach_rating_mode(phoenix1_scores),
-        "phoenix2": attach_rating_mode(phoenix2_scores),
-    }
-    empty_rating_rows = rating_frames["phoenix2"].iloc[0:0]
-    rating_groups = {
-        source: frame.groupby(["playerId", "type"], sort=False)
-        for source, frame in rating_frames.items()
-    }
-    rating_lookups: dict[tuple[str, str], tuple[float | None, dict[str, float | None]]] = {}
-    all_player_modes = set(rating_groups["phoenix1"].groups) | set(
-        rating_groups["phoenix2"].groups
-    )
-    for player_id, chart_type in all_player_modes:
-        key = (player_id, chart_type)
-        p2_group = (
-            rating_groups["phoenix2"].get_group(key)
-            if key in rating_groups["phoenix2"].groups
-            else empty_rating_rows
-        )
-        p1_group = (
-            rating_groups["phoenix1"].get_group(key)
-            if key in rating_groups["phoenix1"].groups
-            else empty_rating_rows
-        )
-        _, selected = _select_projection_rating_scores(p1_group, p2_group)
-        rating_lookups[(player_id, chart_type)] = _rating_lookup(
-            selected, chart_type
-        )
-    del rating_groups, rating_frames, empty_rating_rows, all_player_modes
-    gc.collect()
-
-    ratings: list[float | None] = []
-    for row in merged[["playerId", "type", "chartId"]].itertuples(index=False):
-        full, leave_one_out = rating_lookups.get(
-            (str(row.playerId), str(row.type)), (None, {})
-        )
-        leave_one_out_rating = leave_one_out.get(str(row.chartId), full)
-        # Exactly 30 scores cannot form a complete leave-one-out ranks 11-30
-        # window. Keep the established score-projection threshold by using the
-        # complete full window; difficulty weighting treats this LOO as missing.
-        ratings.append(full if leave_one_out_rating is None else leave_one_out_rating)
-    merged["scoringRating"] = pd.to_numeric(
-        np.asarray(ratings, dtype=float), errors="coerce"
-    )
-    merged = merged[merged["scoringRating"].notna()].copy()
-    del rating_lookups, ratings
-    gc.collect()
-
-    merged["fold"] = merged["playerId"].map(_score_response_fold)
-
-    full_surfaces: dict[str, _ScoreSurface] = {}
-    crossfit_surfaces: dict[int, dict[str, _ScoreSurface]] = {
-        fold: {} for fold in range(SCORE_RESPONSE_FOLDS)
-    }
-    peer_cohorts: dict[str, _PeerScoreCohort] = {}
-    mode_metadata: dict[str, Any] = {}
-    for chart_type in selected_mode_types:
-        mode_key = _mode_key(chart_type)
-        mode = merged[merged["type"] == chart_type].copy()
-        calibrated_mode, source_offset = _calibrate_score_rows(mode)
-        surface = _build_score_surface(calibrated_mode)
-        if surface is not None:
-            full_surfaces[mode_key] = surface
-        plates = (
-            calibrated_mode["plate"]
-            if "plate" in calibrated_mode.columns
-            else pd.Series(None, index=calibrated_mode.index, dtype=object)
-        )
-        calibrated_mode["normalizedPumbility"] = [
-            _phoenix2_normalized_pumbility(
-                chart_type_value,
-                level,
-                score,
-                plate,
-            )
-            for chart_type_value, level, score, plate in zip(
-                calibrated_mode["type"],
-                calibrated_mode["level"],
-                calibrated_mode["calibratedScore"],
-                plates,
-                strict=True,
-            )
-        ]
-        peer_rows = calibrated_mode[
-            calibrated_mode["normalizedPumbility"].notna()
-        ].copy()
-        peer_rows = peer_rows.sort_values(
-            [
-                "playerId",
-                "normalizedPumbility",
-                "calibratedScore",
-                "chartId",
-            ],
-            ascending=[True, False, False, True],
-            kind="mergesort",
-        )
-        peer_rows["normalizedPumbilityRank"] = (
-            peer_rows.groupby("playerId", sort=False).cumcount() + 1
-        )
-        for chart_id, cohort_rows in peer_rows.groupby("chartId", sort=False):
-            ordered = cohort_rows.sort_values(
-                ["scoringRating", "playerId"], kind="mergesort"
-            )
-            peer_cohorts[_peer_cohort_key(mode_key, chart_id)] = _PeerScoreCohort(
-                np.asarray(
-                    [public_player_key(value) for value in ordered["playerId"]],
-                    dtype=np.str_,
-                ),
-                ordered["scoringRating"].to_numpy(float),
-                ordered["calibratedScore"].to_numpy(float),
-                ordered["normalizedPumbilityRank"].to_numpy(np.int64),
-                ordered["source"].map(SOURCE_WEIGHTS).fillna(1.0).to_numpy(float),
-            )
-        fold_rows: dict[str, int] = {}
-        for fold in range(SCORE_RESPONSE_FOLDS):
-            training = mode[mode["fold"] != fold]
-            fold_rows[str(fold)] = int(len(training))
-            calibrated_training, _ = _calibrate_score_rows(training)
-            fold_surface = _build_score_surface(calibrated_training)
-            if fold_surface is not None:
-                crossfit_surfaces[fold][mode_key] = fold_surface
-        mode_metadata[mode_key] = {
-            "rows": int(len(mode)),
-            "players": int(mode["playerId"].nunique()),
-            "sourceRows": {
-                source: int((mode["source"] == source).sum())
-                for source in ("phoenix1", "phoenix2")
-            },
-            "sourcePlayers": {
-                source: int(
-                    mode.loc[mode["source"] == source, "playerId"].nunique()
-                )
-                for source in ("phoenix1", "phoenix2")
-            },
-            "phoenix1ToPhoenix2ScoreOffset": round(source_offset, 3),
-            "crossfitTrainingRows": fold_rows,
-            "peerEligibleRows": int(len(peer_rows)),
-            "peerEligiblePlayers": int(peer_rows["playerId"].nunique()),
-            "peerEligibleCharts": int(peer_rows["chartId"].nunique()),
-        }
-    model = ScoreResponseModel(
-        full_surfaces,
-        crossfit_surfaces,
-        frozenset(merged["playerId"].astype(str).unique()),
-        peer_cohorts,
-    )
-    return model, {
-        "model": SCORE_PROJECTION_MODEL_NAME,
-        "populationFallbackModel": SCORE_RESPONSE_MODEL_NAME,
-        "crossfitFolds": SCORE_RESPONSE_FOLDS,
-        "personalRawScoreInput": False,
-        "playerBalanced": True,
-        "sourceWeights": {"phoenix1": 1, "phoenix2": 2},
-        "abilityDistanceWeighting": False,
-        "minimumLocalSupport": SCORE_RESPONSE_MIN_SUPPORT,
-        "supportNeighborhood": "plus or minus 0.5 rating and difficulty",
-        "projectionRating": {
-            "ranks": [PROJECTION_RATING_START_RANK, PROJECTION_RATING_END_RANK],
-            "minimumSourceScores": PROJECTION_RATING_SCORE_THRESHOLD,
-            "referenceGrade": SKILL_RATING_REFERENCE_GRADE,
-            "referencePlate": SKILL_RATING_REFERENCE_PLATE,
-            "referenceMultiplier": SKILL_RATING_REFERENCE_MULTIPLIER,
-            "leaveOneOut": "remove the target chart and promote rank 31 when available",
-        },
-        "confidenceThresholds": {"high": 200, "medium": 50, "low": 5},
-        "peerProjection": {
-            "quantile": PEER_SCORE_QUANTILE,
-            "minimumPeers": PEER_SCORE_MIN_USABLE_SUPPORT,
-            "minimumUsablePeers": PEER_SCORE_MIN_USABLE_SUPPORT,
-            "supportTargets": list(PEER_SCORE_SUPPORT_TARGETS),
-            "initialRatingRadius": PEER_SCORE_INITIAL_RADIUS,
-            "maximumRatingRadius": PEER_SCORE_MAX_RADIUS,
-            "ratingRadiusStep": PEER_SCORE_RADIUS_STEP,
-            "radiusSearch": "repeat plus or minus 0.2 through 0.5 for support targets 20, 10, then 5; use the narrowest successful radius within each pass",
-            "scoreNormalization": "joined Phoenix 1 + Phoenix 2 observations recomputed with the Phoenix 2 chart catalog and grade-and-plate Pumbility formula; Phoenix 2 replaces overlaps",
-            "percentileWeighting": "Phoenix 1 = 1; Phoenix 2 = 2",
-            "confidenceThresholds": {
-                "high": 20,
-                "medium": 10,
-                "low": 5,
-            },
-        },
-        "phoenix1Calibration": "mode-specific dual-source player intercept offset to the Phoenix 2 raw-score scale",
-        "phoenix2OverlapRowsRemovedFromPhoenix1": overlap_rows_removed,
-        "modes": mode_metadata,
-    }
-
-
-def fit_score_projection_model(
-    phoenix1_snapshot: Mapping[str, Any] | None,
-    phoenix2_snapshot: Mapping[str, Any],
-    combined_charts: Sequence[Mapping[str, Any]],
-) -> tuple[ScoreResponseModel, dict[str, Any]]:
-    """Compatibility name for the population score response fitter."""
-    return fit_score_response_model(phoenix1_snapshot, phoenix2_snapshot, combined_charts)
-
-
-def fit_score_projection_slopes(
-    phoenix2_snapshot: Mapping[str, Any],
-    combined_charts: Sequence[Mapping[str, Any]],
-    *,
-    phoenix1_snapshot: Mapping[str, Any] | None = None,
-) -> ScoreResponseModel:
-    """Deprecated compatibility wrapper returning the response model."""
-    model, _ = fit_score_response_model(
-        phoenix1_snapshot,
-        phoenix2_snapshot,
-        combined_charts,
-    )
-    return model
-
-
-def _baseline_window(mode_scores: pd.DataFrame) -> tuple[pd.DataFrame, int, int, str]:
-    score_count = len(mode_scores)
-    if score_count >= BASELINE_END_RANK:
-        start = BASELINE_START_RANK
-        end = BASELINE_END_RANK
-        label = "ranks 11-30"
-    else:
-        start = 1
-        end = max(1, math.ceil(score_count * 0.5))
-        label = f"best 50% ({end} of {score_count})"
-    return mode_scores.iloc[start - 1 : end].copy(), start, end, label
-
-
-def _rating_window(
-    mode_scores: pd.DataFrame,
-) -> tuple[pd.DataFrame, int, int, str]:
-    """Return the shared top-score Pumbility rows used for recommendations."""
-    end = min(RECOMMENDATION_RATING_SCORE_COUNT, len(mode_scores))
-    label = (
-        f"top {RECOMMENDATION_RATING_SCORE_COUNT} scores"
-        if end == RECOMMENDATION_RATING_SCORE_COUNT
-        else f"all {end} available {'score' if end == 1 else 'scores'}"
-    )
-    return mode_scores.iloc[:end].copy(), 1, end, label
-
-
-def _prepare_phoenix1_rating_frames(
-    phoenix1_snapshot: Mapping[str, Any],
-    phoenix2_catalog: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    charts, scores = _clean_snapshot_frames(phoenix1_snapshot)
-    return _prepare_phoenix1_rating_frames_from_frames(
-        charts,
-        scores,
-        phoenix2_catalog,
-    )
-
-
-def _prepare_phoenix1_rating_frames_from_frames(
-    charts: pd.DataFrame,
-    scores: pd.DataFrame,
-    phoenix2_catalog: pd.DataFrame,
-    *,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Prepare rating rows from a caller-owned clean Phoenix 1 frame pair."""
-    if normalizations is None:
-        normalizations = _normalizations_from_frames(charts, phoenix2_catalog)
-    allowed_ids = set(phoenix2_catalog["chartId"].astype(str))
-    charts, scores = retain_catalog_source_rows(charts, scores, allowed_ids)
-    scores = _apply_phoenix1_score_overrides(scores, normalizations)
-    retained_ids = set(charts["chartId"].astype(str))
-    rating_catalog = phoenix2_catalog[
-        phoenix2_catalog["chartId"].astype(str).isin(retained_ids)
-    ].copy()
-    rating_rows = scores.merge(
-        rating_catalog[["chartId", "type", "level"]],
-        on="chartId",
-        how="inner",
-        validate="many_to_one",
-    )
-    plates = (
-        rating_rows["plate"]
-        if "plate" in rating_rows.columns
-        else pd.Series(None, index=rating_rows.index, dtype=object)
-    )
-    rating_rows["pumbility"] = [
-        _phoenix2_normalized_pumbility(chart_type, level, score, plate)
-        for chart_type, level, score, plate in zip(
-            rating_rows["type"],
-            rating_rows["level"],
-            rating_rows["score"],
-            plates,
-            strict=True,
-        )
-    ]
-    rating_rows = rating_rows[
-        rating_rows["pumbility"].notna() & (rating_rows["pumbility"] > 0)
-    ].drop(columns=["type", "level"])
-    return rating_catalog, rating_rows
-
-
-def _build_player_recommendation_phoenix2_only(
-    player_id: str,
-    phoenix2_snapshot: Mapping[str, Any],
-    combined_charts: Sequence[Mapping[str, Any]],
-    phoenix2_slopes: Mapping[str, float],
-    score_response_model: ScoreResponseModel | None = None,
-) -> dict[str, Any]:
-    catalog, scores = _clean_snapshot_frames(phoenix2_snapshot)
-    catalog_map = {str(row["chartId"]): row for row in catalog.to_dict(orient="records")}
-    chart_map = {str(row["chartId"]): dict(row) for row in combined_charts}
-    player_scores = scores[scores["playerId"] == str(player_id)].copy()
-    modes: dict[str, Any] = {}
-    for chart_type in MODE_TYPES:
-        mode_key = _mode_key(chart_type)
-        mode_ids = set(catalog.loc[catalog["type"] == chart_type, "chartId"])
-        mode_scores = player_scores[player_scores["chartId"].isin(mode_ids)].copy()
-        mode_scores = mode_scores.sort_values(
-            ["pumbility", "score", "chartId"],
-            ascending=[False, False, True],
-            kind="mergesort",
-        )
-        score_count = len(mode_scores)
-        if score_count == 0:
-            modes[mode_key] = {
-                "eligible": False,
-                "validScoreCount": 0,
-                "requiredScoreCount": 1,
-                "reason": "At least one positive Phoenix 2 score is required in this mode.",
-                "candidates": [],
-                "topRecommendations": [],
-            }
-            continue
-        slope = phoenix2_slopes.get(mode_key)
-        if slope is None or not math.isfinite(float(slope)) or float(slope) <= 0:
-            modes[mode_key] = {
-                "eligible": False,
-                "validScoreCount": int(len(mode_scores)),
-                "requiredScoreCount": BASELINE_END_RANK,
-                "reason": "Phoenix 2 does not yet have enough calibration data for this mode.",
-                "candidates": [],
-                "topRecommendations": [],
-            }
-            continue
-
-        if score_count >= BASELINE_END_RANK:
-            baseline_start = BASELINE_START_RANK
-            baseline_end = BASELINE_END_RANK
-            baseline_label = "ranks 11–30"
-        else:
-            baseline_start = 1
-            baseline_end = max(1, math.ceil(score_count * 0.5))
-            baseline_label = f"best 50% ({baseline_end} of {score_count})"
-        baseline = mode_scores.iloc[baseline_start - 1 : baseline_end].copy()
-        baseline_pb = float(baseline["pumbility"].mean())
-        fallback_count = 0
-        baseline_difficulties: list[float] = []
-        baseline_edges: list[float] = []
-        for row in baseline.to_dict(orient="records"):
-            chart_id = str(row["chartId"])
-            catalog_chart = catalog_map[chart_id]
-            estimate = chart_map.get(chart_id, {}).get("estimatedDifficulty")
-            if estimate is None or not math.isfinite(float(estimate)):
-                estimate = float(catalog_chart["level"]) + 0.5
-                fallback_count += 1
-            estimate = float(estimate)
-            baseline_difficulties.append(estimate)
-            baseline_edges.append(float(catalog_chart["level"]) + 0.5 - estimate)
-        scoring_rating = float(np.mean(baseline_difficulties))
-        baseline_edge = float(np.mean(baseline_edges))
-        current_values = [float(value) for value in mode_scores["pumbility"]]
-        current_total = _top_total(current_values)
-        existing_by_chart = {
-            str(row["chartId"]): float(row["pumbility"])
-            for row in mode_scores.to_dict(orient="records")
-        }
-
-        candidates: list[dict[str, Any]] = []
-        for chart in combined_charts:
-            if chart.get("type") != chart_type:
-                continue
-            if int(chart.get("level") or 0) < MIN_TARGET_LEVEL:
-                continue
-            estimate = chart.get("estimatedDifficulty")
-            if estimate is None or not math.isfinite(float(estimate)):
-                continue
-            estimate = float(estimate)
-            farm_edge = float(chart["level"]) + 0.5 - estimate
-            expected = max(0.0, baseline_pb + float(slope) * (farm_edge - baseline_edge))
-            chart_id = str(chart["chartId"])
-            existing = existing_by_chart.get(chart_id)
-            projected = max(existing or 0.0, expected)
-            projection = (
-                score_response_model.predict(
-                    str(player_id), mode_key, scoring_rating, estimate, chart_id
-                )
-                if score_response_model is not None
-                else ScoreProjectionResult(None, "population-crossfit", 0, "unavailable")
-            )
-            projected_score = projection.score
-            simulated = [
-                projected if str(row["chartId"]) == chart_id else float(row["pumbility"])
-                for row in mode_scores.to_dict(orient="records")
-            ]
-            if existing is None:
-                simulated.append(projected)
-            gain = max(0.0, _top_total(simulated) - current_total)
-            candidates.append(
-                {
-                    **dict(chart),
-                    "distanceFromRating": round(estimate - scoring_rating, 6),
-                    "farmEdge": round(farm_edge, 6),
-                    "existingPumbility": round(existing, 3) if existing is not None else None,
-                    "expectedPumbility": round(expected, 3),
-                    "projectedGain": round(gain, 3),
-                    "projectedScore": projected_score,
-                    "scoreProjectionSource": projection.source,
-                    "scoreProjectionSupportCount": projection.support_count,
-                    "scoreProjectionConfidence": projection.confidence,
-                    "played": existing is not None,
-                }
-            )
-        candidates.sort(
-            key=lambda row: (
-                float(row["estimatedDifficulty"]),
-                str(row["songName"]).casefold(),
-                str(row["chartId"]),
-            )
-        )
-        top = sorted(
-            candidates,
-            key=_projected_gain_sort_key,
-        )[:TOP_RECOMMENDATION_COUNT]
-        modes[mode_key] = {
-            "eligible": True,
-            "validScoreCount": int(score_count),
-            "baselineRanks": [baseline_start, baseline_end],
-            "baselineLabel": baseline_label,
-            "baselinePumbility": round(baseline_pb, 3),
-            "scoringRating": round(scoring_rating, 3),
-            "ratingFallbackCharts": fallback_count,
-            "pumbilityPerLevel": round(float(slope), 6),
-            "projectionAvailable": any(
-                row.get("projectedScore") is not None for row in candidates
-            ),
-            "scoreProjectionModel": SCORE_PROJECTION_MODEL_NAME,
-            "currentTop50Pumbility": round(current_total, 3),
-            "candidateCount": len(candidates),
-            "candidates": candidates,
-            "topRecommendations": top,
-        }
-    return {"playerKey": public_player_key(player_id), "modes": modes}
-
-
 def build_player_coop_mode(
     player_id: str,
     phoenix2_snapshot: Mapping[str, Any],
     combined_charts: Sequence[Mapping[str, Any]],
     *,
-    phoenix1_goals: Mapping[str, tuple[int, str]] | None = None,
     include_candidates: bool = True,
     pumbility_model: GeneralPumbilityModel | None = None,
 ) -> dict[str, Any]:
     """Keep Co-op goals, ranking gains with observed submitted-score support."""
     peer_model = pumbility_model or GeneralPumbilityModel.from_snapshot(phoenix2_snapshot)
-    catalog, phoenix2_observations = build_coop_observations(
-        None, phoenix2_snapshot
-    )
+    catalog, phoenix2_observations = build_coop_observations(phoenix2_snapshot)
     catalog_by_id = {str(row["chartId"]): row for row in catalog}
     player_scores = [
         row
@@ -4143,25 +1942,9 @@ def build_player_coop_mode(
     for chart_id, chart in analysis_by_id.items():
         estimate = chart.get("estimatedDifficulty")
         ladder_goal = coop_master_goal_for_estimated_difficulty(estimate)
-        phoenix1_goal = (phoenix1_goals or {}).get(chart_id)
-        if (
-            not isinstance(estimate, (int, float))
-            or not math.isfinite(float(estimate))
-            or (ladder_goal is None and phoenix1_goal is None)
-        ):
+        if ladder_goal is None:
             continue
-        if phoenix1_goal is not None and (
-            ladder_goal is None or phoenix1_goal[0] > ladder_goal[0]
-        ):
-            score, grade = phoenix1_goal
-            projection_source = "phoenix1-personal-best"
-            projection_support_count = 1
-        else:
-            if ladder_goal is None:
-                continue
-            score, grade, _ = ladder_goal
-            projection_source = "estimated-difficulty-master-grade-ladder"
-            projection_support_count = None
+        score, grade, _ = ladder_goal
         plate = COOP_GOAL_PLATE
         expected = phoenix2_coop_rating(str(grade), plate)
         existing = existing_by_chart.get(chart_id)
@@ -4180,8 +1963,8 @@ def build_player_coop_mode(
                 "projectedGain": round(gain, 2),
                 "scoreAtOrAboveTargetCount": peer_model.count_scores_at_least(player_id, chart_id, score),
                 "projectedScore": score,
-                "scoreProjectionSource": projection_source,
-                "scoreProjectionSupportCount": projection_support_count,
+                "scoreProjectionSource": "estimated-difficulty-master-grade-ladder",
+                "scoreProjectionSupportCount": None,
                 "scoreProjectionConfidence": "high",
                 "projectedGrade": str(grade),
                 "projectedPlate": plate,
@@ -4210,7 +1993,6 @@ def build_player_coop_mode(
     }
 
 
-
 def general_recommendation_method(peer_model: GeneralPumbilityModel) -> dict[str, Any]:
     """Public source and policy identity, shared by bulk builds and refreshes."""
     return {
@@ -4221,7 +2003,7 @@ def general_recommendation_method(peer_model: GeneralPumbilityModel) -> dict[str
         "displayMinimumOfficialLevel": MIN_TARGET_LEVEL,
         "topPumbilityCount": TOP_PUMBILITY_COUNT,
         "coopScoreProjectionModel": COOP_SCORE_PROJECTION_MODEL_NAME,
-        "coopScoreProjection": "the higher grade-boundary goal from the fixed whole-number Co-op difficulty ladder and normalized Phoenix 1 personal best, using a Fair Game plate; catalog additions do not rebalance folder goals",
+        "coopScoreProjection": "Fixed whole-number Co-op difficulty grade ladder with a Fair Game plate",
         "coopGoalGradeByDifficulty": {str(key): value for key, value in COOP_GOAL_GRADE_BY_DIFFICULTY.items()},
         "coopRating": "sum of unique current Phoenix 2 Co-op chart ratings",
     }
@@ -4231,23 +2013,12 @@ def build_player_recommendation(
     player_id: str,
     phoenix2_snapshot: Mapping[str, Any],
     combined_charts: Sequence[Mapping[str, Any]],
-    phoenix2_slopes: Mapping[str, float],
-    score_response_model: GeneralPumbilityModel | ScoreResponseModel | None = None,
+    pumbility_model: GeneralPumbilityModel | None = None,
     *,
-    phoenix1_snapshot: Mapping[str, Any] | None = None,
-    prepared_phoenix2: tuple[pd.DataFrame, pd.DataFrame] | None = None,
-    prepared_phoenix1: tuple[pd.DataFrame, pd.DataFrame] | None = None,
-    phoenix1_cleared_chart_ids: set[str] | None = None,
-    phoenix2_cleared_chart_ids: set[str] | None = None,
-    phoenix1_goals: Mapping[str, tuple[int, str]] | None = None,
-    plate_model: PlateProjectionModel | None = None,
     include_candidates: bool = True,
 ) -> dict[str, Any]:
     """Use submitted Phoenix 2 mode Pumbility; keep Co-op's independent policy."""
-    peer_model = (
-        score_response_model if isinstance(score_response_model, GeneralPumbilityModel)
-        else GeneralPumbilityModel.from_snapshot(phoenix2_snapshot)
-    )
+    peer_model = pumbility_model or GeneralPumbilityModel.from_snapshot(phoenix2_snapshot)
     result = peer_model.build_player(
         str(player_id),
         scores=phoenix2_snapshot.get("scores", []),
@@ -4256,35 +2027,20 @@ def build_player_recommendation(
         include_candidates=include_candidates,
         player_synced_at_utc=phoenix2_snapshot.get("lastSyncedAtUtc"),
     )
-    if phoenix1_goals is None:
-        source = phoenix1_snapshot or {}
-        valid_ids = {str(row.get("id", row.get("chartId", ""))) for row in phoenix2_snapshot.get("charts", [])}
-        normalizations = build_phoenix1_score_normalizations(
-            [row for row in source.get("charts", []) if isinstance(row, Mapping)],
-            [row for row in phoenix2_snapshot.get("charts", []) if isinstance(row, Mapping)],
-        )
-        phoenix1_goals = _phoenix1_goals_by_player(
-            [row for row in source.get("scores", []) if isinstance(row, Mapping)],
-            valid_ids,
-            normalizations=normalizations,
-        ).get(str(player_id), {})
     result["playerKey"] = public_player_key(player_id)
     result["modes"]["coop"] = build_player_coop_mode(
         str(player_id), phoenix2_snapshot, combined_charts,
-        phoenix1_goals=phoenix1_goals, include_candidates=include_candidates,
+        include_candidates=include_candidates,
         pumbility_model=peer_model,
     )
     return result
 
 
-
 def build_recommendation_index(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
     *,
     generated_at_utc: str | None = None,
     combined_charts: Sequence[Mapping[str, Any]] | None = None,
-    phoenix2_slopes: Mapping[str, float] | None = None,
     generation_key: str | None = None,
     shard_writer: Callable[[int, Mapping[str, Any]], None] | None = None,
     shard_size: int = RECOMMENDATION_SHARD_SIZE,
@@ -4294,28 +2050,14 @@ def build_recommendation_index(
         raise ValueError("Recommendation sharding requires a generation key and writer.")
     if shard_size <= 0:
         raise ValueError("Recommendation shard size must be positive.")
-    if combined_charts is None or phoenix2_slopes is None:
-        built_charts, built_slopes, _ = build_combined_chart_results(
-            phoenix1_snapshot, phoenix2_snapshot
-        )
-        combined_charts = built_charts
-        phoenix2_slopes = built_slopes
+    if combined_charts is None:
+        combined_charts, _, _ = build_combined_chart_results(phoenix2_snapshot)
     charts_for_players = _recommendation_chart_rows(combined_charts)
-    slopes = dict(phoenix2_slopes)
     peer_model = pumbility_model or GeneralPumbilityModel.from_snapshot(phoenix2_snapshot)
     scores_by_player: dict[str, list[Mapping[str, Any]]] = {}
     for score in phoenix2_snapshot.get("scores", []):
         if isinstance(score, Mapping):
             scores_by_player.setdefault(str(score.get("playerId") or ""), []).append(score)
-    source_normalizations = build_phoenix1_score_normalizations(
-        [row for row in phoenix1_snapshot.get("charts", []) if isinstance(row, Mapping)],
-        [row for row in phoenix2_snapshot.get("charts", []) if isinstance(row, Mapping)],
-    )
-    valid_ids = {str(row.get("id", row.get("chartId", ""))) for row in phoenix2_snapshot.get("charts", [])}
-    coop_goals = _phoenix1_goals_by_player(
-        [row for row in phoenix1_snapshot.get("scores", []) if isinstance(row, Mapping)],
-        valid_ids, normalizations=source_normalizations,
-    )
     players = phoenix2_snapshot.get("players", [])
     named_players = [
         row
@@ -4344,9 +2086,7 @@ def build_recommendation_index(
             player_id,
             {**phoenix2_snapshot, "scores": scores_by_player.get(player_id, []), "lastSyncedAtUtc": row.get("lastSyncedAtUtc")},
             charts_for_players,
-            slopes,
             peer_model,
-            phoenix1_goals=coop_goals.get(player_id, {}),
             include_candidates=True,
         )
         suffix = recommendation["playerKey"][-4:]

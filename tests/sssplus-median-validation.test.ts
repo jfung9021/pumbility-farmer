@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { validateLocalAnalysisPayload, localCombinedResultsPath, SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH, SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH, SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload, localTierResultsPath, SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH, SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH, SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH } from "../lib/local-analysis.ts";
 import { recoverMedianBaseline, validateMedianAnalysisPayload, validateFinalCurve, inverseFinalCost } from "../lib/sssplus-median-validation.ts";
 import { validateSssPlusAnalysisPayload } from "../lib/sssplus-analysis-validation.ts";
 import { sssCenteringFolders } from "../lib/sss-centering-validation.ts";
@@ -19,7 +19,7 @@ test("schema 53 recovers the exact historical candidate and validates every stag
   assert.equal(validate(candidate),candidate);
 });
 test("schema 53 stays local, defaults to SSS+ and keeps General/Clearing projections",()=>{
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median"}),SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median"}),SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH);
   assert.deepEqual(scoringTargetForPayload(candidate),{goal:"sssplus",label:"SSS+",score:995000});
   assert.equal(scoringGoalFromSearchParams(new URLSearchParams("scoring=sss"),candidate),"sssplus");
   const row=candidate.doubles.find(r=>r.level===22)!;
@@ -41,15 +41,15 @@ for(const [name,mutate] of [
 test("schema 53 checks privacy before recovering historical snapshots",()=>{
   const bad=structuredClone(candidate);
   Object.assign(bad.singles[0].sssplusMedianBaseline!.scoring,{gameTag:"private"});
-  assert.throws(()=>validateLocalAnalysisPayload(bad,"combined"),/private/);
+  assert.throws(()=>validateLocalTierPayload(bad),/private/);
 });
 
 test("refined anchor policy validates independently and preserves exact model baseline",()=>{
   assert.deepEqual(recoverMedianBaseline(refinedCandidate),original);
   assert.equal(validate(refinedCandidate),refinedCandidate);
   assert.equal((refinedCandidate.summary.method.sssplusMedianCalibration as any).version,2);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v2"}),SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v2"}),SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v2"}),SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v2"}),SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH);
 });
 
 test("five corrected estimates can support an anchor with no two-sided first pass; four cannot",()=>{
@@ -76,8 +76,8 @@ test("refined anchor policy rejects stale support rules and unsupported versions
 test("stable scale policy validates every stage and preserves the model baseline",()=>{
   assert.deepEqual(recoverMedianBaseline(stableCandidate),original);
   assert.equal(validate(stableCandidate),stableCandidate);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v3"}),SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v3"}),SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v3"}),SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-median-v3"}),SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH);
   assert.equal(projectScoringGoal(stableCandidate.doubles.find(r=>r.level===20)!,"sssplus").scoringMedianCalibration?.version,3);
 });
 

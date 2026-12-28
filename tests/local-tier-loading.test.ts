@@ -92,7 +92,7 @@ test("failed validation is retried and cannot evict a newer file's successful lo
 
 test("browser projection removes rollback copies and retains active tier data without mutation", () => {
   const payload = {
-    schemaVersion:57,
+    schemaVersion:57, tierContract:"phoenix2-tiers-v1", mix:{key:"phoenix2",apiValue:"Phoenix2",label:"Phoenix 2"},
     singles:[],
     sourceAwareBaseline:{privateHistory:"unused"},
     summary:{method:{submittedSssplusCalibration:{sharedScale:.69, fitIdentity:{target:995000}}}},
@@ -106,7 +106,6 @@ test("browser projection removes rollback copies and retains active tier data wi
       }},
       pumbilityVariants:{sssplus:{estimatedDifficulty:18.6}},
       tierMetrics:{clearing:{estimatedDifficulty:18.7}},
-      chartSourceExclusions:{rules:[{source:"Phoenix",reason:"changed chart"}]},
     }],
   } as unknown as AnalysisPayload;
   const before = structuredClone(payload);
@@ -118,8 +117,6 @@ test("browser projection removes rollback copies and retains active tier data wi
   assert.deepEqual(tierChartDetails(payload, "chart")?.chart.scoringVariants.sssplus, payload.doubles[0].scoringVariants?.sssplus);
   assert.deepEqual(browser.doubles[0].pumbilityVariants, payload.doubles[0].pumbilityVariants);
   assert.deepEqual(browser.doubles[0].tierMetrics, payload.doubles[0].tierMetrics);
-  assert.equal(browser.doubles[0].chartSourceExclusions, undefined);
-  assert.deepEqual(tierChartDetails(payload, "chart")?.chart.chartSourceExclusions, payload.doubles[0].chartSourceExclusions);
   assert.equal(browser.summary.method.submittedSssplusCalibration.sharedScale, undefined);
   assert.deepEqual(payload, before);
   assert.equal(tierBrowserJson(payload), json);

@@ -13,6 +13,8 @@ from pumbility_contract import (
     recommendation_blob_path,
     recommendation_generation_key,
     recommendation_index_path,
+    require_current_index,
+    require_current_tiers,
 )
 from recommendation_refresh import build_recommendation_model_artifacts
 
@@ -24,19 +26,19 @@ def checkpoint_path(job_id: str) -> str:
     return f"analysis/private/recommendation-model-refreshes/{job_id}.json"
 
 
-def _pinned_inputs(store: Any, boundary: Mapping[str, Any]) -> tuple[dict, dict, list[dict]]:
+def _pinned_inputs(store: Any, boundary: Mapping[str, Any]) -> tuple[dict, list[dict]]:
     paths = boundary["artifactPaths"]
-    inputs = {name: store.get_json(paths[name]) for name in ("phoenix1", "phoenix2", "tiers")}
+    inputs = {name: store.get_json(paths[name]) for name in ("phoenix2", "tiers")}
     if any(not isinstance(value, Mapping) for value in inputs.values()):
         raise RuntimeError("Published recommendation inputs are unavailable.")
     current = store.recommendation_refresh_boundary()
     if current != boundary:
         raise RuntimeError("Recommendation inputs changed while they were being pinned.")
     tiers = inputs["tiers"]
+    require_current_tiers(tiers)
     annotations = [dict(row) for mode in ("singles", "doubles", "coop")
                    for row in tiers.get(mode, []) if isinstance(row, Mapping)]
-    return (sanitize_snapshot(inputs["phoenix1"], mix="phoenix1"),
-            sanitize_snapshot(inputs["phoenix2"], mix="phoenix2"), annotations)
+    return sanitize_snapshot(inputs["phoenix2"], mix="phoenix2"), annotations
 
 
 def execute_recommendation_model_refresh(
@@ -90,13 +92,13 @@ def execute_recommendation_model_refresh(
 
     if checkpoint["phase"] == "pinned":
         progress(0, "Building the PIUScores recommendation model from stored inputs.", stage="analyzing")
-        phoenix1, phoenix2, annotations = _pinned_inputs(blob_store, boundary)
-        source_hashes, snapshot_hashes, input_hash = runtime._recommendation_source_identity(phoenix1, phoenix2, phoenix2_source_sha256=None)
+        phoenix2, annotations = _pinned_inputs(blob_store, boundary)
+        source_hashes, snapshot_hashes, input_hash = runtime._recommendation_source_identity(phoenix2, phoenix2_source_sha256=None)
         runtime._pulse_job_lease(lease_heartbeat)
-        index, model, binary, p1_shards, p2_shards = build_recommendation_model_artifacts(
-            phoenix1, phoenix2, combined_charts=annotations, phoenix2_slopes={},
+        index, model, binary, p2_shards = build_recommendation_model_artifacts(
+            phoenix2, combined_charts=annotations,
             generation_key=generation, generated_at_utc=generated_at,
-            consume_phoenix1_snapshot=True, component_store=blob_store,
+            component_store=blob_store,
         )
         context = {"publicationScope": "recommendations-only", "baseAnalysisRunId": boundary["analysisRunId"],
                    "annotationTierRevision": boundary["expectedRevisions"][boundary["artifactPaths"]["tiers"]]}
@@ -104,11 +106,11 @@ def execute_recommendation_model_refresh(
         model.update(context)
         manifest = runtime._recommendation_artifact_manifest(
             index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1_shards, phoenix2_shards=p2_shards,
+            phoenix2_shards=p2_shards,
         )
         metadata = {
             "generationKey": generation, "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-            "playerCount": len(index["players"]), "phoenix1ShardCount": len(p1_shards),
+            "playerCount": len(index["players"]),
             "phoenix2ShardCount": len(p2_shards), "sourceHashes": source_hashes,
             "snapshotHashes": snapshot_hashes, "inputSha256": input_hash,
             "outputSha256": runtime._canonical_json_sha256({"index": index, "model": model,
@@ -118,7 +120,7 @@ def execute_recommendation_model_refresh(
         runtime._pulse_job_lease(lease_heartbeat)
         runtime.publish_recommendation_model_artifacts(
             blob_store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1_shards, phoenix2_shards=p2_shards,
+            phoenix2_shards=p2_shards,
             index_path=recommendation_blob_path(), publish_index=False, artifact_manifest=manifest,
         )
         checkpoint = {**checkpoint, "phase": "staged", "metadata": metadata}
@@ -148,6 +150,7 @@ def execute_recommendation_model_refresh(
     if (not isinstance(index, Mapping) or index.get("generationKey") != generation
             or runtime._canonical_json_sha256(index) != expected["sha256"]):
         raise RuntimeError("The staged recommendation index failed validation.")
+    require_current_index(index)
     current = job_store.get(job_id)
     if current is None:
         raise RuntimeError("The recommendation-only job is unavailable.")

@@ -1,9 +1,9 @@
 {
   "generatedAtUtc": "2026-08-07T04:20:00Z",
   "mix": {
-    "key": "combined",
-    "apiValue": "Phoenix+Phoenix2",
-    "label": "Phoenix 1 + 2"
+    "key": "phoenix2",
+    "apiValue": "Phoenix2",
+    "label": "Phoenix 2"
   },
   "summary": {
     "scriptVersion": "6.11.0-clearing-10-50-official-folder",
@@ -31,7 +31,7 @@
         "submittedScoring": {
           "method": {
             "version": 2,
-            "population": "combined",
+            "population": "phoenix2",
             "calibration": "folder-scaled-score-profile",
             "percentiles": [
               0.5,
@@ -95,7 +95,6 @@
         "version": 1,
         "minimumOfficialLevel": 20,
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "manifestSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -177,7 +176,7 @@
           "minimumUniqueClears": 30,
           "difficultyBasis": "current-official-level",
           "scope": "same-mode-current-catalog",
-          "recordDeduplication": "account-chart-across-mixes"
+          "recordDeduplication": "account-chart"
         },
         "percentile": 0.1,
         "percentileMethod": "linear",
@@ -197,11 +196,9 @@
         },
         "baseScoringSchemaVersion": 42,
         "sourceDates": {
-          "phoenix1": "2026-10-01T00:00:00Z",
           "phoenix2": "2026-10-02T00:00:00Z"
         },
         "inputHashes": {
-          "phoenix1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "phoenix2": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
           "currentCatalog": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
         },
@@ -288,7 +285,7 @@
             "minimumUniqueClears": 30,
             "difficultyBasis": "current-official-level",
             "scope": "same-mode-current-catalog",
-            "recordDeduplication": "account-chart-across-mixes"
+            "recordDeduplication": "account-chart"
           },
           "percentile": 0.1,
           "percentileMethod": "linear",
@@ -404,12 +401,8 @@
           "missingSkillCount": 0,
           "q10Skill": 20.8,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -540,12 +533,8 @@
           "missingSkillCount": 0,
           "q10Skill": 20.9,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -676,12 +665,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -812,12 +797,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21.1,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -948,12 +929,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21.2,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1084,12 +1061,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1148,11 +1121,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1234,12 +1205,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1298,11 +1265,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1384,12 +1349,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1448,11 +1409,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1534,12 +1493,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1598,11 +1553,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1684,12 +1637,8 @@
           "missingSkillCount": 0,
           "q10Skill": 21,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1748,11 +1697,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1834,12 +1781,8 @@
           "missingSkillCount": 0,
           "q10Skill": 22,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -1898,11 +1841,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -1984,12 +1925,8 @@
           "missingSkillCount": 0,
           "q10Skill": 22,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2048,11 +1985,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2134,12 +2069,8 @@
           "missingSkillCount": 0,
           "q10Skill": 22,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2198,11 +2129,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2284,12 +2213,8 @@
           "missingSkillCount": 0,
           "q10Skill": 22,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2348,11 +2273,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2434,12 +2357,8 @@
           "missingSkillCount": 0,
           "q10Skill": 22,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2498,11 +2417,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2584,12 +2501,8 @@
           "missingSkillCount": 0,
           "q10Skill": 23,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2648,11 +2561,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2734,12 +2645,8 @@
           "missingSkillCount": 0,
           "q10Skill": 23,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2798,11 +2705,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -2884,12 +2789,8 @@
           "missingSkillCount": 0,
           "q10Skill": 23,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -2948,11 +2849,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -3034,12 +2933,8 @@
           "missingSkillCount": 0,
           "q10Skill": 23,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -3098,11 +2993,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -3184,12 +3077,8 @@
           "missingSkillCount": 0,
           "q10Skill": 23,
           "sourceCounts": {
-            "phoenix1": 0,
             "phoenix2": 20
           },
-          "retainedSources": [
-            "phoenix2"
-          ],
           "comparability": "comparable",
           "anchorEligible": true,
           "qualificationExclusions": {},
@@ -3248,11 +3137,9 @@
       "officialScoringContributors": 0,
       "officialScoringEvidence": {
         "sourceDates": {
-          "Phoenix": "2026-10-01T00:00:00Z",
           "Phoenix2": "2026-10-02T00:00:00Z"
         },
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 0
         },
         "sourceStates": {},
@@ -3372,5 +3259,6 @@
     }
   ],
   "schemaVersion": 47,
-  "coop": []
+  "coop": [],
+  "tierContract": "phoenix2-tiers-v1"
 }

@@ -68,23 +68,23 @@ def _copy_overlay(payload: Mapping[str, Any]) -> dict:
     return result
 
 
-def _source_identity(base: Mapping[str, Any], identity: Mapping[str, Any] | None) -> tuple[dict, str]:
+def _source_identity(base: Mapping[str, Any], identity: Mapping[str, Any] | None) -> dict:
     source = base.get("summary", {}).get("method", {}).get("sourceAwareTiers", {}).get("sourcePolicy", {})
     matches = [item for item in source.get("targetFits", [])
                if (item.get("goal"), item.get("source"), item.get("mode")) == ("sssplus", "submitted", "Double")]
     if len(matches) != 1:
-        raise ValueError("Submitted calibration requires one source-corrected submitted Double SSS+ fit identity.")
+        raise ValueError("Submitted calibration requires one Phoenix 2 submitted Double SSS+ fit identity.")
     expected = matches[0].get("identity", {})
     if identity is not None and _json(identity) != _json(expected):
-        raise ValueError("Submitted calibration fit identity differs from the source-corrected cohort.")
-    digest = source.get("effectivePolicySha256")
-    for value in [expected.get("boards"), expected.get("sourceBoards"), digest]:
-        if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
-            raise ValueError("Submitted calibration requires complete source-corrected cohort hashes.")
+        raise ValueError("Submitted calibration fit identity differs from the Phoenix 2 cohort.")
+    digest = expected.get("boards")
+    if (expected.get("mix") != "Phoenix2" or not isinstance(digest, str) or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise ValueError("Submitted calibration requires a Phoenix 2 cohort hash.")
     if (expected.get("target") != 995000 or expected.get("samples") != 200
             or ("seed" in expected and not isinstance(expected["seed"], int))):
         raise ValueError("Submitted calibration requires the cached 995000-target, 200-sample cohort.")
-    return copy.deepcopy(expected), digest
+    return copy.deepcopy(expected)
 
 
 def _inputs(base: Mapping[str, Any], fit: Mapping[str, Any]) -> dict:
@@ -106,7 +106,7 @@ def _check_inputs(base: Mapping[str, Any], inputs: Mapping[str, Any], diagnostic
                        "calibratedComponent": "scoringMainComponent"}
         for raw, public in comparisons.items():
             if value[raw] != metric.get(public):
-                raise ValueError("Submitted calibration cached chart inputs differ from the source-corrected predecessor.")
+                raise ValueError("Submitted calibration cached chart inputs differ from the Phoenix 2 predecessor.")
         if value["effect"] is not None and not finite(value["effect"]):
             raise ValueError("Submitted chart effects must be finite or null.")
         low, high = value["effectLow"], value["effectHigh"]
@@ -156,7 +156,7 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
            fit_policy: Mapping[str, Any], diagnostics: Mapping[str, Any], *, local_only: bool = True) -> dict:
     if base.get("schemaVersion") != BASE_SCHEMA_VERSION or NAMESPACE in base.get("summary", {}).get("method", {}):
         raise ValueError("Submitted calibration requires the frozen schema-56 predecessor and cannot run twice.")
-    identity, source_hash = _source_identity(base, identity)
+    identity = _source_identity(base, identity)
     if fit_policy.get("scoreTarget") != 995000 or fit_policy.get("bootstrapSamples") != identity["samples"]:
         raise ValueError("Submitted calibration cached target or bootstrap policy differs.")
     _check_inputs(base, inputs, diagnostics)
@@ -242,7 +242,7 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
     result["summary"]["method"][NAMESPACE] = {"version": 1, "method": METHOD, "localOnly": local_only,
         "baseSchemaVersion": BASE_SCHEMA_VERSION, "basePayloadSha256": payload_sha256(base),
         "policy": {**copy.deepcopy(POLICY), "compressionFactor": compression_factor(base)}, "fitIdentity": identity, "fitSha256": fit_hash,
-        "sourcePolicySemanticSha256": source_hash, "fitPolicy": copy.deepcopy(fit_policy),
+        "fitPolicy": copy.deepcopy(fit_policy),
         "fitDiagnostics": copy.deepcopy(diagnostics), "chartInputs": copy.deepcopy(inputs),
         "chartInputsSha256": payload_sha256(inputs), "folders": folders, "sharedScale": scale,
         "modifiedChartIds": sorted(modified), "unsupportedFolders": sorted(level for level in groups if level not in supported),
@@ -258,7 +258,7 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
 def apply_submitted_sssplus_calibration(payload: Mapping[str, Any], fit: Mapping[str, Any], *,
                                        fit_identity: Mapping[str, Any] | None = None,
                                        local_only: bool = True) -> dict:
-    identity, _ = _source_identity(payload, fit_identity)
+    identity = _source_identity(payload, fit_identity)
     result = _build(payload, _inputs(payload, fit), identity, payload_sha256(fit), _fit_policy(fit), _fit_diagnostics(fit), local_only=local_only)
     validate_submitted_sssplus_calibration(result, payload, fit=fit, fit_identity=identity)
     return result
@@ -297,10 +297,10 @@ def validate_submitted_sssplus_calibration(payload: Mapping[str, Any], original:
         raise ValueError("Submitted calibration policy or stage order differs.")
     if payload_sha256(base) != marker.get("basePayloadSha256") or (original is not None and payload_sha256(original) != marker["basePayloadSha256"]):
         raise ValueError("Submitted calibration predecessor recovery differs.")
-    identity, source_hash = _source_identity(base, marker.get("fitIdentity"))
+    identity = _source_identity(base, marker.get("fitIdentity"))
     if fit_identity is not None and _json(identity) != _json(fit_identity):
         raise ValueError("Submitted calibration external fit identity differs.")
-    if marker.get("sourcePolicySemanticSha256") != source_hash or payload_sha256(marker["chartInputs"]) != marker.get("chartInputsSha256"):
+    if payload_sha256(marker["chartInputs"]) != marker.get("chartInputsSha256"):
         raise ValueError("Submitted calibration source provenance or aggregate fit inputs differ.")
     if fit is not None and (payload_sha256(fit) != marker.get("fitSha256") or _json(_inputs(base, fit)) != _json(marker["chartInputs"])):
         raise ValueError("Submitted calibration cached fit or endpoints differ.")

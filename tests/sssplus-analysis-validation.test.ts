@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { SSSPLUS_LOCAL_RESULTS_PATH, CENTERED_SSS_LOCAL_RESULTS_PATH, localCombinedResultsPath, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { SSSPLUS_LOCAL_RESULTS_PATH, CENTERED_SSS_LOCAL_RESULTS_PATH, localTierResultsPath, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { recoverSssPlusBaseline, targetTailRating, targetTailSelection, validateSssPlusAnalysisPayload } from "../lib/sssplus-analysis-validation.ts";
 import { noSssBoundaryEndpoint } from "../lib/refined-analysis-validation.ts";
 import type { AnalysisPayload, ChartResult } from "../lib/types";
@@ -37,7 +37,7 @@ test("SSS+ rejects stale thresholds, fits, donors, post-tail values, intervals a
 test("schema52 privacy checks include every new snapshot before recovery", () => {
   const p = structuredClone(fixture.candidate);
   Object.assign(p.singles[0].sssplusTailBaseline!.scoring, { gameTag: "private" });
-  assert.throws(() => validateLocalAnalysisPayload(p, "combined"), /private/);
+  assert.throws(() => validateLocalTierPayload(p), /private/);
 });
 
 test("target tail has the planned identity region, smooth join, signs and finite asymptote", () => {
@@ -59,16 +59,16 @@ test("target tail has the planned identity region, smooth join, signs and finite
 });
 
 test("SSS+ local selection is explicit, isolated and keeps the schema51 rollback", () => {
-  assert.equal(localCombinedResultsPath({ PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sssplus" }), SSSPLUS_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({ PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sssplus" }), SSSPLUS_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({ PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss-centered" }), CENTERED_SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({ PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sssplus" }), SSSPLUS_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({ PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sssplus" }), SSSPLUS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({ PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss-centered" }), CENTERED_SSS_LOCAL_RESULTS_PATH);
 });
 
 function candidate(id: string, level: number, delta: number, overrides: Record<string, unknown> = {}): ChartResult {
   const midpoint = level + .5;
   const metric = { estimatedDifficulty: midpoint + delta, scoringMethod: "target-attainment-rasch-v1", nContributors: 100,
     scoringTargetSuccesses: 50, scoringBelowTarget: 50, scoringFitConverged: true, scoringMainComponent: true,
-    scoringComparability: "same", scoringProvisionalReasons: [], scoringPossiblyTruncated: false, scoringExtrapolated: false,
+    scoringComparability: "single-source-known", scoringProvisionalReasons: [], scoringPossiblyTruncated: false, scoringExtrapolated: false,
     scoringRefinement: { fullBoard: { possiblyTruncated: false }, range: { supported: true, kind: "observed" } },
     scoringFolderCentering: level >= 20 ? { basis: "folder" } : undefined,
     difficultyCi95Low: midpoint + delta - .05, difficultyCi95High: midpoint + delta + .05, ...overrides };

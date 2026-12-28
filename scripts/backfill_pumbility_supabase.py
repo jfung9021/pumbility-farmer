@@ -19,43 +19,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from mix_registry import MIX_SPECS, resolve_mix  # noqa: E402
+from mix_registry import DEFAULT_MIX_KEY, resolve_mix  # noqa: E402
 from phoenix2_sync import sanitize_snapshot  # noqa: E402
 from piu_misgrade_analyzer import load_snapshot  # noqa: E402
 from piu_recommendations import public_player_key  # noqa: E402
-from phoenix1_score_overrides import (  # noqa: E402
-    Phoenix1ScoreNormalizations,
-    build_phoenix1_score_normalizations,
-    phoenix1_score_overrides_metadata,
-)
 from pumbility_store import _assert_schema, require_loopback_database_url  # noqa: E402
 from scripts.capture_private_score_snapshot import validate_snapshot_directory  # noqa: E402
 
 
 DEFAULT_SOURCE_ROOT = PROJECT_ROOT / ".local-data" / "piu-scores"
-RUNTIME_REFERENCE_ROOT = PROJECT_ROOT / "runtime_reference_data"
 COMPATIBILITY_JSON_ARTIFACTS = {
-    "analysis/phoenix1/latest.json": Path("phoenix1/analysis/web_results.json"),
     "analysis/phoenix2/latest.json": Path("phoenix2/analysis/web_results.json"),
-    "analysis/combined/latest.json": Path("combined/analysis/web_results.json"),
+    "analysis/tiers/phoenix2/latest.json": Path("phoenix2/tiers/analysis/web_results.json"),
 }
 
 
-def _reference_path(relative_path: str, *, project_root: Path = PROJECT_ROOT) -> Path:
-    primary = project_root / relative_path
-    if primary.is_file():
-        return primary
-    return project_root / RUNTIME_REFERENCE_ROOT.name / Path(relative_path).name
-
-
 REFERENCE_JSON_ARTIFACTS = {
-    "reference/phoenix1/public.json": _reference_path("public/data/phoenix1.json"),
-    "reference/phoenix1/manifest.json": _reference_path(
-        "public/data/phoenix1.manifest.json"
-    ),
-    "reference/phoenix1/rerates.json": _reference_path(
-        "public/data/phoenix1-rerates.json"
-    ),
     "reference/nevsister/videos.json": PROJECT_ROOT
     / "lib/data/nevsister-chart-videos.json",
     "reference/nevsister/overrides.json": PROJECT_ROOT
@@ -130,153 +109,17 @@ def _copy_rows(cursor: Any, statement: str, rows: Iterable[tuple[Any, ...]]) -> 
             copy.write_row(row)
 
 
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _import_reference_rows(
-    connection: Any,
-    score_normalizations: Phoenix1ScoreNormalizations,
-) -> tuple[Any, dict[str, int]]:
-    """Import immutable archive/reference provenance separately from live analysis."""
+def _import_reference_rows(connection: Any) -> dict[str, int]:
+    """Import video mappings and aliases for the current catalog."""
     from psycopg.types.json import Jsonb
 
-    archive_path = REFERENCE_JSON_ARTIFACTS["reference/phoenix1/public.json"]
-    archive_manifest_path = REFERENCE_JSON_ARTIFACTS[
-        "reference/phoenix1/manifest.json"
-    ]
-    rerates_path = REFERENCE_JSON_ARTIFACTS["reference/phoenix1/rerates.json"]
     videos_path = REFERENCE_JSON_ARTIFACTS["reference/nevsister/videos.json"]
     overrides_path = REFERENCE_JSON_ARTIFACTS["reference/nevsister/overrides.json"]
-    archive = json.loads(archive_path.read_text(encoding="utf-8"))
-    archive_manifest = json.loads(archive_manifest_path.read_text(encoding="utf-8"))
-    rerates = json.loads(rerates_path.read_text(encoding="utf-8"))["rerates"]
     videos = json.loads(videos_path.read_text(encoding="utf-8"))["charts"]
     video_overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
-    archive_hash = _file_sha256(archive_path)
-    archive_method = str(archive_manifest["methodologyVersion"])
-    generated_at = str(archive.get("generatedAtUtc") or archive_manifest["frozenAtUtc"])
-    analyzer_code_hash = _file_sha256(PROJECT_ROOT / "piu_misgrade_analyzer.py")
-    override_code_hash = _file_sha256(PROJECT_ROOT / "phoenix1_score_overrides.py")
     with connection.cursor() as cursor:
-        cursor.execute("select id from pumbility.mixes where mix_key = 'phoenix1'")
-        phoenix1_id = cursor.fetchone()[0]
-        cursor.execute(
-            """
-            insert into pumbility.methodologies (
-                methodology_key, script_version, code_hash, configuration
-            ) values ('phoenix1-public-archive', %s, %s, %s)
-            on conflict (methodology_key, script_version, code_hash) do update set
-                configuration = excluded.configuration
-            returning id
-            """,
-            (
-                archive_method,
-                analyzer_code_hash,
-                Jsonb({"source": "frozen-public-archive", "manifestSchemaVersion": archive_manifest.get("schemaVersion")}),
-            ),
-        )
-        archive_methodology_id = cursor.fetchone()[0]
-        cursor.execute(
-            """
-            insert into pumbility.analysis_runs (
-                run_key, mix_id, methodology_id, kind, status, generated_at,
-                source_hash, summary, output_hash, coverage,
-                started_at, completed_at, validated_at
-            ) values (
-                %s, %s, %s, 'imported_public_archive', 'shadow', %s::timestamptz,
-                %s, %s, %s, %s, %s::timestamptz, %s::timestamptz, %s::timestamptz
-            )
-            on conflict (run_key) do update set summary = excluded.summary
-            returning id
-            """,
-            (
-                f"imported:phoenix1-public:{archive_hash}",
-                phoenix1_id,
-                archive_methodology_id,
-                generated_at,
-                archive_hash,
-                Jsonb(dict(archive.get("summary") or {})),
-                archive_hash,
-                Jsonb(
-                    {
-                        "catalogCharts": archive_manifest.get("catalogCharts"),
-                        "measuredCharts": archive_manifest.get("measuredCharts"),
-                        "selectedContributions": archive_manifest.get("selectedContributions"),
-                    }
-                ),
-                generated_at,
-                generated_at,
-                generated_at,
-            ),
-        )
-        archive_run_id = cursor.fetchone()[0]
-        cursor.execute(
-            """
-            insert into pumbility.methodologies (
-                methodology_key, script_version, code_hash, configuration
-            ) values ('phoenix1-score-overrides', 'current-imported-code', %s, %s)
-            on conflict (methodology_key, script_version, code_hash) do update set
-                configuration = excluded.configuration
-            returning id
-            """,
-            (override_code_hash, Jsonb({"source": "phoenix1_score_overrides.py"})),
-        )
-        override_methodology_id = cursor.fetchone()[0]
-        override_rows = phoenix1_score_overrides_metadata(score_normalizations)
-        cursor.executemany(
-            """
-            insert into pumbility.score_overrides (
-                mix_id, override_key, methodology_id, parameters, provenance, valid_from
-            ) values (%s, %s, %s, %s, %s, %s::timestamptz)
-            on conflict (mix_id, override_key, methodology_id) do update set
-                parameters = excluded.parameters,
-                provenance = excluded.provenance
-            """,
-            [
-                (
-                    phoenix1_id,
-                    str(row["chartId"]),
-                    override_methodology_id,
-                    Jsonb(dict(row)),
-                    Jsonb({"sourceFile": "phoenix1_score_overrides.py"}),
-                    generated_at,
-                )
-                for row in override_rows
-            ],
-        )
         cursor.execute("select id from pumbility.mixes where mix_key = 'phoenix2'")
         phoenix2_id = cursor.fetchone()[0]
-        cursor.executemany(
-            """
-            insert into pumbility.chart_rerates (
-                source_chart_id, target_chart_id, source_level, target_level, provenance
-            )
-            select source.id, target.id, %s, %s, %s
-            from pumbility.charts source
-            join pumbility.charts target on target.upstream_chart_id = source.upstream_chart_id
-            where source.mix_id = %s and target.mix_id = %s and source.upstream_chart_id = %s
-            on conflict (source_chart_id, target_chart_id) do update set
-                source_level = excluded.source_level,
-                target_level = excluded.target_level,
-                provenance = excluded.provenance
-            """,
-            [
-                (
-                    int(str(row["from"])[1:]),
-                    int(str(row["to"])[1:]),
-                    Jsonb(dict(row)),
-                    phoenix1_id,
-                    phoenix2_id,
-                    str(row["chartId"]),
-                )
-                for row in rerates
-            ],
-        )
         note_by_chart = dict(video_overrides.get("notes") or {})
         video_rows = [
             (chart_id, video_id, False)
@@ -339,15 +182,13 @@ def _import_reference_rows(
                 for title, alias in alias_rows
             ],
         )
-    return archive_run_id, {
-        "scoreOverrides": len(override_rows),
-        "rerates": len(rerates),
+    return {
         "videos": len(video_rows),
         "aliases": len(alias_rows),
     }
 
 
-def _import_json_artifacts(connection: Any, source_root: Path, archive_run_id: Any) -> int:
+def _import_json_artifacts(connection: Any, source_root: Path) -> int:
     """Import bounded JSON payloads; intentionally exclude multi-GB legacy shards."""
     from psycopg.types.json import Jsonb
 
@@ -371,7 +212,7 @@ def _import_json_artifacts(connection: Any, source_root: Path, archive_run_id: A
                 hashlib.sha256(body).hexdigest(),
                 len(body),
                 Jsonb({"source": "local-backfill", "sourceFile": path.name}),
-                archive_run_id if object_key == "reference/phoenix1/public.json" else None,
+                None,
             )
         )
     with connection.cursor() as cursor:
@@ -427,7 +268,7 @@ def _import_mix(connection: Any, mix_key: str, manifest: Mapping[str, Any], snap
                 archived = excluded.archived
             returning id
             """,
-            (source_id, spec.key, spec.api_value, spec.label, spec.archived),
+            (source_id, spec.key, spec.api_value, spec.label, False),
         )
         mix_id = cursor.fetchone()[0]
         cursor.execute(
@@ -815,8 +656,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mix",
         action="append",
-        choices=sorted(MIX_SPECS),
-        help="Mix to import; repeat for both. Defaults to both mixes.",
+        choices=[DEFAULT_MIX_KEY],
+        help="Mix to import; only phoenix2 is supported.",
     )
     parser.add_argument("--dry-run", action="store_true")
     return parser
@@ -824,16 +665,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    mixes = args.mix or sorted(MIX_SPECS)
+    mixes = args.mix or [DEFAULT_MIX_KEY]
     loaded = {mix: _validated_snapshot(args.source_root, mix) for mix in mixes}
-    score_normalizations = (
-        build_phoenix1_score_normalizations(
-            loaded["phoenix1"][1]["charts"],
-            loaded["phoenix2"][1]["charts"],
-        )
-        if {"phoenix1", "phoenix2"}.issubset(loaded)
-        else {}
-    )
     if args.dry_run:
         print(
             json.dumps(
@@ -867,11 +700,9 @@ def main(argv: list[str] | None = None) -> int:
             with connection.transaction():
                 results[mix] = _import_mix(connection, mix, manifest, snapshot)
         with connection.transaction():
-            archive_run_id, reference_counts = _import_reference_rows(
-                connection, score_normalizations
-            )
+            reference_counts = _import_reference_rows(connection)
             artifact_count = _import_json_artifacts(
-                connection, args.source_root.resolve(), archive_run_id
+                connection, args.source_root.resolve()
             )
     print(
         json.dumps(

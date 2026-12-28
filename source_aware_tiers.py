@@ -1,4 +1,4 @@
-"""Recoverable schema-56 source-corrected components and final-unit width overlay."""
+"""Recoverable final-unit width overlay over the Phoenix 2 spread generation."""
 from __future__ import annotations
 import copy
 import math
@@ -8,7 +8,7 @@ from statistics import median
 from datetime import datetime,timezone
 from typing import Any,Mapping
 
-from combined_official_clearing import _refresh_general,_rank_pumbility
+from tier_composites import _refresh_general,_rank_pumbility
 from final_folder_width import POLICY,width_parameters,width_value
 from sss_scoring import MODES,_composite,_derived,payload_sha256,rank_variants
 from target_tail_policy import tail_value
@@ -17,8 +17,6 @@ from tier_postprocessing import _rank_secondary
 NAMESPACE='sourceAwareTiers'
 SCHEMA=56
 FIELDS=('estimatedDifficulty','difficultyCi95Low','difficultyCi95High')
-HISTORICAL={'refinementBaseline','sssCenteringBaseline','sssplusCenteringBaseline','sssplusMedianBaseline',
-    'sssplusRefinementBaseline','sssplusSpreadBaseline','sssplusTailBaseline','combinedOfficialClearingBaseline'}
 
 
 def _update(metric:dict,level:int):
@@ -28,31 +26,25 @@ def _update(metric:dict,level:int):
             v=metric[f'difficultyCi95{side}'];metric[f'difficultyDeltaCi95{side}']=None if v is None else v-level-.5
 
 
-def apply_source_aware_tiers(original:Mapping[str,Any],corrected:Mapping[str,Any],provenance:Mapping[str,Any]) -> dict:
+def apply_source_aware_tiers(original: Mapping[str, Any], provenance: Mapping[str, Any]) -> dict:
     from retained_tiers import scoring_goals
-    goals=scoring_goals(corrected)
-    if original.get('schemaVersion')!=55 or corrected.get('schemaVersion')!=55:
-        raise ValueError('Source-aware tiers require original and corrected schema-55 generations.')
-    # Completed historical stages are immutable. Copy the active components below
-    # without duplicating their large rollback trees before final validation.
+    goals = scoring_goals(original)
+    if original.get('schemaVersion') != 54:
+        raise ValueError('Final width requires the Phoenix 2 schema-54 spread generation.')
+    # Historical rollback trees are immutable. Copy only active fields.
     result=dict(original)
     for _,key in MODES:
         result[key]=[dict(row) for row in original[key]]
-    result['summary']=copy.deepcopy(corrected['summary'])
+    result['summary']=copy.deepcopy(original['summary'])
     result['generatedAtUtc']=datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
     result['summary']['generatedAtUtc']=result['generatedAtUtc']
     result['schemaVersion']=SCHEMA
-    populations={};excluded=provenance.get('excludedCharts',{})
-    for mode,key in MODES:
-        updates={r['chartId']:r for r in corrected[key]}
-        if set(updates)!={r['chartId'] for r in original[key]}:raise ValueError('Source correction changed the catalog.')
+    populations = {}
+    for mode, key in MODES:
         for row in result[key]:
-            current=updates[row['chartId']]
-            for field in set(row)|set(current):
-                if field in HISTORICAL:continue
-                if field in current:row[field]=copy.deepcopy(current[field])
-                else:row.pop(field,None)
-            if row['chartId'] in excluded:row['chartSourceExclusions']=copy.deepcopy(excluded[row['chartId']])
+            for field, value in row.items():
+                if not field.endswith("Baseline"):
+                    row[field] = copy.deepcopy(value)
         for metric_name in ['sssplus','clearing']:
             if metric_name=='clearing' and mode!='Double':continue
             groups=defaultdict(list)
@@ -113,10 +105,10 @@ def apply_source_aware_tiers(original:Mapping[str,Any],corrected:Mapping[str,Any
         displayedAbsAtLeast2=sum(abs(math.floor((r['scoringVariants']['sssplus']['estimatedDifficulty']+1e-10)*10)/10-r['level']-.5)>=2 for r in scored))
     if active_tail['counts']['finalAbsAtLeast2']>10 or active_tail['counts']['displayedAbsAtLeast2']>10 or active_tail['counts']['finalAbsAbove2_5']:
         raise ValueError('Final width exceeds the global tail budget.')
-    result['summary']['method'][NAMESPACE]={'version':1,'localOnly':True,'baseSchemaVersion':55,
-        'basePayloadSha256':payload_sha256(original),'correctedPayloadSha256':payload_sha256(corrected),
+    result['summary']['method'][NAMESPACE]={'version':1,'localOnly':True,'baseSchemaVersion':54,
+        'basePayloadSha256':payload_sha256(original),
         'sourcePolicy':copy.deepcopy(provenance),'widthPolicy':copy.deepcopy(POLICY),'folders':populations,
-        'dataFetches':0,'compressionApplications':1,'stageOrder':['source-filter','dependent-refits',
+        'dataFetches':0,'compressionApplications':1,'stageOrder':['phoenix2-fits',
             'existing-calibration-and-single-midpoint-compression','sparse-location-and-final-width-floor',
             'single-tail-policy','component-means-and-ranks']}
     # Retain only changed top-level fields; historical stages remain the original recoverable generation.
@@ -134,7 +126,7 @@ def apply_source_aware_tiers(original:Mapping[str,Any],corrected:Mapping[str,Any
 
 def _recovery_view(payload:Mapping[str,Any]) -> dict:
     if payload.get('schemaVersion')!=SCHEMA:raise ValueError('Source-aware recovery requires schema 56.')
-    base=dict(payload);saved=base.pop('sourceAwareBaseline');base.update(saved);base['schemaVersion']=55
+    base=dict(payload);saved=base.pop('sourceAwareBaseline');base.update(saved);base['schemaVersion']=54
     for _,key in MODES:
         base[key]=[dict(row) for row in payload[key]]
         for row in base[key]:

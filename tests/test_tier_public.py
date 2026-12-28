@@ -11,7 +11,7 @@ from analysis_runtime import MemoryBlobStore
 from api_service import app
 from canonical_json import canonical_json_sha256
 import production_tiers as tiers
-from pumbility_contract import combined_tier_blob_path
+from pumbility_contract import TIER_CONTRACT, TIER_MIX, combined_tier_blob_path
 from tier_public import DETAIL_PREFIX, compact_tier_payload, detail_shard_path, prepare_tier_publication, tier_browser_payload, tier_chart_details, tier_detail_generated_at, validate_tier_publication
 
 
@@ -29,10 +29,11 @@ def source():
            "pumbilityVariants": {goal: {**metric, "estimatedDifficulty": (metric["estimatedDifficulty"] + 18.7) / 2, "aggregation": "average"}
                                   for goal in ("general", "sss", "sssplus")},
            "tierMetrics": {"clearing": clear, "pumbility": {**metric, "aggregation": "average"}},
-           "chartSourceExclusions": {"rules": [{"reason": "Changed chart"}]}, "proofBaseline": {"old": metric}}
-    return {"schemaVersion": 57, "generatedAtUtc": "2026-10-18T00:00:00Z", "mix": {"key": "combined"},
+           "proofBaseline": {"old": metric}}
+    return {"schemaVersion": 57, "generatedAtUtc": "2026-10-18T00:00:00Z", "mix": TIER_MIX, "tierContract": TIER_CONTRACT,
             "summary": {"scriptVersion": "test", "method": {"sssScoring": {"version": 1, "baseSchemaVersion": 48, "hugeAudit": [1]*100},
-                       "sourceAwareTiers": {"sourcePolicy": {"effectivePolicySha256": "policy"}},
+                       "sourceAwareTiers": {"sourcePolicy": {"sourceDates": {"Phoenix2": "2026-10-18T00:00:00Z"}, "manifestSha256": "a"*64,
+                           "correctedSourceHashes": {"phoenix2": "b"*64, "currentCatalog": "c"*64, "officialManifest": "a"*64}}},
                        "submittedSssplusCalibration": {"version": 1, "localOnly": False, "hugeAudit": [1]*100}}, "modes": {}, "coverage": {}},
             "singles": [], "doubles": [row], "coop": [], "relativeGroups": [], "effectBands": []}
 
@@ -324,7 +325,8 @@ class TierPublicTests(unittest.TestCase):
         prefix = compact["tierListView"]["detailsPrefix"]
         chart = shards[detail_shard_path(prefix, "d18")]["charts"]["d18"]
         self.assertEqual(chart, tier_chart_details(full, "d18")["chart"])
-        self.assertEqual(chart["chartSourceExclusions"], full["doubles"][0]["chartSourceExclusions"])
+        self.assertTrue(all(shard["tierContract"] == TIER_CONTRACT and shard["mix"] == TIER_MIX
+                            for shard in shards.values()))
         self.assertNotIn("Baseline", json.dumps(chart))
         self.assertIn("scoringRefinement", chart["scoringVariants"]["sssplus"])
         with self.assertRaisesRegex(ValueError, "prefix"):

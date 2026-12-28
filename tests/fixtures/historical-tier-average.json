@@ -36,22 +36,12 @@
         "component": 0,
         "mergedPlayerCount": 300,
         "sourceCounts": {
-          "Phoenix": 0,
           "Phoenix2": 300
         },
         "sourceDates": {
-          "Phoenix": "2026-09-06T11:18:35.0535707+00:00",
           "Phoenix2": "2026-10-11T17:25:07.373639+00:00"
         },
         "sourceStates": {
-          "Phoenix": {
-            "asOf": null,
-            "cutoffScore": null,
-            "maxRank": 0,
-            "possiblyTruncated": false,
-            "rawRowCount": 0,
-            "status": "absent-from-catalog"
-          },
           "Phoenix2": {
             "asOf": "2026-10-11T17:25:07.373639+00:00",
             "cutoffScore": 939026,
@@ -62,8 +52,6 @@
           }
         }
       },
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 29,
       "relativeGroup": "Easiest 10%",
       "relativeGroupRank": 1,
       "scoringChartCost": 3484.1006994109966,
@@ -161,9 +149,9 @@
   ],
   "generatedAtUtc": "2026-10-17T02:07:04.290216+00:00",
   "mix": {
-    "apiValue": "Phoenix+Phoenix2",
-    "key": "combined",
-    "label": "Phoenix 1 + 2"
+    "key": "phoenix2",
+    "apiValue": "Phoenix2",
+    "label": "Phoenix 2"
   },
   "relativeGroups": [
     {
@@ -239,8 +227,6 @@
       "noteCount": 750.0,
       "officialScoringContributors": 0,
       "officialScoringEvidence": null,
-      "phoenix1Contributors": 82,
-      "phoenix2Contributors": 12,
       "relativeGroup": null,
       "relativeGroupRank": null,
       "scoringChartCost": null,
@@ -316,8 +302,8 @@
       "levelRank": 2,
       "mode": "Singles",
       "modeRank": 8,
-      "nContributors": 354,
-      "nPlayersScored": 355,
+      "nContributors": 299,
+      "nPlayersScored": 300,
       "noteCount": 1318.0,
       "officialContributors": 300,
       "officialEvidence": {
@@ -330,29 +316,19 @@
         "status": "possibly-truncated",
         "unavailableReason": null
       },
-      "officialScoringContributors": 355,
+      "officialScoringContributors": 300,
       "officialScoringEvidence": {
         "anchorEligible": true,
-        "comparability": "same",
+        "comparability": "single-source-known",
         "component": 0,
-        "mergedPlayerCount": 355,
+        "mergedPlayerCount": 300,
         "sourceCounts": {
-          "Phoenix": 100,
           "Phoenix2": 300
         },
         "sourceDates": {
-          "Phoenix": "2026-09-06T11:18:35.0535707+00:00",
           "Phoenix2": "2026-10-11T17:25:07.373639+00:00"
         },
         "sourceStates": {
-          "Phoenix": {
-            "asOf": "2026-09-06T11:18:35.0535707+00:00",
-            "cutoffScore": 991766,
-            "maxRank": 100,
-            "possiblyTruncated": true,
-            "rawRowCount": 100,
-            "status": "available"
-          },
           "Phoenix2": {
             "asOf": "2026-10-11T17:25:07.373639+00:00",
             "cutoffScore": 972699,
@@ -363,8 +339,6 @@
           }
         }
       },
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "relativeGroup": "Easiest 10%",
       "relativeGroupRank": 1,
       "scoringChartCost": -126.91861281540332,
@@ -381,7 +355,7 @@
       "scoringMeanGap": -126.91861281559953,
       "scoringMethod": "official-cross-level-v1",
       "scoringMinimumOtherCharts": 3,
-      "scoringPlayerCount": 354,
+      "scoringPlayerCount": 299,
       "scoringProvisional": false,
       "scoringUnratedReason": null,
       "songName": "That Kitty (PIU Edit.)",
@@ -410,7 +384,7 @@
           "evidenceStatus": "Published",
           "levelComparisonCharts": 66,
           "levelRank": 3,
-          "scoringSupportCount": 354
+          "scoringSupportCount": 299
         }
       },
       "type": "Single"
@@ -428,7 +402,7 @@
       "tierMetrics": {
         "clearing": {
           "calibration": "official level + 0.5 + difficultyDeltaScale * (10th-percentile skill - official-folder median 10th-percentile skill)",
-          "clearPopulation": "unique nonbroken current-catalog clearers across both Phoenix versions",
+          "clearPopulation": "unique nonbroken Phoenix 2 current-catalog clearers",
           "difficultyDeltaScale": 0.7,
           "evidenceMinimumRated": {
             "Insufficient": 1,
@@ -2197,7 +2171,6 @@
         },
         "source": "piuscores-official",
         "sourceDates": {
-          "Phoenix": "2026-09-06T11:18:35.0535707+00:00",
           "Phoenix2": "2026-10-11T17:25:07.373639+00:00"
         },
         "version": 1
@@ -2205,5 +2178,6 @@
     },
     "coverage": {},
     "modes": {}
-  }
+  },
+  "tierContract": "phoenix2-tiers-v1"
 }

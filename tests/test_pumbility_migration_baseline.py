@@ -10,7 +10,6 @@ from pathlib import Path
 from analysis_runtime import MemoryBlobStore
 from scripts.capture_pumbility_migration_baseline import (
     COMBINED_TIER_POINTER,
-    PHOENIX1_PRIVATE_SNAPSHOT,
     PHOENIX2_ANALYSIS_POINTER,
     PHOENIX2_PRIVATE_SNAPSHOT,
     RECOMMENDATION_POINTER,
@@ -115,16 +114,14 @@ def _analysis(mix_key: str) -> dict[str, object]:
 
 def _prepare_local_tree(project_root: Path) -> Path:
     data_root = project_root / ".local-data" / "piu-scores"
-    _snapshot(data_root, "phoenix1", "Phoenix")
     _snapshot(data_root, "phoenix2", "Phoenix2")
-    _write_json(data_root / "phoenix1" / "analysis" / "web_results.json", _analysis("phoenix1"))
     _write_json(data_root / "phoenix2" / "analysis" / "web_results.json", _analysis("phoenix2"))
-    _write_json(data_root / "combined" / "analysis" / "web_results.json", _analysis("combined"))
+    _write_json(data_root / "phoenix2" / "tiers" / "analysis" / "web_results.json", _analysis("combined"))
     _write_json(
         data_root / "recommendations" / "latest.json",
         {
-            "schemaVersion": 21,
-            "storageSchemaVersion": 3,
+            "schemaVersion": 31,
+            "storageSchemaVersion": 4,
             "generatedAtUtc": "2026-08-13T00:00:00Z",
             "refreshSupported": True,
             "method": {"baselineRanks": [11, 30]},
@@ -138,26 +135,6 @@ def _prepare_local_tree(project_root: Path) -> Path:
         },
     )
 
-    public_data = project_root / "public" / "data"
-    archive = _analysis("phoenix1")
-    _write_json(public_data / "phoenix1.json", archive)
-    _write_json(
-        public_data / "phoenix1.manifest.json",
-        {"methodologyVersion": "historical-test", "selectedContributions": 1},
-    )
-    _write_json(
-        public_data / "phoenix1-rerates.json",
-        {
-            "rerates": [
-                {
-                    "chartId": "public-chart",
-                    "direction": "uprated",
-                    "from": "S16",
-                    "to": "S17",
-                }
-            ]
-        },
-    )
     _write_json(
         project_root / "lib" / "data" / "nevsister-chart-videos.json",
         {"schemaVersion": 1, "charts": {"public-chart": "abcdefghijk"}},
@@ -166,7 +143,6 @@ def _prepare_local_tree(project_root: Path) -> Path:
         project_root / "lib" / "data" / "nevsister-chart-video-overrides.json",
         {"aliases": {}, "charts": {}, "notes": {}},
     )
-    (project_root / "phoenix1_score_overrides.py").write_text("OVERRIDES = 2\n", encoding="utf-8")
     (project_root / "phoenix2_pumbility.py").write_text("FORMULA = 1\n", encoding="utf-8")
     return data_root
 
@@ -216,8 +192,8 @@ def _production_snapshot(mix: str, private_suffix: str) -> dict[str, object]:
 def _prepare_production_store() -> MemoryBlobStore:
     store = MemoryBlobStore()
     recommendation_index = {
-        "schemaVersion": 21,
-        "storageSchemaVersion": 3,
+        "schemaVersion": 31,
+        "storageSchemaVersion": 4,
         "generationKey": PRODUCTION_GENERATION,
         "modelGeneratedAtUtc": "2026-08-13T00:00:00Z",
         "generatedAtUtc": "2026-08-13T00:00:00Z",
@@ -239,20 +215,12 @@ def _prepare_production_store() -> MemoryBlobStore:
         PHOENIX2_ANALYSIS_POINTER: _analysis("phoenix2"),
         COMBINED_TIER_POINTER: _analysis("combined"),
         RECOMMENDATION_POINTER: recommendation_index,
-        PHOENIX1_PRIVATE_SNAPSHOT: _production_snapshot("Phoenix", "phoenix1"),
         PHOENIX2_PRIVATE_SNAPSHOT: _production_snapshot("Phoenix2", "phoenix2"),
         f"analysis/recommendations/indexes/{PRODUCTION_GENERATION}.json": recommendation_index,
         f"analysis/recommendations/models/{PRODUCTION_GENERATION}.json": {
             "schemaVersion": 3,
             "generationKey": PRODUCTION_GENERATION,
             "privateTrainingMarker": "private-model-evidence",
-        },
-        (
-            "analysis/private/recommendation-inputs/"
-            f"{PRODUCTION_GENERATION}/phoenix1/0000.json"
-        ): {
-            "generationKey": PRODUCTION_GENERATION,
-            "players": [{"playerId": "private-phoenix1-player", "scores": []}],
         },
         (
             "analysis/private/recommendation-inputs/"
@@ -396,7 +364,7 @@ class ProductionCaptureTests(unittest.TestCase):
         ):
             self.assertEqual(store.read_counts[pathname], 2)
         self.assertEqual(
-            private_evidence["artifactEvidence"]["referencedArtifacts"], 5
+            private_evidence["artifactEvidence"]["referencedArtifacts"], 4
         )
 
     def test_moving_pointer_retries_then_accepts_a_stable_boundary(self) -> None:
@@ -467,7 +435,6 @@ class ProductionCaptureTests(unittest.TestCase):
         forbidden_values = (
             PRODUCTION_GENERATION,
             "fedcba98765432100123",
-            "private-phoenix1-player",
             "private-phoenix2-player",
             "PRIVATE_PHOENIX2",
             "987654",

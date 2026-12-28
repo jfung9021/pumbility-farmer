@@ -1,4 +1,4 @@
-"""Read back a published schema-57 list and its lazy chart evidence."""
+"""Read back a published Phoenix 2 list and its lazy chart evidence."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,11 @@ import statistics
 import time
 
 import requests
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pumbility_contract import require_current_tiers
 
 
 def verify(base_url: str) -> dict:
@@ -14,7 +19,8 @@ def verify(base_url: str) -> dict:
     response = requests.get(base_url.rstrip("/") + "/api/tier-list", timeout=120)
     response.raise_for_status()
     payload = response.json()
-    assert payload["schemaVersion"] == 57, "Expected schema 57"
+    require_current_tiers(payload)
+    assert payload["schemaVersion"] == 162, "Expected current centered maximum ratings"
     assert len(response.content) <= 12_000_000, "Expanded list exceeds 12 MB"
     method = payload["summary"]["method"]
     publication = method["productionTierPublication"]
@@ -22,36 +28,46 @@ def verify(base_url: str) -> dict:
     assert method["submittedSssplusCalibration"]["localOnly"] is False
     folders = {}
     examples = []
-    for level, count in ((16, 91), (17, 115), (18, 186), (19, 137)):
-        rows = [row for row in payload["doubles"] if row["level"] == level]
-        rated = [row for row in rows if row["scoringVariants"]["sssplus"]["estimatedDifficulty"] is not None]
-        assert len(rated) == count, (level, len(rated))
-        median = statistics.median(row["scoringVariants"]["sssplus"]["estimatedDifficulty"] for row in rated)
-        assert math.isclose(median, level + .5, abs_tol=1e-8), (level, median)
-        assert all(row["scoringVariants"]["sssplus"]["scoringSpreadPolicy"]["midpoint"] == level + .5 for row in rated)
-        folders[str(level)] = {"rated": count, "median": median}
-        examples.append(rated[0])
-    for row in payload["singles"] + payload["doubles"]:
-        clear = row["tierMetrics"]["clearing"]["estimatedDifficulty"]
-        for goal in ("general", "sss", "sssplus"):
-            scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
-            expected = None if clear is None or scoring is None else (clear + scoring) / 2
-            assert row["pumbilityVariants"][goal]["estimatedDifficulty"] == expected, row["chartId"]
-    examples.extend(next(row for row in payload[mode] if row["level"] == level)
-                    for mode, level in (("singles", 16), ("doubles", 26)))
+    assert method["centeredMaximumPumbility"]["downwardAdjustmentScale"] == .5
+    assert method["scopedTierWidth"]["factor"] == .75
+    for key in ("singles", "doubles"):
+        for level in sorted({row["level"] for row in payload[key]}):
+            rows = [row for row in payload[key] if row["level"] == level]
+            for goal in ("general", "sssplus"):
+                rated = [r["scoringVariants"][goal]["estimatedDifficulty"] for r in rows
+                         if r["scoringVariants"][goal]["estimatedDifficulty"] is not None]
+                if rated:
+                    assert math.isclose(statistics.median(rated), level + .5, abs_tol=1e-8)
+                folders[f"{key}-{level}-{goal}"] = len(rated)
+            examples.append(rows[0])
+    intervals = 0
     for row in examples:
         detail = requests.get(base_url.rstrip("/") + "/api/tier-list/chart",
                               params={"chartId": row["chartId"], "generatedAtUtc": payload["generatedAtUtc"]},
                               timeout=60)
         detail.raise_for_status()
-        chart = detail.json()["chart"]
-        for goal in ("general", "sss", "sssplus"):
-            for field in (("estimatedDifficulty",) if goal == "general" else ("estimatedDifficulty", "difficultyCi95Low", "difficultyCi95High")):
-                assert chart["scoringVariants"][goal].get(field) == row["scoringVariants"][goal].get(field)
+        evidence = detail.json()
+        require_current_tiers(evidence)
+        assert evidence["generatedAtUtc"] == payload["generatedAtUtc"]
+        chart = evidence["chart"]
+        for goal in ("general", "sssplus"):
+            metric = chart["scoringVariants"][goal]
+            listed = row["scoringVariants"][goal]
+            assert metric["estimatedDifficulty"] == listed["estimatedDifficulty"]
+            # The browser list projects points. Optional intervals live in chart details.
+            low, high = metric.get("difficultyCi95Low"), metric.get("difficultyCi95High")
+            if low is not None or high is not None:
+                assert low is not None and high is not None
+                assert math.isfinite(low) and math.isfinite(high) and low <= high
+                intervals += 1
+            for field in ("difficultyCi95Low", "difficultyCi95High"):
+                if field in listed:
+                    assert metric.get(field) == listed[field]
         assert chart["chartId"] == row["chartId"]
-    return {"schemaVersion": 57, "generatedAtUtc": payload["generatedAtUtc"],
+    assert intervals > 0, "No chart confidence intervals returned"
+    return {"intervalsVerified": intervals, "schemaVersion": 162, "generatedAtUtc": payload["generatedAtUtc"],
             "responseBytes": len(response.content), "seconds": round(time.perf_counter()-started, 2),
-            "folders": folders, "pumbilityMeansVerified": True, "chartDetailsVerified": len(examples),
+            "folders": folders, "centeredMaximumPolicyVerified": True, "chartDetailsVerified": len(examples),
             "publication": publication}
 
 

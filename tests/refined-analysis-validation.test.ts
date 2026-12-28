@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { REFINED_SSS_LOCAL_RESULTS_PATH, SSS_LOCAL_RESULTS_PATH, localCombinedResultsPath, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { REFINED_SSS_LOCAL_RESULTS_PATH, SSS_LOCAL_RESULTS_PATH, localTierResultsPath, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { noSssBoundaryEndpoint, recoverRefinedFirstPass, validateRefinedAnalysisPayload } from "../lib/refined-analysis-validation.ts";
 import { hasMidpointCompression } from "../lib/tier-postprocessing.ts";
 import type { AnalysisPayload } from "../lib/types";
@@ -10,7 +10,12 @@ const baseline = JSON.parse(await readFile(new URL("./fixtures/sss-target-varian
 // The small target-only fixture omits compatibility composite diagnostics.
 for (const key of ["singles","doubles"] as const) for (const row of baseline[key]) {
   const p=row.tierMetrics!.pumbility, c=row.tierMetrics!.clearing;
-  p.levelRank=1; p.levelComparisonCharts=1; c.levelRank=1; c.levelComparisonCharts=1;
+  for (const metric of ["pumbility", "clearing"] as const) {
+    const folder = baseline[key].filter(other => other.level === row.level && other.tierMetrics![metric].estimatedDifficulty !== null)
+      .sort((a, b) => a.tierMetrics![metric].estimatedDifficulty! - b.tierMetrics![metric].estimatedDifficulty!);
+    row.tierMetrics![metric].levelRank = folder.indexOf(row) + 1;
+    row.tierMetrics![metric].levelComparisonCharts = folder.length;
+  }
   p.aggregation="average"; p.scoringSupportCount=row.nContributors; p.clearingSupportCount=c.ratedClearCount;
   p.initialFit={estimatedDifficulty:(Number(row.initialFit!.estimatedDifficulty)+Number(c.initialFit!.estimatedDifficulty))/2};
   row.pumbilityVariants!.general=structuredClone(p);
@@ -49,7 +54,7 @@ test("refined generation rejects changed references, compression and component m
     p=>{p.singles[0].tierMetrics!.clearing.estimatedDifficulty!+=.1;},
     p=>{p.singles[0].scoringVariants!.sss!.scoringFirstPass!.estimatedDifficulty!+=.1;},
     p=>{(p.summary.method.refinedTiers as Record<string,unknown>).compressionApplications=2;},
-    p=>{(p.summary.method.officialHighLevelClearing as Record<string,unknown>).mix="Phoenix";},
+    p=>{(p.summary.method.officialHighLevelClearing as Record<string,unknown>).mix="unsupported";},
   ];
   for(const mutate of mutations){const payload=candidate();mutate(payload);assert.throws(()=>validate(payload));}
 });
@@ -57,13 +62,13 @@ test("refined generation rejects changed references, compression and component m
 test("schema50 privacy checks run before frozen-view recovery",()=>{
   const payload=candidate();
   Object.assign(payload.singles[0].scoringVariants!.sss!.scoringFirstPass!,{gameTag:"private"});
-  assert.throws(()=>validateLocalAnalysisPayload(payload,"combined"),/private/);
+  assert.throws(()=>validateLocalTierPayload(payload),/private/);
 });
 
 test("new candidate selection is local and preserves schema49 rollback selection",()=>{
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss"}),SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss"}),SSS_LOCAL_RESULTS_PATH);
   const payload=candidate();
   payload.summary.method.ratingPostprocessing={version:1,method:"official-midpoint-compression",factor:.5,reference:"current-official-level-plus-0.5",metrics:["scoring","clearing"],baseAnalysisSchemaVersion:46};
   assert.equal(hasMidpointCompression(payload),true);

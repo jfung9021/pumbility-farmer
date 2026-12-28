@@ -55,7 +55,7 @@ def computation_code_identity() -> str:
     """Conservative source/dependency identity, including serving and normalization."""
     root = Path(__file__).resolve().parent
     names = ("recommendation_component_cache.py", "recommendation_refresh.py",
-             "piu_recommendations.py", "piu_misgrade_analyzer.py", "phoenix1_score_overrides.py",
+             "piu_recommendations.py", "piu_misgrade_analyzer.py",
              "phoenix2_pumbility.py", "player_skill_ratings.py", "recommendation_artifacts.py",
              "pumbility_contract.py", "phoenix2_sync.py", "mix_registry.py", "analysis_runtime.py",
              "general_pumbility.py", "pumbility_peer_policy.py", "recommendation_ranking.py")
@@ -95,27 +95,6 @@ def _frame_digest(frame: pd.DataFrame, columns: tuple[str, ...]) -> str:
     return hasher.hexdigest()
 
 
-def mode_input_identity(phoenix1_scores, catalog, phoenix2_scores, combined_charts, chart_type):
-    from piu_recommendations import _score_response_estimates, SCORE_RESPONSE_FOLDS
-    if chart_type not in ("Single", "Double"):
-        raise ValueError("The cached recommendation mode is invalid.")
-    selected = catalog[catalog["type"] == chart_type]
-    ids = set(selected["chartId"].astype(str))
-    estimates = _score_response_estimates(combined_charts)
-    estimate_digest = None if estimates is None else _frame_digest(
-        estimates[estimates["chartId"].astype(str).isin(ids)], ("chartId", "estimatedDifficulty"))
-    fields = ("playerId", "chartId", "pumbility", "score", "plate")
-    return {
-        "version": CACHE_VERSION, "code": computation_code_identity(), "chartType": chart_type,
-        "folds": SCORE_RESPONSE_FOLDS,
-        "foldAssignment": "sha256-player-id-first-four-big-endian-mod-folds",
-        "catalog": _frame_digest(selected, ("chartId", "type", "level")),
-        "phoenix1": _frame_digest(phoenix1_scores[phoenix1_scores["chartId"].astype(str).isin(ids)], fields),
-        "phoenix2": _frame_digest(phoenix2_scores[phoenix2_scores["chartId"].astype(str).isin(ids)], fields),
-        "estimates": estimate_digest,
-    }
-
-
 def general_mode_input_identity(snapshot: Mapping[str, Any], chart_type: str) -> dict[str, Any]:
     """All submitted facts and the shared raw-score support index are inputs."""
     from general_pumbility import METHOD
@@ -138,33 +117,14 @@ def general_mode_input_identity(snapshot: Mapping[str, Any], chart_type: str) ->
 
 def _validate_mode(payload: bytes, metadata: Mapping[str, Any], chart_type: str) -> None:
     from general_pumbility import GeneralPumbilityModel, METHOD
-    if metadata.get("skillMethod") == METHOD:
-        try:
-            restored = GeneralPumbilityModel.from_npz_bytes(payload)
-        except (ValueError, OSError, EOFError, BadZipFile) as error:
-            raise InvalidComponentCache("The cached General Pumbility arrays are invalid.") from error
-        if restored.mode_types != (chart_type,) or metadata != restored.metadata:
-            raise InvalidComponentCache("The cached General Pumbility mode or metadata is incompatible.")
-        return
-    from piu_recommendations import ScoreResponseModel, SCORE_RESPONSE_FOLDS
-    mode = "singles" if chart_type == "Single" else "doubles"
+    if metadata.get("skillMethod") != METHOD:
+        raise InvalidComponentCache("The cached General Pumbility method is incompatible.")
     try:
-        restored = ScoreResponseModel.from_npz_bytes(payload)
+        restored = GeneralPumbilityModel.from_npz_bytes(payload)
     except (ValueError, OSError, EOFError, BadZipFile) as error:
-        raise InvalidComponentCache("The cached recommendation arrays are invalid.") from error
-    if metadata == {"modes": {}} and not (
-            restored.full_surfaces or restored.crossfit_surfaces
-            or restored.training_player_ids or restored.peer_cohorts):
-        return
-    if (not isinstance(metadata.get("modes"), Mapping)
-            or set(metadata["modes"]) != {mode}
-            or metadata.get("crossfitFolds") != SCORE_RESPONSE_FOLDS):
-        raise InvalidComponentCache("The cached recommendation metadata has incompatible modes or folds.")
-    if (set(restored.full_surfaces) - {mode}
-            or set(restored.crossfit_surfaces) != set(range(SCORE_RESPONSE_FOLDS))
-            or any(set(surfaces) - {mode} for surfaces in restored.crossfit_surfaces.values())
-            or any(not key.startswith(mode + "\x1f") for key in restored.peer_cohorts)):
-        raise InvalidComponentCache("The cached recommendation arrays have incompatible modes or folds.")
+        raise InvalidComponentCache("The cached General Pumbility arrays are invalid.") from error
+    if restored.mode_types != (chart_type,) or metadata != restored.metadata:
+        raise InvalidComponentCache("The cached General Pumbility mode or metadata is incompatible.")
 
 
 def load_mode(store, identity):
@@ -210,7 +170,7 @@ def save_mode(store, identity, payload, metadata):
 
 
 def serving_identity(model: Mapping[str, Any], score_bytes: bytes) -> str:
-    ignored = {"generationKey", "generatedAtUtc", "scoreResponseModelPath", "pumbilityPeerModelPath",
+    ignored = {"generationKey", "generatedAtUtc", "pumbilityPeerModelPath",
                "peerGenerationAtUtc", "peerSourceAtUtc",
                "numericalModelIdentity", "modelComputedAtUtc", "sourceCheckedAtUtc"}
     def numerical(value):
@@ -237,9 +197,9 @@ def serving_computed_at(store, identity: str, generated_at_utc: str) -> str:
     return generated_at_utc
 
 
-def player_input_identity(phoenix1_player, phoenix2_player, metadata):
+def player_input_identity(phoenix2_player, metadata):
     return canonical_digest({
-        "version": CACHE_VERSION, "phoenix1": dict(phoenix1_player),
+        "version": CACHE_VERSION,
         "phoenix2": {k: v for k, v in phoenix2_player.items()
                      if k not in {"lastSyncedAtUtc", "lastScoreRecordedAtUtc"}},
         "display": {k: metadata.get(k) for k in ("username", "displayName", "eligibility", "scoreProgress")},

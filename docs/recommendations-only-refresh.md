@@ -1,11 +1,7 @@
 # Recommendations-only production refresh
 
 Use this mode to apply the current General recommendation method to the already
-published production inputs. It reads stored Phoenix 1/Phoenix 2 snapshots and
-current tier annotations, builds recommendation models and private input shards,
-and attaches the new generation to the existing published analysis run. General
-Singles/Doubles use Phoenix 2 submitted results; Phoenix 1 remains an input to
-the independent Co-op path.
+published production inputs. It reads the published Phoenix 2 snapshot and tier annotations, builds the model and private input shards, and associates the generation with the published analysis run. Singles, Doubles and Co-op all use Phoenix 2 submitted scores.
 
 The current Phoenix 2 snapshot may be newer than the historical analysis run.
 The model records that snapshot's actual provenance separately while retaining

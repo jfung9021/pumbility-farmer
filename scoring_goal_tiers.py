@@ -54,7 +54,7 @@ def _validate_artifact_metadata(artifact, target):
         identity = entry.get("identity", {})
         _need(entry.get("goal") == target.key and identity.get("target") == target.score
               and identity.get("samples") == SAMPLES and identity.get("seed") == SEED
-              and _hash(identity.get("boards")) and _hash(identity.get("sourceBoards")),
+              and _hash(identity.get("boards")) and identity.get("mix") == "Phoenix2",
               "Stale scoring-goal fit reference.")
 
 
@@ -94,10 +94,10 @@ def build_goal_artifact(context, fits, fit_identities, generated_at_utc, *, goal
 
     _need(goal in BACKFILL_GOALS, "Only independently backfilled targets use this builder.")
     target = get_scoring_target(goal)
-    first, second, _, policy, merged, prepared = context
-    hashes = ({"phoenix1": digest(first), "phoenix2": digest(second)}
+    snapshot, _, merged, prepared = context
+    hashes = ({"phoenix2": digest(snapshot)}
               if source_hashes is None else dict(source_hashes))
-    _need(set(hashes) == {"phoenix1", "phoenix2"} and all(_hash(value) for value in hashes.values()),
+    _need(set(hashes) == {"phoenix2"} and all(_hash(value) for value in hashes.values()),
           "The captured scoring-goal source hashes are invalid.")
     result = _empty_rows(prepared["catalog"])
     calibrations, diagnostics = {}, {}
@@ -164,7 +164,7 @@ def build_goal_artifact(context, fits, fit_identities, generated_at_utc, *, goal
     return {"schemaVersion": 1, "goal": goal, "targetConfig": target.public(),
         "generatedAtUtc": generated_at_utc,
         "sourceHashes": {**hashes,
-                         "manifest": merged.get("manifestSha256"), "sourcePolicy": policy.semantic_hash()},
+                         "manifest": merged.get("manifestSha256")},
         "method": method,
         "charts": {row["chartId"]: row["scoringVariants"][goal] for _, key in MODES for row in result[key]}}
 

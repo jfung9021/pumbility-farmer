@@ -10,7 +10,7 @@ CONTINUATION_FIELD = "_tierPublicationContinuation"
 MAX_IO_RETRIES = 2
 CURRENT_TIER_PRODUCER = "retained-goals-v1"
 CURRENT_TIER_SCHEMA_VERSION = 162
-TIER_PUBLICATION_STAGES = 21
+TIER_PUBLICATION_STAGES = 20
 
 
 def _retryable_io(error: Exception) -> bool:
@@ -108,10 +108,10 @@ def _pin_inputs(store, job):
     from production_tiers import pin_tier_publication_inputs
     from tier_release import source_aware_inputs
     expected = store.tier_publication_revisions()
-    _, first, second, manifest, records, metadata = source_aware_inputs(store)
+    _, snapshot, manifest, records, metadata = source_aware_inputs(store)
     if store.tier_publication_revisions() != expected:
         raise TierPublicationConflict("The sources changed while pinning tier inputs.")
-    reference = pin_tier_publication_inputs(store, first=first, second=second, manifest=manifest,
+    reference = pin_tier_publication_inputs(store, snapshot=snapshot, manifest=manifest,
         records=records, metadata=metadata, generated_at_utc=job["generatedAtUtc"])
     return {"inputs": reference, "generatedAtUtc": job["generatedAtUtc"]}, expected
 

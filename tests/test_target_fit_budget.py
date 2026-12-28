@@ -74,10 +74,10 @@ class TargetFitBudgetTests(unittest.TestCase):
             with invocation_budget():
                 self.assertEqual(cache.load_or_fit_target(store, self.boards, **self.kwargs), expected)
 
-    def test_completed_main_and_source_components_survive_budget_handoff(self):
-        kwargs = {**self.kwargs, "source_boards": {"one": self.boards}}
+    def test_completed_main_survives_budget_handoff(self):
+        kwargs = dict(self.kwargs)
         expected = cache.load_or_fit_target(JsonStore(), self.boards, **kwargs)
-        for component, ordinal in (("main", 201), ("source", 202)):
+        for component, ordinal in (("main", 201),):
             with self.subTest(component=component):
                 store, clock = JsonStore(), {"now": 0.0, "interrupted": False}
                 original_put = store.put_json
@@ -96,8 +96,8 @@ class TargetFitBudgetTests(unittest.TestCase):
                     self.assertEqual(cache.pending_fit_progress(store, self.boards, **kwargs)["ordinal"], ordinal)
                     with invocation_budget():
                         self.assertEqual(cache.load_or_fit_target(store, self.boards, **kwargs), expected)
-                    # CV, full fit, all 200 samples, and one source-removal fit.
-                    self.assertEqual(fitter.call_count, 203)
+                    # CV, full fit and all 200 samples.
+                    self.assertEqual(fitter.call_count, 202)
 
     def test_verified_inner_progress_advances_audit_and_real_stalls_still_fail(self):
         store = MemoryBlobStore()
@@ -157,20 +157,9 @@ class TargetFitBudgetTests(unittest.TestCase):
                 _validated_tier_progress({**progress,
                     "fitProgress": {"identity": "b" * 64, "ordinal": invalid}})
 
-    def test_budget_orchestration_keeps_exact_kernel_identity_and_unknown_math_changes_do_not(self):
-        self.assertEqual(recipes.source_recipe("sss_scoring_model.py"), recipes.BUDGET_TARGET_RECIPE)
-        self.assertEqual(recipes.compatible_target_source(), recipes.F395_TARGET_RECIPE)
-        with patch.object(recipes, "source_recipe", return_value="unreviewed-change"):
-            self.assertEqual(recipes.compatible_target_source(), "unreviewed-change")
-
-    def test_reviewed_deadline_guard_preserves_all_goal_and_finishing_component_recipes(self):
+    def test_numeric_changes_invalidate_goal_and_finishing_recipes(self):
         read = Path.read_bytes
         model_source = read(recipes.ROOT / "sss_scoring_model.py")
-        previous = {
-            "sss_scoring_model.py": recipes.reviewed_target_dependency_source(model_source),
-            "numeric_recipe.py": recipes.reviewed_recipe_dependency_source(read(recipes.ROOT / "numeric_recipe.py"))}
-        self.assertEqual(recipes._ast_recipe(previous["sss_scoring_model.py"]), recipes.BATCH_TARGET_RECIPE)
-
         def snapshot():
             recipes.general_producer_recipe.cache_clear()
             recipes.finish_producer_recipe.cache_clear()
@@ -180,13 +169,8 @@ class TargetFitBudgetTests(unittest.TestCase):
                 "ss": tiers._goal_recipe("ss"), "ssplus": tiers._goal_recipe("ssplus")}
 
         current = snapshot()
-        with patch.object(Path, "read_bytes", new=lambda path: previous.get(path.name, b"")
-                          if path.name in previous else read(path)):
-            self.assertEqual(snapshot(), current)
-        # A numerical edit is outside both exact-source allowlists.
         changed = model_source.replace(b'"maxiter": 400', b'"maxiter": 401')
         self.assertNotEqual(changed, model_source)
-        self.assertEqual(recipes.reviewed_target_dependency_source(changed), changed)
         with patch.object(Path, "read_bytes", new=lambda path: changed
                           if path.name == "sss_scoring_model.py" else read(path)):
             self.assertNotEqual(tiers._goal_recipe("ss"), current["ss"])
@@ -247,9 +231,9 @@ def eligible_context():
     context = list(context_fixture())
     boards = boards_fixture()
     catalog = {cid: {"type": "Single", "level": 20} for cid in boards}
-    context[2] = list(catalog.values())
+    context[1] = list(catalog.values())
     context[-1] = {"catalog": catalog, **{
-        source: {"boards": boards, "sourceBoards": {source: boards}}
+        source: {"boards": boards}
         for source in ("official", "submitted")}}
     return context
 
@@ -291,7 +275,7 @@ class InnerFitProducerProgressTests(unittest.TestCase):
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         eligible = eligible_context()
-        fixture.context[2], fixture.context[-1] = eligible[2], eligible[-1]
+        fixture.context[1], fixture.context[-1] = eligible[1], eligible[-1]
         for _ in range(40):
             try:
                 fixture.advance()

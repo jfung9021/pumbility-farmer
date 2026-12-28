@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from official_player_scoring import fit_player_comparisons
 from official_tiers import _board_entries
+from pumbility_contract import require_current_tiers
 
 
 def holdout_report(boards, fit, seed):
@@ -65,7 +66,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, default=ROOT/'.local-data/piu-scores/official/player-scoring-diagnostics')
     args=parser.parse_args()
-    payload=json.loads((ROOT/'.local-data/piu-scores/combined/analysis/web_results.json').read_text(encoding='utf-8'))
+    payload=json.loads((ROOT/'.local-data/piu-scores/phoenix2/tiers/analysis/web_results.json').read_text(encoding='utf-8'))
+    require_current_tiers(payload)
     snapshot=json.loads((ROOT/'.local-data/piu-scores/official/phoenix2/current.json').read_text(encoding='utf-8'))
     entries={b['chartId']:_board_entries(b) for b in snapshot['boards']}
     folders=defaultdict(list)

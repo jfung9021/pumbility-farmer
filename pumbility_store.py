@@ -45,7 +45,9 @@ READ_POOL_MAX_WAITING_ENV = "PUMBILITY_SUPABASE_READ_POOL_MAX_WAITING"
 BLOB_MIRROR_ENV = "PUMBILITY_BLOB_MIRROR_ENABLED"
 BLOB_READ_FALLBACK_ENV = "PUMBILITY_BLOB_READ_FALLBACK_ENABLED"
 DEFAULT_BUCKET = "pumbility-artifacts"
-EXPECTED_PUMBILITY_MIGRATION = "20260813010000"
+EXPECTED_PUMBILITY_MIGRATION = "20261228010000"
+# During cutover the old seed still exists until production smoke and rollback pass.
+PRE_CLEANUP_PUMBILITY_MIGRATION = "20260813010000"
 VALID_BACKENDS = frozenset({"vercel", "shadow", "supabase"})
 VALID_READ_CANARIES = frozenset(
     {
@@ -64,11 +66,10 @@ RETIRED_RUNTIME_ENV_VARS = (
     BLOB_MIRROR_ENV,
     BLOB_READ_FALLBACK_ENV,
 )
-CURRENT_SNAPSHOT_RE = re.compile(r"^analysis/private/(phoenix1|phoenix2)-current\.json$")
+CURRENT_SNAPSHOT_RE = re.compile(r"^analysis/private/(phoenix2)-current\.json$")
 STAGING_SNAPSHOT_RE = re.compile(
-    r"^analysis/(?:phoenix1|phoenix2)/staging/[^/]+\.json$"
+    r"^analysis/(?:phoenix2)/staging/[^/]+\.json$"
 )
-FROZEN_PHOENIX1_SNAPSHOT_KEY = "analysis/private/phoenix1.json"
 JOB_LEASE_SECONDS = 800
 JOB_HEARTBEAT_INTERVAL_SECONDS = 60.0
 WRITE_CONNECT_TIMEOUT_SECONDS = 10
@@ -117,10 +118,10 @@ def bump_tier_source_revision(cursor: Any, mix: str) -> None:
 def _tier_publication_revisions(cursor: Any) -> dict[str, dict[str, Any]]:
     from pumbility_contract import combined_tier_blob_path, recommendation_blob_path
     keys = [combined_tier_blob_path(), recommendation_blob_path(),
-            _source_revision_path("phoenix1"), _source_revision_path("phoenix2")]
+            _source_revision_path("phoenix2")]
     cursor.execute(
         """select object_key, sha256, byte_size, xmin::text from pumbility.artifacts
-           where object_key = any(%s) or object_key like 'analysis/private/official/scoring/%%'
+           where object_key = any(%s) or object_key like 'analysis/private/official/scoring/phoenix2/%%'
            order by object_key for update""", (keys,))
     return {str(row[0]): {"sha256": str(row[1]), "byteSize": int(row[2]), "revision": str(row[3])}
             for row in cursor.fetchall()}
@@ -129,12 +130,12 @@ def _tier_publication_revisions(cursor: Any) -> dict[str, dict[str, Any]]:
 def _recommendation_refresh_boundary(cursor: Any) -> dict[str, Any]:
     """Pin serving context and submitted-input epochs without changing any head."""
     from pumbility_contract import (
-        combined_tier_blob_path, phoenix1_snapshot_path,
+        combined_tier_blob_path,
         recommendation_blob_path, recommendation_model_path,
     )
 
     paths = {"base": "analysis/phoenix2/latest.json", "tiers": combined_tier_blob_path(),
-             "recommendations": recommendation_blob_path(), "phoenix1": phoenix1_snapshot_path(),
+             "recommendations": recommendation_blob_path(),
              "phoenix2": "analysis/private/phoenix2-current.json"}
     cursor.execute("""select payload_json ->> 'generationKey' from pumbility.artifacts
         where object_key=%s and payload_json is not null for update""", (paths["recommendations"],))
@@ -152,8 +153,7 @@ def _recommendation_refresh_boundary(cursor: Any) -> dict[str, Any]:
             or str(typed[4]) != recommendation_model_path(generation)):
         raise RuntimeError("Recommendations-only refresh requires an existing published analysis and model.")
     paths["model"] = str(typed[4])
-    keys = sorted({*paths.values(), _source_revision_path("phoenix1"), _source_revision_path("phoenix2"),
-                   "analysis/private/phoenix1-current.json"})
+    keys = sorted({*paths.values(), _source_revision_path("phoenix2")})
     cursor.execute("""select object_key,sha256,byte_size,xmin::text from pumbility.artifacts
         where object_key=any(%s) order by object_key for update""", (keys,))
     revisions = {key: None for key in keys}
@@ -174,8 +174,8 @@ def _validate_captured_publication_guard(cursor: Any, guard: Mapping[str, Any]) 
             or not isinstance(guard.get("sourceRevisions"), Mapping)):
         raise ValueError("The captured recovery publication guard is invalid.")
     expected = dict(guard["sourceRevisions"])
-    allowed = {_source_revision_path("phoenix1"), _source_revision_path("phoenix2"), official_tier_snapshot_path()}
-    if any(not isinstance(key, str) or (key not in allowed and not key.startswith("analysis/private/official/scoring/"))
+    allowed = {_source_revision_path("phoenix2"), official_tier_snapshot_path()}
+    if any(not isinstance(key, str) or (key not in allowed and not key.startswith("analysis/private/official/scoring/phoenix2/"))
            for key in expected):
         raise ValueError("The captured recovery source revision scope is invalid.")
     cursor.execute("""select job.id from pumbility.jobs job
@@ -185,13 +185,12 @@ def _validate_captured_publication_guard(cursor: Any, guard: Mapping[str, Any]) 
         for update of job,head""", (guard["jobId"], guard["leaseOwner"]))
     if cursor.fetchone() is None:
         raise JobLeaseLostError("The captured recovery publication owner changed or was cancelled.")
-    # The relational Phoenix 1 import uses the same advisory source lock.
     cursor.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))", (TIER_PUBLICATION_LOCK,))
     revisions = _tier_publication_revisions(cursor)
     actual = {key: value for key, value in revisions.items()
-              if key == _source_revision_path("phoenix1") or key.startswith("analysis/private/official/scoring/")
+              if key.startswith("analysis/private/official/scoring/phoenix2/")
               or key == _source_revision_path("phoenix2") and key in expected}
-    extra = [key for key in expected if key not in actual and not key.startswith("analysis/private/official/scoring/")]
+    extra = [key for key in expected if key not in actual and not key.startswith("analysis/private/official/scoring/phoenix2/")]
     if extra:
         cursor.execute("select object_key,sha256,byte_size,xmin::text from pumbility.artifacts where object_key=any(%s) order by object_key for update", (extra,))
         actual.update({str(row[0]): {"sha256": str(row[1]), "byteSize": int(row[2]), "revision": str(row[3])}
@@ -744,7 +743,7 @@ def _assert_schema(cursor: Any) -> None:
 
 def _validate_schema_value(value: object) -> None:
     actual = str(value) if value is not None else "missing"
-    if actual != EXPECTED_PUMBILITY_MIGRATION:
+    if actual not in {EXPECTED_PUMBILITY_MIGRATION, PRE_CLEANUP_PUMBILITY_MIGRATION}:
         raise RuntimeError(
             "The Pumbility database schema is not at the application-required migration. "
             f"Expected {EXPECTED_PUMBILITY_MIGRATION}; found {actual}."
@@ -980,8 +979,6 @@ class PumbilityArtifactStore:
     ) -> dict[str, Any] | None | _ExactJsonRead:
         snapshot_match = CURRENT_SNAPSHOT_RE.fullmatch(pathname)
         snapshot_mix = snapshot_match.group(1) if snapshot_match else None
-        if pathname == FROZEN_PHOENIX1_SNAPSHOT_KEY:
-            snapshot_mix = "phoenix1"
         if snapshot_mix:
             from scripts.reconcile_pumbility_supabase import _database_snapshot
 
@@ -1155,7 +1152,7 @@ class PumbilityArtifactStore:
         canonical_mix = (
             snapshot_match.group(1)
             if snapshot_match
-            else "phoenix1" if pathname == FROZEN_PHOENIX1_SNAPSHOT_KEY else None
+            else None
         )
         if canonical_mix:
             # The live runtime is Supabase-only. The synchronizer still supplies
@@ -1252,7 +1249,6 @@ class PumbilityArtifactStore:
             dict[str, Any],
             dict[str, Any],
             bytes,
-            Sequence[Mapping[str, Any]] | int,
             Sequence[Mapping[str, Any]] | int,
         ]
         | None = None,
@@ -1871,28 +1867,22 @@ class PumbilityArtifactStore:
                 else:
                     if model_artifacts is None:  # pragma: no cover - narrowed above
                         raise AssertionError("Typed model artifacts disappeared.")
-                    phoenix1_shard_count = (
+                    phoenix2_shard_count = (
                         model_artifacts[3]
                         if isinstance(model_artifacts[3], int)
                         else len(model_artifacts[3])
-                    )
-                    phoenix2_shard_count = (
-                        model_artifacts[4]
-                        if isinstance(model_artifacts[4], int)
-                        else len(model_artifacts[4])
                     )
                     model_generation_id = _persist_model_generation(
                         connection,
                         analysis_run_id=analysis_run_id,
                         inputs={
                             mix: _read_database_input(connection, mix)
-                            for mix in ("phoenix1", "phoenix2")
+                            for mix in ("phoenix2",)
                         },
                         artifacts=(
                             model_artifacts[0],
                             model_artifacts[1],
                             model_artifacts[2],
-                            phoenix1_shard_count,
                             phoenix2_shard_count,
                         ),
                     )
@@ -1961,7 +1951,7 @@ class PumbilityArtifactStore:
         with _connect(self.database_url) as connection, connection.cursor() as cursor:
             _assert_schema(cursor)
             cursor.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (TIER_PUBLICATION_LOCK,))
-            for mix in ("phoenix1", "phoenix2"):
+            for mix in ("phoenix2",):
                 cursor.execute("select 1 from pumbility.artifacts where object_key = %s", (_source_revision_path(mix),))
                 if cursor.fetchone() is None:
                     bump_tier_source_revision(cursor, mix)
@@ -2061,7 +2051,7 @@ class PumbilityArtifactStore:
                     select a.payload_json ->> 'playerId', score ->> 'chartId'
                     from pumbility.artifacts a
                     cross join lateral jsonb_array_elements(a.payload_json -> 'scores') score
-                    where a.object_key like 'analysis/private/recommendation-player-state/%%'
+                    where a.object_key like 'analysis/private/recommendation-player-state/phoenix2/%%'
                       and a.payload_json ->> 'playerId' is not null
                       and score ->> 'chartId' is not null
                 )
@@ -3218,7 +3208,6 @@ class ShadowJsonStore:
             and args
             and (
                 CURRENT_SNAPSHOT_RE.fullmatch(str(args[0]))
-                or str(args[0]) == FROZEN_PHOENIX1_SNAPSHOT_KEY
             )
             and not _enabled(os.getenv(CANONICAL_SNAPSHOT_WRITE_ENV))
         ):

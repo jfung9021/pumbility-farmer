@@ -1,3 +1,5 @@
+> Historical Supabase migration record. For the current source policy, rollout and cleanup, use the [Phoenix 2 plan](../phoenix2-only-implementation-plan.md).
+
 # Pumbility production rollout
 
 The production rollout is fail-closed and keeps Vercel Blob/Runtime Cache authoritative until the

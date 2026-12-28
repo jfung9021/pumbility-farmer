@@ -67,13 +67,13 @@ class SongBpmMetadataTests(unittest.TestCase):
         self.assertEqual(fixed["bpmFocal"], 156.118)
         self.assertEqual(enrich_chart_bpm({"songName": "Unknown"}, catalog=self.runtime)["bpmFocal"], None)
 
-    def test_phoenix1_is_an_explicit_unchanged_passthrough(self):
+    def test_bpm_resolution_rejects_unsupported_mixes(self):
         original = {"songName": "Fictional Variable", "bpmMin": 100, "bpmMax": 225, "type": "Single"}
         for mix in ("Phoenix", "Phoenix1", "phoenix1"):
-            result = enrich_chart_bpm(original, mix=mix, catalog=self.runtime)
-            self.assertEqual(result, original)
-            self.assertIsNot(result, original)
-        self.assertIsNone(resolve_song_bpm("Fictional Variable", mix="Phoenix"))
+            with self.assertRaises(ValueError):
+                enrich_chart_bpm(original, mix=mix, catalog=self.runtime)
+            with self.assertRaises(ValueError):
+                resolve_song_bpm("Fictional Variable", mix=mix)
 
     def test_invalid_unknown_focals_and_intervals_are_rejected(self):
         for value in (True, False, 0, -1, float("nan"), float("inf"), "169", 99, 226):

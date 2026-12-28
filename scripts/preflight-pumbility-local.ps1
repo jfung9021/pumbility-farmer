@@ -156,14 +156,13 @@ if (Test-Path -LiteralPath $venvPython -PathType Leaf) {
 }
 
 $snapshotManifests = @(
-  (Join-Path $repoRoot ".local-data\piu-scores\phoenix1\current\snapshot_manifest.json"),
   (Join-Path $repoRoot ".local-data\piu-scores\phoenix2\current\snapshot_manifest.json")
 )
 $missingManifests = @($snapshotManifests | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
 if ($missingManifests.Count -gt 0) {
   $blocked.Add("One or more private local snapshot manifests are missing. Paths and contents were not printed.")
 } else {
-  Write-Check PASS "Phoenix 1 and Phoenix 2 private snapshot manifests are present."
+  Write-Check PASS "The Phoenix 2 private snapshot manifest is present."
 }
 
 if ($blocked.Count -gt 0) {

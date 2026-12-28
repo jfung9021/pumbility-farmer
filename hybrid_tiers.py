@@ -63,12 +63,12 @@ def refresh_hybrid_summary(payload: dict[str, Any]) -> None:
 
 
 def build_local_hybrid_tiers(base: Mapping[str, Any], submitted: Mapping[str, Any],
-                            phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any]) -> dict[str, Any]:
+                            phoenix2: Mapping[str, Any]) -> dict[str, Any]:
     if base.get("schemaVersion") != 44:
         raise ValueError("The local hybrid builder requires the frozen maximum schema-44 baseline.")
     validate_postprocessing(base)
     raw = retain_lower_submitted_scoring(base, submitted)
-    candidate = apply_cross_level_clearing(raw, phoenix1, phoenix2, current_clearing_catalog(raw, phoenix2),
+    candidate = apply_cross_level_clearing(raw, phoenix2, current_clearing_catalog(raw, phoenix2),
                                          hybrid_lower_tiers=True)
     refresh_hybrid_summary(candidate)
     candidate = finalize_tiers(candidate)
@@ -82,11 +82,11 @@ def build_local_hybrid_tiers(base: Mapping[str, Any], submitted: Mapping[str, An
 
 
 def build_release_hybrid_tiers(base: Mapping[str, Any], submitted: Mapping[str, Any],
-                              phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any]) -> dict[str, Any]:
+                              phoenix2: Mapping[str, Any]) -> dict[str, Any]:
     """Reuse a pinned official fit and rebuild only the changed submitted tier components."""
     from pumbility_average import apply_average_pumbility
     from pumbility_contract import HYBRID_TIER_SCRIPT_VERSION
-    candidate = apply_average_pumbility(build_local_hybrid_tiers(base, submitted, phoenix1, phoenix2))
+    candidate = apply_average_pumbility(build_local_hybrid_tiers(base, submitted, phoenix2))
     candidate["summary"]["scriptVersion"] = HYBRID_TIER_SCRIPT_VERSION
     candidate["summary"]["tierArtifactProvenance"]["operation"] = "hybrid-average-release"
     candidate["summary"]["tierArtifactProvenance"]["producerScriptVersion"] = HYBRID_TIER_SCRIPT_VERSION
@@ -121,7 +121,7 @@ def validate_hybrid_tiers(payload: Mapping[str, Any]) -> dict[str, Any]:
             or clearing.get("baseScoringSchemaVersion") != 42
             or method.get("tierMetrics", {}).get("version") != 12
             or method.get("tierMetrics", {}).get("clearing") != hybrid_clearing_method_identity()
-            or set(clearing.get("inputHashes", {})) != {"phoenix1", "phoenix2", "currentCatalog"}
+            or set(clearing.get("inputHashes", {})) != {"phoenix2", "currentCatalog"}
             or any(not re.fullmatch(r"[0-9a-f]{64}", str(value)) for value in clearing["inputHashes"].values())):
         raise ValueError("Incompatible hybrid Clearing method or input identity.")
     for mode, key in (("Single", "singles"), ("Double", "doubles")):

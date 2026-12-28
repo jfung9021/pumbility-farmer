@@ -80,9 +80,8 @@ function scoringLimitations(chart: ChartResult): string[] {
     || Object.values(chart.scoringSourceStates ?? chart.officialScoringEvidence?.sourceStates ?? {}).some(source => source.possiblyTruncated);
   if (capped) warnings.push("The leaderboard may be incomplete; missing scores are unknown.");
   const comparability = chart.scoringComparability ?? chart.officialScoringEvidence?.comparability;
-  if (chart.chartSourceExclusions) warnings.push("Scores from older, different chart versions are excluded.");
-  else if (comparability === "changed" || comparability === "unknown") {
-    warnings.push("Some older scores may come from a different chart version.");
+  if (comparability === "single-source-unknown" || comparability === "unknown") {
+    warnings.push("The chart has incomplete metadata, so this estimate is less certain.");
   }
   return warnings;
 }
@@ -102,7 +101,7 @@ function clearingLimitations(chart: ChartResult): string[] {
   const reasons = clearing.provisionalReasons ?? [];
   if (clearing.comparability === "changed" || clearing.comparability === "unknown"
     || reasons.some(reason => reason.startsWith("chart-comparability-"))) {
-    warnings.push("Some older clears may come from a different chart version.");
+    warnings.push("The chart metadata is incomplete or inconsistent, so its Clearing estimate is less certain.");
   }
   if (clearing.estimatedDifficulty !== null && (clearing.extrapolated
     || reasons.some(reason => ["outside-supported-anchors", "unsupported-official-folder"].includes(reason)))) {

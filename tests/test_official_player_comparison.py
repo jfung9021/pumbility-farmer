@@ -30,9 +30,9 @@ def entry(pid, tag="PLAYER#1234", score=990000):
     return {"playerId": pid, "gameTag": tag, "score": score, "place": 1, "isSupplemented": False}
 
 
-def manifest(root, catalog, old, new):
+def manifest(root, catalog, observations):
     source = root / "research"
-    for mix, observations in (("Phoenix", old), ("Phoenix2", new)):
+    for mix in ("Phoenix2",):
         (source / mix).mkdir(parents=True)
         (source / f"{mix}-catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
         for current in catalog:
@@ -132,13 +132,12 @@ class OfficialPlayerComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             loaded = manifest(root, [a, b, c, excluded],
-                              {a["id"]: [entry(123456789, score=999000)], b["id"]: [entry(5, "OTHER#5678")]},
-                              {a["id"]: [entry(987654321, score=995000)]})
+                              {a["id"]: [entry(123456789, score=999000), entry(123456789, score=995000)], b["id"]: [entry(5, "OTHER#5678")]})
             index, profiles = build_official_comparison(loaded, chart_metadata=[a],
                 songs=[{"name": "Alpha", "bpm": {"min": 150, "max": 160}}], generated_at=datetime(2026, 10, 19, tzinfo=timezone.utc))
             self.assertEqual(len(index["players"]), 2)
-            self.assertEqual(index["schemaVersion"], 2)
-            self.assertEqual(index["method"]["version"], "official-comparison-sg-perfect-pg-v2")
+            self.assertEqual(index["schemaVersion"], 4)
+            self.assertEqual(index["method"]["version"], "official-comparison-sg-perfect-pg-v4")
             self.assertEqual(index["method"]["plateAssumption"], "SG below 1,000,000; PG at exactly 1,000,000")
             self.assertEqual([r["songName"] for r in index["charts"]], ["Alpha", "Alpha", "Zulu"])
             self.assertEqual({r["chartId"] for r in index["charts"]}, {a["id"], b["id"], c["id"]})
@@ -146,8 +145,8 @@ class OfficialPlayerComparisonTests(unittest.TestCase):
             self.assertEqual(profile["scores"], {a["id"]: 999000})
             self.assertEqual(profile["recordedScoreCount"], 1)
             self.assertEqual(next(row for row in index["players"] if row["playerKey"] == profile["playerKey"])["recordedScoreCount"], 1,
-                             "The same chart on both Phoenix leaderboards must count only once")
-            self.assertEqual(profile["schemaVersion"], 2)
+                             "The same chart in duplicated rows must count only once")
+            self.assertEqual(profile["schemaVersion"], 4)
             self.assertEqual(profile["radarEligibleScoreCount"], 1)
             self.assertNotIn(c["id"], profile["scores"])
             other = next(p for p in profiles.values() if p["displayName"] == "OTHER#5678")
@@ -179,15 +178,15 @@ class OfficialPlayerComparisonTests(unittest.TestCase):
     def test_ambiguous_same_tags_never_merge_source_identities(self):
         a = chart(1)
         with tempfile.TemporaryDirectory() as temp:
-            loaded = manifest(Path(temp), [a], {a["id"]: [entry(1), entry(2)]}, {a["id"]: [entry(3)]})
+            loaded = manifest(Path(temp), [a], {a["id"]: [entry(1), entry(2), entry(3)]})
             index, profiles = build_official_comparison(loaded)
             self.assertEqual(len(index["players"]), 3)
             self.assertEqual(len(profiles), 3)
 
     def test_reader_and_routes_missing_generation_invalid_player_and_success(self):
         key, generation = "op_" + "1" * 64, "2" * 64
-        index = {"schemaVersion": 2, "generation": generation, "players": [{"playerKey": key, "recordedScoreCount": 200}]}
-        profile = {"schemaVersion": 2, "generation": generation, "playerKey": key}
+        index = {"schemaVersion": 4, "generation": generation, "sourceDates": {"Phoenix2":"2026-10-11T00:00:00Z"}, "players": [{"playerKey": key, "recordedScoreCount": 200}]}
+        profile = {"schemaVersion": 4, "generation": generation, "playerKey": key}
         profile_path = f"{DEFAULT_BLOB_PREFIX}/generations/{generation}/players/{key}.json"
         values = {f"{DEFAULT_BLOB_PREFIX}/index.json": index, profile_path: profile}
         store = MemoryStore(values)
@@ -222,11 +221,11 @@ class OfficialPlayerComparisonTests(unittest.TestCase):
         with self.assertRaises(ComparisonUnavailableError):
             read_comparison_index(store)
 
-    def test_player_roster_requires_at_least_200_combined_chart_scores(self):
+    def test_player_roster_requires_at_least_200_current_chart_scores(self):
         generation = "2" * 64
         keys = ["op_" + digit * 64 for digit in ("1", "2", "3")]
         rows = [{"playerKey": key, "recordedScoreCount": count} for key, count in zip(keys, (199, 200, 201))]
-        index = {"schemaVersion": 2, "generation": generation, "players": rows}
+        index = {"schemaVersion": 4, "generation": generation, "sourceDates": {"Phoenix2":"2026-10-11T00:00:00Z"}, "players": rows}
         store = MemoryStore({f"{DEFAULT_BLOB_PREFIX}/index.json": index})
         self.assertEqual(read_comparison_index(store)["players"], rows[1:])
         self.assertEqual(index["players"], rows, "Filtering must not mutate the stored roster")

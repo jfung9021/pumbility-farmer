@@ -160,8 +160,8 @@ def _verify_artifacts(
 
     cached_count = 0
     for cache_index, prefix in enumerate((
-        "analysis/private/recommendation-player-state/",
-        "analysis/recommendations/players/",
+        "analysis/private/recommendation-player-state/phoenix2/",
+        "analysis/recommendations/players/phoenix2/",
     )):
         source_objects = list(source.list(prefix))
         source_paths = {item.pathname for item in source_objects}
@@ -244,7 +244,7 @@ def main(*, allow_canonical_shadow_writes: bool = False) -> int:
         raise RuntimeError("Required production credentials were not injected.")
     session_url = session_url_from_runtime(runtime_url)
     source = VercelPrivateBlobStore()
-    pointers, phoenix1, phoenix2 = _read_stable_boundary(source)
+    pointers, phoenix2 = _read_stable_boundary(source)
     print(json.dumps({"status": "stage-completed", "stage": "source-boundary"}, sort_keys=True))
 
     import psycopg
@@ -260,7 +260,7 @@ def main(*, allow_canonical_shadow_writes: bool = False) -> int:
                 key=private_key,
                 accepted_changes=set(),
             )
-            for mix, source_snapshot in {"phoenix1": phoenix1, "phoenix2": phoenix2}.items()
+            for mix, source_snapshot in {"phoenix2": phoenix2}.items()
         }
     unexplained = sum(int(result["unexplainedMismatchCount"]) for result in results.values())
     if unexplained:

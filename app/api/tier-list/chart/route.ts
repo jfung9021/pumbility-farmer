@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { localAnalysisEnabled, readLocalCombinedAnalysisPayload, LocalAnalysisNotFoundError, LocalAnalysisValidationError } from "../../../../lib/local-analysis";
+import { localAnalysisEnabled, readLocalTierPayload, LocalAnalysisNotFoundError, LocalAnalysisValidationError } from "../../../../lib/local-analysis";
 import { tierChartDetails } from "../../../../lib/tier-browser-payload";
 import { currentBpmMetadata, selectBpmPayload, validateBpmPolicy } from "../../../../lib/server-song-bpm";
 
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   }
   if (!chartId || !generation) return NextResponse.json({error:"A chartId and generatedAtUtc are required."}, {status:400, headers});
   try {
-    const payload = await readLocalCombinedAnalysisPayload();
+    const payload = await readLocalTierPayload();
     if (generation !== payload.generatedAtUtc) return NextResponse.json({error:"The tier list has changed. Reload it to view this chart."}, {status:409, headers});
     if (bpmPolicy && request.nextUrl.searchParams.get("bpmMetadataRevision") !== currentBpmMetadata.bpmMetadataRevision) return NextResponse.json({error:"The BPM metadata has changed. Reload the tier list."}, {status:409, headers});
     const details = tierChartDetails(payload, chartId);

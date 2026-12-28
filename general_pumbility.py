@@ -121,7 +121,7 @@ def _chart_public(chart: Mapping[str, Any], annotation: Mapping[str, Any] | None
     result = {key: _safe(value.get(key)) for key in (
         "imageUrl", "noteCount", "stepArtist", "bpmMin", "bpmMax", "estimatedDifficulty",
         "difficultyDelta", "difficultyCi95Low", "difficultyCi95High", "nContributors",
-        "phoenix1Contributors", "phoenix2Contributors", "evidenceStatus",
+        "evidenceStatus",
     )}
     for key in ("bpmFocal", "songType"):
         if value.get(key) is not None:

@@ -9,27 +9,23 @@ from tests.test_target_fit_cache import JsonStore, boards_fixture
 
 
 class ProductDiagnosticsTests(unittest.TestCase):
-    def test_existing_main_reuses_exact_values_without_source_or_general_refits(self):
+    def test_existing_main_reuses_exact_values_without_general_refits(self):
         boards, store = boards_fixture(), JsonStore()
         kwargs = dict(bootstrap_samples=12, seed=20261018)
-        full = cache.load_or_fit_target(store, boards, source_boards={"one": boards},
+        full = cache.load_or_fit_target(store, boards,
             general_predictor=lambda b, e: [.5] * len(e), **kwargs)
         with patch.object(model, "fit_target_model", side_effect=AssertionError("main repeated")), \
-             patch.object(model, "refresh_source_sensitivity", side_effect=AssertionError("source diagnostics ran")), \
              patch.object(model, "_general_validation", side_effect=AssertionError("General benchmark ran")):
-            product = cache.load_or_fit_target(store, boards, source_boards={"one": boards},
+            product = cache.load_or_fit_target(store, boards,
                 general_predictor=lambda b, e: self.fail("predictor ran"),
                 diagnostics_policy="product-only", **kwargs)
         expected_charts = copy.deepcopy(full["charts"])
-        for row in expected_charts.values():
-            row["sensitivity"].pop("sourceRemovalEffects", None)
         self.assertEqual(product["charts"], expected_charts)
         self.assertEqual(product["policy"], full["policy"])
         self.assertEqual(product["diagnostics"]["bootstrap"], full["diagnostics"]["bootstrap"])
         self.assertEqual(product["diagnostics"]["regularizationSensitivity"], full["diagnostics"]["regularizationSensitivity"])
         self.assertEqual(product["diagnostics"]["validation"]["selectedRegularization"],
                          full["diagnostics"]["validation"]["selectedRegularization"])
-        self.assertEqual(product["diagnostics"]["optionalDiagnostics"]["sourceRemoval"], "not-computed")
         self.assertIsNone(product["diagnostics"]["validation"]["generalTargetBenchmark"])
         self.assertIsNotNone(full["diagnostics"]["validation"]["generalTargetBenchmark"])
         progress = cache.pending_fit_progress(store, boards, diagnostics_policy="product-only", **kwargs)

@@ -418,7 +418,7 @@ export default function OfficialLeaderboardComparisonPage() {
 
         <section className={styles.about} aria-label="Comparison information">
           <Link className={aboutStyles.contextLink} href="/about#player-comparison">How Player Comparison works ↗</Link>
-          <p className={styles.sourceDates}>Phoenix 1: <b>{sourceDate(index?.sourceDates.Phoenix)}</b> <span>·</span> Phoenix 2: <b>{sourceDate(index?.sourceDates.Phoenix2)}</b></p>
+          <p className={styles.sourceDates}>Phoenix 2 <b>{sourceDate(index?.sourceDates.Phoenix2)}</b></p>
         </section>
       </div>
       <PlayerChooserDialog

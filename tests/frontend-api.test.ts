@@ -10,7 +10,7 @@ import {
   hasLimitedData,
   LIMITED_DATA_CONTRIBUTOR_THRESHOLD,
 } from "../lib/chart-evidence.ts";
-import { demoPayloads } from "../lib/demo-data.ts";
+import { demoPayload } from "../lib/demo-data.ts";
 import { AVERAGE_PUMBILITY_CALCULATION, MAXIMUM_PUMBILITY_CALCULATION, resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
 import {
   formatCoopEstimatedDifficulty,
@@ -19,7 +19,7 @@ import {
   truncateEstimatedDifficulty,
 } from "../lib/format-difficulty.ts";
 import {
-  LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION,
+  LOCAL_TIER_ANALYSIS_SCHEMA_VERSION,
   LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION,
   LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION,
   LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION,
@@ -28,8 +28,9 @@ import {
   localAnalysisEnabled,
   readLocalAnalysisPayload,
   validateLocalAnalysisPayload,
+  validateLocalTierPayload,
 } from "../lib/local-analysis.ts";
-import { archiveForMix, MIXES, mixFromSearchParams } from "../lib/mixes.ts";
+import { PHOENIX2, TIER_CONTRACT, isPhoenix2Tier } from "../lib/mixes.ts";
 import {
   recommendationModeFromSearchParams,
   recommendationViewFromSearchParams,
@@ -69,10 +70,6 @@ import {
   top50ExportFilename,
   top50ExportRows,
 } from "../lib/top50-export.ts";
-import {
-  applyPhoenix1Rerates,
-  type Phoenix1ReratePayload,
-} from "../lib/phoenix1-rerates.ts";
 import type { AnalysisPayload, ChartResult, PlayerRecommendationsResponse, RecommendationChartEstimate, RecommendationModeResult, RecommendationPlayersResponse } from "../lib/types.ts";
 import {
   LocalRecommendationsValidationError,
@@ -237,7 +234,7 @@ test("tier and recommendation tabs are URL-addressable", async () => {
 });
 
 test("tier metrics sort buckets and bands by the selected difficulty without changing official labels", () => {
-  const base = demoPayloads.phoenix2.singles.find((chart) => chart.songName === "Vector")!;
+  const base = demoPayload.singles.find((chart) => chart.songName === "Vector")!;
   const lower: ChartResult = structuredClone(base);
   const higher: ChartResult = structuredClone(base);
   lower.chartId = "lower";
@@ -266,7 +263,7 @@ test("tier metrics sort buckets and bands by the selected difficulty without cha
 });
 
 test("tier metrics distinguish absent data, unrated charts, and unsupported Co-op", () => {
-  const chart: ChartResult = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const chart: ChartResult = structuredClone(demoPayload.singles[0]);
   assert.equal(selectedTierMetric(chart, "scoring"), chart);
   assert.equal(selectedTierMetric(chart, "clearing").evidenceStatus, "Insufficient");
   assert.equal(tierMetricAvailability([chart], "clearing", "singles"), "available");
@@ -282,7 +279,7 @@ test("tier metrics distinguish absent data, unrated charts, and unsupported Co-o
 });
 
 test("tier evidence warnings use selected clearers and the actual displayed component supports", () => {
-  const chart: ChartResult = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const chart: ChartResult = structuredClone(demoPayload.singles[0]);
   chart.nContributors = 10;
   chart.tierMetrics!.clearing.selectedCount = 9;
   chart.tierMetrics!.clearing.evidenceStatus = "Published";
@@ -305,7 +302,7 @@ test("tier evidence warnings use selected clearers and the actual displayed comp
 });
 
 test("clearing percentile labels follow current and legacy payloads including unrated charts", () => {
-  const current = demoPayloads.phoenix2.singles[0].tierMetrics!.clearing;
+  const current = demoPayload.singles[0].tierMetrics!.clearing;
   const point = structuredClone(current);
   delete point.q50Skill;
   point.q10Skill = 20.1;
@@ -346,7 +343,7 @@ test("clearing percentile labels follow current and legacy payloads including un
 });
 
 test("point-percentile evidence uses every rated clearer, not one quantile value", () => {
-  const chart: ChartResult = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const chart: ChartResult = structuredClone(demoPayload.singles[0]);
   delete chart.tierMetrics!.clearing.q50Skill;
   chart.tierMetrics!.clearing.q10Skill = 20.1;
   chart.tierMetrics!.clearing.selectedCount = 1; // An older field must not override the current sample.
@@ -363,7 +360,7 @@ test("point-percentile evidence uses every rated clearer, not one quantile value
 });
 
 test("official score-band and eligible clearer support use their own limited-data thresholds", () => {
-  const chart: ChartResult = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const chart: ChartResult = structuredClone(demoPayload.singles[0]);
   const clearing = chart.tierMetrics!.clearing;
   chart.officialEvidence = {
     source: "piuscores-official", asOf: null, rawRowCount: 20, maxRank: 20,
@@ -395,7 +392,7 @@ test("official score-band and eligible clearer support use their own limited-dat
 });
 
 test("tier demo calibrates final folder medians and supports cross-level estimates and missing components", () => {
-  const payload = demoPayloads.phoenix2;
+  const payload = demoPayload;
   assert.equal(resolvePumbilityPolicy(payload)?.aggregation, "maximum");
   const vector = payload.singles.find((chart) => chart.songName === "Vector")!;
   assert.equal(formatEstimatedDifficulty(vector.tierMetrics!.clearing.estimatedDifficulty!), "19.2");
@@ -436,7 +433,7 @@ test("Pumbility generation policy preserves production maximum and historical av
   assert.equal(resolvePumbilityPolicy(historical)?.aggregation, "average");
   for (const payload of [production, historical]) {
     const original = structuredClone(payload);
-    assert.equal(validateLocalAnalysisPayload(payload, "combined").schemaVersion, payload.schemaVersion);
+    assert.equal(validateLocalTierPayload(payload).schemaVersion, payload.schemaVersion);
     assert.deepEqual(payload, original); // Reading never rewrites the historical values or adds markers.
   }
   assert.ok(production.doubles.some((row) => row.tierMetrics!.clearing.skillMetric === "official-clearer-ability"
@@ -444,7 +441,7 @@ test("Pumbility generation policy preserves production maximum and historical av
   const stale = structuredClone(production);
   const row = stale.singles.find((r) => r.estimatedDifficulty !== r.tierMetrics!.clearing.estimatedDifficulty)!;
   row.tierMetrics!.pumbility.estimatedDifficulty = (row.estimatedDifficulty! + row.tierMetrics!.clearing.estimatedDifficulty!) / 2;
-  assert.throws(() => validateLocalAnalysisPayload(stale, "combined"), /Pumbility/);
+  assert.throws(() => validateLocalTierPayload(stale), /Pumbility/);
   for (const method of [
     {},
     {calculation: AVERAGE_PUMBILITY_CALCULATION},
@@ -455,15 +452,15 @@ test("Pumbility generation policy preserves production maximum and historical av
     const bad = structuredClone(production);
     (bad.summary.method.tierMetrics as Record<string, unknown>).pumbility = method;
     assert.equal(resolvePumbilityPolicy(bad), null);
-    assert.throws(() => validateLocalAnalysisPayload(bad, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(bad), /incompatible/);
   }
   const contradictory = structuredClone(production);
   Object.assign(contradictory.singles[0].tierMetrics!.pumbility, {aggregation: "average"});
-  assert.throws(() => validateLocalAnalysisPayload(contradictory, "combined"), /Pumbility/);
+  assert.throws(() => validateLocalTierPayload(contradictory), /Pumbility/);
 
   // New base, official, and cross-level Scoring writers use tier-method 11 plus explicit policy.
   const profile = structuredClone(production);
-  profile.schemaVersion = LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION;
+  profile.schemaVersion = LOCAL_TIER_ANALYSIS_SCHEMA_VERSION;
   profile.doubles = [];
   delete profile.summary.method.officialTiers;
   for (const payload of [profile, structuredClone(production), structuredClone(historical)]) {
@@ -477,10 +474,10 @@ test("Pumbility generation policy preserves production maximum and historical av
         ? null : Math.max(chart.estimatedDifficulty, clearing);
     }
     assert.equal(resolvePumbilityPolicy(payload)?.aggregation, "maximum");
-    assert.equal(validateLocalAnalysisPayload(payload, "combined").schemaVersion, payload.schemaVersion);
+    assert.equal(validateLocalTierPayload(payload).schemaVersion, payload.schemaVersion);
     const noMarker = structuredClone(payload);
     delete noMarker.singles[0].tierMetrics!.pumbility.aggregation;
-    assert.throws(() => validateLocalAnalysisPayload(noMarker, "combined"), /Pumbility/);
+    assert.throws(() => validateLocalTierPayload(noMarker), /Pumbility/);
   }
 });
 
@@ -504,9 +501,9 @@ test("Co-op methodology derives Master-title goals from tier difficulty", async 
 
   for (const content of [about, readme]) {
     assert.match(content, /player[- ]strength/);
-    assert.match(content, /Phoenix source/);
+    assert.match(content, /Phoenix 2/);
     assert.match(content, /robust/);
-    assert.match(content, /using\s+all observations/);
+    assert.match(content, /using\s+all (?:Phoenix 2 )?observations/);
     assert.match(content, /(?:not trimmed|without trimming)/);
     assert.match(content, /median(?: measured)?(?: chart)?/);
     assert.match(content, /normal distribution/);
@@ -518,8 +515,7 @@ test("Co-op methodology derives Master-title goals from tier difficulty", async 
   assert.match(tierList, /const continuous = chart\.difficultyModelContinuous/);
   assert.match(tierList, /: estimate\)\.toFixed\(1\)/);
   assert.match(readme, /clears the 16,000\s+Co-op Rating `\[CO-OP\] Master` threshold with extra leeway/);
-  assert.match(readme, /note-count-normalized Phoenix 1 personal best are\s+each truncated to the lower score boundary/);
-  assert.match(readme, /raw nearest-rank q75 result remains provenance/);
+  assert.match(readme, /raw per-chart q75 result remains\s+analysis provenance/);
   assert.match(readme, /whole-number buckets from 10 through 24/);
   assert.match(readme, /hardest chart can retain a 24\.9 internal\s+rating/);
 });
@@ -938,7 +934,7 @@ test("local recommendations reject stale schemas before rendering", () => {
   assert.throws(
     () => validateLocalRecommendationIndex(payload),
     (error: unknown) => error instanceof LocalRecommendationsValidationError
-      && /Regenerate schema 29 recommendations/.test(error.message),
+      && /Regenerate schema 31 recommendations/.test(error.message),
   );
 });
 
@@ -960,8 +956,6 @@ test("local recommendation schema validates privacy-safe Top 50 rows", () => {
     difficultyCi95Low: null,
     difficultyCi95High: null,
     nContributors: null,
-    phoenix1Contributors: null,
-    phoenix2Contributors: null,
     evidenceStatus: null,
     score: 999_500,
     pumbility: 350.25,
@@ -971,9 +965,9 @@ test("local recommendation schema validates privacy-safe Top 50 rows", () => {
   };
   const { pumbility: _pumbility, ...topScoreWithoutPumbility } = topScore;
   const payload = {
-    schemaVersion: 29,
+    schemaVersion: 31,
     generatedAtUtc: "2026-08-08T00:00:00Z",
-    method: {},
+    method: { mix: "Phoenix2" },
     charts: [],
     players: [{
       playerKey: "opaque",
@@ -995,11 +989,11 @@ test("local recommendation schema validates privacy-safe Top 50 rows", () => {
     }],
   };
 
-  assert.equal(validateLocalRecommendationIndex(payload).schemaVersion, 29);
+  assert.equal(validateLocalRecommendationIndex(payload).schemaVersion, 31);
   for (const exactScore of [0, 1_000_000]) {
     const boundaryPayload = structuredClone(payload);
     boundaryPayload.players[0].modes.singles.topScores[0].score = exactScore;
-    assert.equal(validateLocalRecommendationIndex(boundaryPayload).schemaVersion, 29);
+    assert.equal(validateLocalRecommendationIndex(boundaryPayload).schemaVersion, 31);
   }
   const privatePayload = structuredClone(payload);
   Object.assign(privatePayload.players[0].modes.singles.topScores[0], { rawScore: 1_000_000 });
@@ -1628,30 +1622,9 @@ test("local analysis mode is explicitly opt-in", () => {
   assert.equal(localAnalysisEnabled({ PIU_LOCAL_ANALYSIS: "1" }), true);
 });
 
-test("Phoenix 2 is the default and Phoenix 1 is URL-addressable", () => {
-  assert.equal(mixFromSearchParams(new URLSearchParams()), "phoenix2");
-  assert.equal(mixFromSearchParams(new URLSearchParams("mix=phoenix1")), "phoenix1");
-  assert.equal(mixFromSearchParams(new URLSearchParams("mix=Fiesta")), "phoenix2");
-});
-
-test("Phoenix 1 uses stable frozen paths while Phoenix 2 remains refreshable", () => {
-  assert.equal(MIXES.phoenix1.archive?.url, "/data/phoenix1.json");
-  assert.equal(
-    MIXES.phoenix1.archive?.reratesUrl,
-    "/data/phoenix1-rerates.json",
-  );
-  assert.equal(MIXES.phoenix1.archive?.sha256.length, 64);
-  assert.equal(MIXES.phoenix2.archive, null);
-});
-
-test("local analysis mode reads Phoenix 1 from disk instead of the archive", () => {
-  assert.equal(archiveForMix("phoenix1", true), null);
-  assert.equal(archiveForMix("phoenix1", false)?.url, "/data/phoenix1.json");
-});
-
 test("demo payload uses the seven fixed effect bands", () => {
   assert.deepEqual(
-    demoPayloads.phoenix2.effectBands.map(({ low, high }) => [low, high]),
+    demoPayload.effectBands.map(({ low, high }) => [low, high]),
     [
       [null, -0.5],
       [-0.5, -0.3],
@@ -1665,7 +1638,7 @@ test("demo payload uses the seven fixed effect bands", () => {
 });
 
 test("demo payload represents the folder-normalized 0.4-scale methodology", () => {
-  const payload = demoPayloads.phoenix2;
+  const payload = demoPayload;
   assert.equal(
     payload.summary.scriptVersion,
     "6.11.0-clearing-10-50-official-folder",
@@ -1680,53 +1653,6 @@ test("demo payload represents the folder-normalized 0.4-scale methodology", () =
   assert.equal(payload.singles.some((chart) => chart.level === 16), true);
   assert.equal(payload.doubles.some((chart) => chart.level === 16), true);
   assert.equal(payload.singles[0].difficultyDelta, -0.432);
-});
-
-test("annotates the frozen Phoenix 1 charts with Phoenix 2 rerates", async () => {
-  const [archiveRaw, reratesRaw] = await Promise.all([
-    readFile(path.join(process.cwd(), "public", "data", "phoenix1.json"), "utf8"),
-    readFile(
-      path.join(process.cwd(), "public", "data", "phoenix1-rerates.json"),
-      "utf8",
-    ),
-  ]);
-  const archive = JSON.parse(archiveRaw) as AnalysisPayload;
-  const rerates = JSON.parse(reratesRaw) as Phoenix1ReratePayload;
-  const annotated = applyPhoenix1Rerates(archive, rerates);
-  const charts = [...annotated.singles, ...annotated.doubles];
-  const changed = charts.filter((chart) => chart.phoenix2Rerate);
-  const kugutsu = charts.find((chart) => chart.songName === "Kugutsu" && chart.difficulty === "D21");
-  const halloween = charts.find(
-    (chart) => chart.songName === "Halloween Party ~Multiverse~" && chart.difficulty === "D21",
-  );
-
-  assert.equal(changed.length, 231);
-  assert.equal(changed.filter((chart) => chart.phoenix2Rerate?.direction === "uprated").length, 197);
-  assert.equal(changed.filter((chart) => chart.phoenix2Rerate?.direction === "downrated").length, 34);
-  assert.deepEqual(kugutsu?.phoenix2Rerate, {
-    from: "D21",
-    to: "D20",
-    delta: -1,
-    direction: "downrated",
-    sourceRow: 30,
-  });
-  assert.equal(halloween?.phoenix2Rerate?.to, "D22");
-});
-
-test("rejects rerates built for a different Phoenix 1 archive", async () => {
-  const archive = JSON.parse(
-    await readFile(path.join(process.cwd(), "public", "data", "phoenix1.json"), "utf8"),
-  ) as AnalysisPayload;
-  const rerates = JSON.parse(
-    await readFile(
-      path.join(process.cwd(), "public", "data", "phoenix1-rerates.json"),
-      "utf8",
-    ),
-  ) as Phoenix1ReratePayload;
-  assert.throws(
-    () => applyPhoenix1Rerates(archive, { ...rerates, phoenix1ArchiveSha256: "wrong" }),
-    /do not match the archived dataset/,
-  );
 });
 
 test("reads a privacy-safe local aggregate", async () => {
@@ -1754,7 +1680,7 @@ test("reads a privacy-safe local aggregate", async () => {
   }
 });
 
-test("normalizes legacy Phoenix 2 local aggregates", async () => {
+test("rejects unmarked local analysis instead of inferring the mix", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "piu-local-analysis-"));
   const resultsPath = path.join(directory, "web_results.json");
   const payload = {
@@ -1767,9 +1693,7 @@ test("normalizes legacy Phoenix 2 local aggregates", async () => {
   };
   try {
     await writeFile(resultsPath, JSON.stringify(payload), "utf8");
-    const normalized = await readLocalAnalysisPayload(resultsPath);
-    assert.equal(normalized.mix.key, "phoenix2");
-    assert.equal(normalized.mix.apiValue, "Phoenix2");
+    await assert.rejects(() => readLocalAnalysisPayload(resultsPath), /does not contain Phoenix 2 data/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -1798,12 +1722,12 @@ test("rejects private fields in a local aggregate", async () => {
   }
 });
 
-test("validates local aggregates against the requested Phoenix version", async () => {
+test("rejects other game versions in local analysis", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "piu-local-analysis-"));
   const resultsPath = path.join(directory, "web_results.json");
   const payload = {
     generatedAtUtc: "2026-08-07T12:00:00Z",
-    mix: { key: "phoenix1", apiValue: "Phoenix", label: "Phoenix 1" },
+    mix: { key: "unsupported", apiValue: "Other", label: "Other" },
     summary: { scriptVersion: "test", method: {}, coverage: {}, modes: {} },
     singles: [],
     doubles: [],
@@ -1812,9 +1736,8 @@ test("validates local aggregates against the requested Phoenix version", async (
   };
   try {
     await writeFile(resultsPath, JSON.stringify(payload), "utf8");
-    assert.equal((await readLocalAnalysisPayload("phoenix1", resultsPath)).mix.key, "phoenix1");
     await assert.rejects(
-      () => readLocalAnalysisPayload("phoenix2", resultsPath),
+      () => readLocalAnalysisPayload(resultsPath),
       /does not contain Phoenix 2 data/,
     );
   } finally {
@@ -1822,7 +1745,7 @@ test("validates local aggregates against the requested Phoenix version", async (
   }
 });
 
-test("accepts the combined tier-list identity", () => {
+test("validates the Phoenix 2 tier contract independently from raw analysis", () => {
   // These historical fixtures retain the average contract independently of current demo data.
   const historicalChart = (chart: ChartResult): ChartResult => {
     const row = structuredClone(chart);
@@ -1836,13 +1759,13 @@ test("accepts the combined tier-list identity", () => {
       ? null : (chart.estimatedDifficulty + clearing) / 2;
   };
   const payload = {
-    schemaVersion: LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION,
+    schemaVersion: LOCAL_TIER_ANALYSIS_SCHEMA_VERSION,
     generatedAtUtc: "2026-08-08T00:00:00Z",
-    mix: { key: "combined", apiValue: "Phoenix+Phoenix2", label: "Phoenix 1 + 2" },
+    mix: PHOENIX2, tierContract: TIER_CONTRACT,
     summary: {
       scriptVersion: "test",
       method: {
-        scoring: { version: 1, population: "combined", calibration: "original-residual-centering" },
+        scoring: { version: 1, population: "phoenix2", calibration: "original-residual-centering" },
         tierMetrics: { version: 10, clearing: { skillMethod: {
           methodVersion: 2, difficultyBasis: "current-official-level", ranks: [1, 50], requiredClearCount: 50,
         } } },
@@ -1856,12 +1779,23 @@ test("accepts the combined tier-list identity", () => {
     relativeGroups: [],
     effectBands: [],
   };
-  assert.equal(validateLocalAnalysisPayload(payload, "combined").mix.key, "combined");
+  assert.equal(validateLocalTierPayload(payload).mix.key, "phoenix2");
+  assert.ok(isPhoenix2Tier(payload));
+  for (const invalid of [
+    { ...payload, tierContract: undefined },
+    { ...payload, tierContract: "obsolete" },
+    { ...payload, mix: { ...PHOENIX2, apiValue: "unsupported" } },
+    { ...payload, mix: undefined },
+  ]) {
+    assert.equal(isPhoenix2Tier(invalid), false);
+    assert.throws(() => validateLocalTierPayload(invalid), LocalAnalysisValidationError);
+  }
+  assert.throws(() => validateLocalTierPayload({ ...payload, schemaVersion: 55 }), /unsupported schema/);
   const percentile = structuredClone(payload) as unknown as AnalysisPayload;
   percentile.schemaVersion = LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION;
   percentile.summary.method.localExperiment = "scoring-profile-level-scales";
   percentile.summary.method.scoring = {
-    version: 1, population: "combined", calibration: "folder-scaled-score-profile",
+    version: 1, population: "phoenix2", calibration: "folder-scaled-score-profile",
     percentiles: [0.1, 0.25, 0.5, 0.75, 0.9], profileWeights: [1, 1, 1, 1, 2],
     percentileMethod: "linear interpolation", scoreUnit: 10000,
     referenceSmoothing: 4, minimumReferencePlayers: 20, minimumReferenceCharts: 5, fullReferenceWeightCharts: 20,
@@ -1871,25 +1805,25 @@ test("accepts the combined tier-list identity", () => {
     neighborSmoothing: 0.05, rarityThreshold: 10, rarityPenalty: 0.05,
   };
   percentile.summary.method.scoreProfileCalibration = { folderScales: { Single: { "16": 0.25 }, Double: { "26": 0.32 } } };
-  percentile.singles = [{ ...historicalChart(demoPayloads.phoenix2.singles[0]), level: 16, scoringDifficultyScale: 0.25 }];
-  percentile.doubles = [{ ...historicalChart(demoPayloads.phoenix2.doubles[0]), level: 26, scoringDifficultyScale: 0.32 }];
-  assert.equal(validateLocalAnalysisPayload(percentile, "combined").schemaVersion, LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION);
+  percentile.singles = [{ ...historicalChart(demoPayload.singles[0]), level: 16, scoringDifficultyScale: 0.25 }];
+  percentile.doubles = [{ ...historicalChart(demoPayload.doubles[0]), level: 26, scoringDifficultyScale: 0.32 }];
+  assert.equal(validateLocalTierPayload(percentile).schemaVersion, LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION);
   const upperProfile = structuredClone(percentile);
   upperProfile.summary.method.scoring = {
     ...(upperProfile.summary.method.scoring as Record<string, unknown>),
     version: 2, percentiles: [0.5, 0.75, 0.9], profileWeights: [1, 1, 2],
   };
-  assert.equal(validateLocalAnalysisPayload(upperProfile, "combined").schemaVersion, LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION);
+  assert.equal(validateLocalTierPayload(upperProfile).schemaVersion, LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION);
   const wrongUpperWeights = structuredClone(upperProfile);
   wrongUpperWeights.summary.method.scoring = {
     ...(wrongUpperWeights.summary.method.scoring as Record<string, unknown>), profileWeights: [1, 1, 1],
   };
-  assert.throws(() => validateLocalAnalysisPayload(wrongUpperWeights, "combined"), /incompatible/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...percentile, schemaVersion: LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION }, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(wrongUpperWeights), /incompatible/);
+  assert.throws(() => validateLocalTierPayload({ ...percentile, schemaVersion: LOCAL_TIER_ANALYSIS_SCHEMA_VERSION }), /incompatible/);
   const productionProfile = structuredClone(percentile);
-  productionProfile.schemaVersion = LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION;
+  productionProfile.schemaVersion = LOCAL_TIER_ANALYSIS_SCHEMA_VERSION;
   delete productionProfile.summary.method.localExperiment;
-  assert.equal(validateLocalAnalysisPayload(productionProfile, "combined").schemaVersion, LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION);
+  assert.equal(validateLocalTierPayload(productionProfile).schemaVersion, LOCAL_TIER_ANALYSIS_SCHEMA_VERSION);
   const official = structuredClone(productionProfile);
   official.schemaVersion = LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION;
   official.summary.method.officialTiers = {
@@ -1939,15 +1873,15 @@ test("accepts the combined tier-list identity", () => {
   officialChart.tierMetrics!.pumbility.clearingSupportCount = 60;
   officialChart.tierMetrics!.pumbility.scoringSupportCount = 18;
   historicalComposite(officialChart);
-  assert.equal(validateLocalAnalysisPayload(official, "combined").doubles[0].scoringDifficultyScale, 0.5);
-  // Schema 42 keeps merged Scoring counts independent from Phoenix 2 Clearing evidence.
+  assert.equal(validateLocalTierPayload(official).doubles[0].scoringDifficultyScale, 0.5);
+  // Schema 42 keeps Scoring counts independent from Clearing evidence.
   const crossLevel = structuredClone(official);
   crossLevel.schemaVersion = LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION;
   crossLevel.summary.method.scoring = {
     version: 1, population: "official-max-per-player-chart",
     calibration: "official-cross-level-median-anchored-exponential", minimumOfficialLevel: 20,
   };
-  const sourceDates = { Phoenix: "2026-09-06T00:00:00Z", Phoenix2: "2026-10-11T00:00:00Z" };
+  const sourceDates = { Phoenix2: "2026-10-11T00:00:00Z" };
   const curve = {
     version: 1 as const, anchors: [20, 21, 26].map((level) => ({
       level, difficulty: level + .5, cost: (level - 20) * 10000,
@@ -1971,54 +1905,52 @@ test("accepts the combined tier-list identity", () => {
   Object.assign(below20.tierMetrics!.pumbility, { scoringSupportCount: 0, clearingSupportCount: below20.tierMetrics!.clearing.ratedClearCount, estimatedDifficulty: null });
   const crossChart = crossLevel.doubles[0];
   Object.assign(crossChart, {
-    scoringMethod: "official-cross-level-v1", officialScoringContributors: 355,
-    officialScoringEvidence: { sourceDates, sourceCounts: { Phoenix: 100, Phoenix2: 300 },
+    scoringMethod: "official-cross-level-v1", officialScoringContributors: 300,
+    officialScoringEvidence: { sourceDates, sourceCounts: { Phoenix2: 300 },
       sourceStates: {
-        Phoenix: { status: "available", asOf: sourceDates.Phoenix, rawRowCount: 100, maxRank: 100, cutoffScore: 980000, possiblyTruncated: true },
         Phoenix2: { status: "available", asOf: sourceDates.Phoenix2, rawRowCount: 300, maxRank: 300, cutoffScore: 800000, possiblyTruncated: true },
-      }, mergedPlayerCount: 355,
-      comparability: "same", component: 0, anchorEligible: true },
+      }, mergedPlayerCount: 300,
+      comparability: "single-source-known", component: 0, anchorEligible: true },
     scoringMainComponent: true, scoringChartCost: 60000, scoringChartCostCi95Low: 60000, scoringChartCostCi95High: 60000,
     estimatedDifficulty: 26.5, difficultyDelta: 0, scoringUnratedReason: null,
     difficultyCi95Low: 26.5, difficultyCi95High: 26.5, scoringDifficultyScale: null, scoringSpreadCalibration: null,
   });
   crossChart.tierMetrics!.pumbility.estimatedDifficulty = 26.5;
-  assert.equal(validateLocalAnalysisPayload(crossLevel, "combined").doubles[0].officialScoringContributors, 355);
+  assert.equal(validateLocalTierPayload(crossLevel).doubles[0].officialScoringContributors, 300);
   assert.equal(crossChart.officialContributors, 60);
   assert.equal(crossChart.tierMetrics!.clearing.clearCount, 60);
   assert.equal(tierSupportLabel(crossChart, "scoring"), "18 players with cross-level official comparisons");
-  assert.equal(validateLocalAnalysisPayload(crossLevel, "combined").doubles[0].officialScoringEvidence!.sourceStates.Phoenix.possiblyTruncated, true);
-  const uncapturedArchive = structuredClone(crossLevel);
-  Object.assign(uncapturedArchive.doubles[0].officialScoringEvidence!.sourceStates.Phoenix,
-    { status: "not-captured", asOf: null, rawRowCount: 0, maxRank: 0, cutoffScore: null, possiblyTruncated: false });
-  uncapturedArchive.doubles[0].officialScoringEvidence!.sourceCounts.Phoenix = 0;
-  assert.equal(validateLocalAnalysisPayload(uncapturedArchive, "combined").doubles[0].officialScoringEvidence!.sourceStates.Phoenix.status, "not-captured");
+  assert.equal(validateLocalTierPayload(crossLevel).doubles[0].officialScoringEvidence!.sourceStates.Phoenix2.possiblyTruncated, true);
   const uncapturedLive = structuredClone(crossLevel);
   Object.assign(uncapturedLive.doubles[0].officialScoringEvidence!.sourceStates.Phoenix2,
     { status: "not-captured", asOf: null, rawRowCount: 0, maxRank: 0, cutoffScore: null, possiblyTruncated: false });
   uncapturedLive.doubles[0].officialScoringEvidence!.sourceCounts.Phoenix2 = 0;
-  assert.throws(() => validateLocalAnalysisPayload(uncapturedLive, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(uncapturedLive), /incompatible/);
+  const extraneousSource = structuredClone(crossLevel);
+  const states = extraneousSource.doubles[0].officialScoringEvidence!.sourceStates;
+  states.other = { ...states.Phoenix2 };
+  assert.throws(() => validateLocalTierPayload(extraneousSource), /incompatible/);
   const missingSourceStatus = structuredClone(crossLevel);
-  delete missingSourceStatus.doubles[0].officialScoringEvidence!.sourceStates.Phoenix;
-  assert.throws(() => validateLocalAnalysisPayload(missingSourceStatus, "combined"), /incompatible/);
+  delete missingSourceStatus.doubles[0].officialScoringEvidence!.sourceStates.Phoenix2;
+  assert.throws(() => validateLocalTierPayload(missingSourceStatus), /incompatible/);
   const failedSourceStatus = structuredClone(crossLevel);
-  Object.assign(failedSourceStatus.doubles[0].officialScoringEvidence!.sourceStates.Phoenix, { status: "fetch-failed" });
-  assert.throws(() => validateLocalAnalysisPayload(failedSourceStatus, "combined"), /incompatible/);
+  Object.assign(failedSourceStatus.doubles[0].officialScoringEvidence!.sourceStates.Phoenix2, { status: "fetch-failed" });
+  assert.throws(() => validateLocalTierPayload(failedSourceStatus), /incompatible/);
   const invalidSourceCount = structuredClone(crossLevel);
-  invalidSourceCount.doubles[0].officialScoringEvidence!.sourceStates.Phoenix.rawRowCount = 99;
-  assert.throws(() => validateLocalAnalysisPayload(invalidSourceCount, "combined"), /incompatible/);
+  invalidSourceCount.doubles[0].officialScoringEvidence!.sourceStates.Phoenix2.rawRowCount = 99;
+  assert.throws(() => validateLocalTierPayload(invalidSourceCount), /incompatible/);
   const nonlinearMismatch = structuredClone(crossLevel);
   nonlinearMismatch.doubles[0].estimatedDifficulty = 26.4;
-  assert.throws(() => validateLocalAnalysisPayload(nonlinearMismatch, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(nonlinearMismatch), /incompatible/);
   const belowFallback = structuredClone(crossLevel);
   belowFallback.singles[0].estimatedDifficulty = 16.5;
-  assert.throws(() => validateLocalAnalysisPayload(belowFallback, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(belowFallback), /incompatible/);
   const badAnchors = structuredClone(crossLevel);
   badAnchors.summary.method.officialCrossLevelScoring!.calibration.Double!.anchors[1].cost = -1;
-  assert.throws(() => validateLocalAnalysisPayload(badAnchors, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(badAnchors), /incompatible/);
   const twoAnchors = structuredClone(crossLevel);
   twoAnchors.summary.method.officialCrossLevelScoring!.calibration.Double!.anchors.splice(1, 1);
-  assert.throws(() => validateLocalAnalysisPayload(twoAnchors, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(twoAnchors), /incompatible/);
   const newCatalogChart = structuredClone(crossLevel);
   const missingBaseline = newCatalogChart.doubles[0];
   delete missingBaseline.officialEvidence;
@@ -2027,19 +1959,19 @@ test("accepts the combined tier-list identity", () => {
     levelComparisonCharts: null, effectBandRank: null, effectBand: null, evidenceStatus: "Unrated" as const };
   missingBaseline.tierMetrics!.clearing = { ...emptyMetric, clearCount: 0, ratedClearCount: 0, missingSkillCount: 0 };
   Object.assign(missingBaseline.tierMetrics!.pumbility, emptyMetric, { clearingSupportCount: 0 });
-  assert.equal(validateLocalAnalysisPayload(newCatalogChart, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, null);
+  assert.equal(validateLocalTierPayload(newCatalogChart).doubles[0].tierMetrics!.clearing.estimatedDifficulty, null);
   missingBaseline.tierMetrics!.clearing.q20Skill = 26;
-  assert.throws(() => validateLocalAnalysisPayload(newCatalogChart, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(newCatalogChart), /official tier/);
   const noCapturedMetadata = structuredClone(crossLevel);
   const noBoard = noCapturedMetadata.doubles[0];
   Object.assign(noBoard, { scoringPlayerCount: 0, nContributors: 0, officialScoringContributors: 0,
     estimatedDifficulty: null, difficultyDelta: null, evidenceStatus: "Unrated", scoringUnratedReason: "No official evidence.",
     scoringChartCost: null, scoringChartCostCi95Low: null, scoringChartCostCi95High: null,
     difficultyCi95Low: null, difficultyCi95High: null });
-  Object.assign(noBoard.officialScoringEvidence!, { sourceCounts: { Phoenix: 0, Phoenix2: 0 },
+  Object.assign(noBoard.officialScoringEvidence!, { sourceCounts: { Phoenix2: 0 },
     sourceStates: {}, mergedPlayerCount: 0, comparability: "no-evidence" });
   Object.assign(noBoard.tierMetrics!.pumbility, emptyMetric, { scoringSupportCount: 0 });
-  assert.equal(validateLocalAnalysisPayload(noCapturedMetadata, "combined").doubles[0].estimatedDifficulty, null);
+  assert.equal(validateLocalTierPayload(noCapturedMetadata).doubles[0].estimatedDifficulty, null);
   const mixedSources = structuredClone(official);
   const mixedChart = mixedSources.doubles[0];
   mixedSources.summary.method.scoreProfileCalibration = { folderScales: { Single: { "16": .25 }, Double: { "24": .5 } } };
@@ -2054,28 +1986,28 @@ test("accepts the combined tier-list identity", () => {
     ratedClearCount:400,missingSkillCount:100,q10Skill:24.7,folderReferenceSkill:24.4,
   };
   Object.assign(mixedChart.tierMetrics!.pumbility,{estimatedDifficulty:24.7,clearingSupportCount:400});
-  assert.throws(() => validateLocalAnalysisPayload(mixedSources,"combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(mixedSources), /official tier/);
   assert.equal(tierSupportLabel(mixedChart,"clearing"),"400 rated submitted clearers");
   const wrongClearingSource = structuredClone(mixedSources);
   wrongClearingSource.doubles[0].tierMetrics!.clearing.skillMetric = "official-clearer-ability";
-  assert.throws(() => validateLocalAnalysisPayload(wrongClearingSource,"combined"),/official tier/);
+  assert.throws(() => validateLocalTierPayload(wrongClearingSource),/official tier/);
   const scoringPreview = structuredClone(official);
   scoringPreview.doubles[0].estimatedDifficulty = 27.2;
-  assert.throws(() => validateLocalAnalysisPayload(scoringPreview, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(scoringPreview), /official tier/);
   Object.assign(scoringPreview.doubles[0], { scoringMeanGap: 24000, estimatedDifficulty: 27.7, scoringExtremeOutlier: true });
   historicalComposite(scoringPreview.doubles[0]);
-  assert.equal(validateLocalAnalysisPayload(scoringPreview, "combined").doubles[0].estimatedDifficulty, 27.7);
+  assert.equal(validateLocalTierPayload(scoringPreview).doubles[0].estimatedDifficulty, 27.7);
   scoringPreview.doubles[0].scoringExtremeOutlier = false;
-  assert.throws(() => validateLocalAnalysisPayload(scoringPreview, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(scoringPreview), /official tier/);
   scoringPreview.doubles[0].scoringSpreadCalibration!.basis = "neighbor-folder";
   Object.assign(scoringPreview.doubles[0].scoringSpreadCalibration!, { lowerFence: null, upperFence: null, supportedCharts: 2, referenceLevel: 25 });
   // Same estimate crosses the level even when the outlier label is unavailable.
-  assert.equal(validateLocalAnalysisPayload(scoringPreview, "combined").doubles[0].estimatedDifficulty, 27.7);
+  assert.equal(validateLocalTierPayload(scoringPreview).doubles[0].estimatedDifficulty, 27.7);
   Object.assign(scoringPreview.doubles[0], {scoringMeanGap: 100000, estimatedDifficulty: 31.5});
   historicalComposite(scoringPreview.doubles[0]);
-  assert.equal(validateLocalAnalysisPayload(scoringPreview, "combined").doubles[0].estimatedDifficulty, 31.5);
+  assert.equal(validateLocalTierPayload(scoringPreview).doubles[0].estimatedDifficulty, 31.5);
   scoringPreview.doubles[0].estimatedDifficulty = 27.9;
-  assert.throws(() => validateLocalAnalysisPayload(scoringPreview, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(scoringPreview), /official tier/);
   const spreadPreview = structuredClone(official);
   const spreadMetric = spreadPreview.doubles[0].tierMetrics!.clearing;
   Object.assign(spreadMetric, {
@@ -2083,61 +2015,61 @@ test("accepts the combined tier-list identity", () => {
       referenceLevel: 26, basis: "folder" }, q20Skill: 27, estimatedDifficulty: 27.68125,
   });
   historicalComposite(spreadPreview.doubles[0]);
-  assert.equal(validateLocalAnalysisPayload(spreadPreview, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 27.68125);
+  assert.equal(validateLocalTierPayload(spreadPreview).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 27.68125);
   spreadMetric.estimatedDifficulty = 26.95;
-  assert.throws(() => validateLocalAnalysisPayload(spreadPreview, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(spreadPreview), /official tier/);
   Object.assign(spreadMetric, { q20Skill: 28, q20SkillCi95Low: 27.8, q20SkillCi95High: 28.2,
     difficultyCi95Low: 29.57125, difficultyCi95High: 30.51625, extremeOutlier: true, estimatedDifficulty: 30.04375 });
   historicalComposite(spreadPreview.doubles[0]);
-  assert.equal(validateLocalAnalysisPayload(spreadPreview, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 30.04375);
+  assert.equal(validateLocalTierPayload(spreadPreview).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 30.04375);
   spreadMetric.q20SkillCi95Low = 26.5;
   spreadMetric.difficultyCi95Low = 26.5;
-  assert.throws(() => validateLocalAnalysisPayload(spreadPreview, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(spreadPreview), /official tier/);
   spreadMetric.extremeOutlier = false;
-  assert.equal(validateLocalAnalysisPayload(spreadPreview, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 30.04375);
+  assert.equal(validateLocalTierPayload(spreadPreview).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 30.04375);
   const cappedClearingScale = structuredClone(spreadPreview);
   cappedClearingScale.doubles[0].tierMetrics!.clearing.spreadCalibration!.scale = 1;
-  assert.throws(() => validateLocalAnalysisPayload(cappedClearingScale, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(cappedClearingScale), /official tier/);
   const roundedClearing = structuredClone(official);
   Object.assign(roundedClearing.doubles[0].tierMetrics!.clearing.spreadCalibration!, {
     scale: 3.181349, referenceSpread: .141449, supportedCharts: 5,
     lowerFence: -.4, upperFence: .4, referenceLevel: 26, basis: "folder",
   });
-  assert.equal(validateLocalAnalysisPayload(roundedClearing, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
+  assert.equal(validateLocalTierPayload(roundedClearing).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
   roundedClearing.doubles[0].tierMetrics!.clearing.spreadCalibration!.scale += .0001;
-  assert.throws(() => validateLocalAnalysisPayload(roundedClearing, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(roundedClearing), /official tier/);
   const obsoleteOfficialMethod = structuredClone(official);
   (obsoleteOfficialMethod.summary.method.officialTiers as unknown as {version: number}).version = 3;
-  assert.throws(() => validateLocalAnalysisPayload(obsoleteOfficialMethod, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(obsoleteOfficialMethod), /official tier/);
   const invalidHistorySupport = structuredClone(official);
   invalidHistorySupport.doubles[0].tierMetrics!.clearing.ratedClearCount = 100;
-  assert.throws(() => validateLocalAnalysisPayload(invalidHistorySupport, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(invalidHistorySupport), /official tier/);
   const countBasedRating = structuredClone(official);
   countBasedRating.doubles[0].tierMetrics!.clearing.estimatedDifficulty = 27.2;
-  assert.throws(() => validateLocalAnalysisPayload(countBasedRating, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(countBasedRating), /official tier/);
   const missingHistory = structuredClone(official);
   Object.assign(missingHistory.doubles[0].tierMetrics!.clearing, {
     ratedClearCount: 0, missingSkillCount: 60, q20Skill: null, abilityCoverage: 0, shrinkageWeight: 0,
     estimatedDifficulty: null, difficultyDelta: null, evidenceStatus: "Unrated",
   });
   Object.assign(missingHistory.doubles[0].tierMetrics!.pumbility, { clearingSupportCount: 0, estimatedDifficulty: null });
-  assert.equal(validateLocalAnalysisPayload(missingHistory, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, null);
+  assert.equal(validateLocalTierPayload(missingHistory).doubles[0].tierMetrics!.clearing.estimatedDifficulty, null);
   const absentOfficialMethod = structuredClone(official);
   delete absentOfficialMethod.summary.method.officialTiers;
-  assert.throws(() => validateLocalAnalysisPayload(absentOfficialMethod, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(absentOfficialMethod), /official tier/);
   const submittedFallback = structuredClone(official);
   delete submittedFallback.doubles[0].officialEvidence;
-  assert.throws(() => validateLocalAnalysisPayload(submittedFallback, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(submittedFallback), /official tier/);
   const wrongOfficialScale = structuredClone(official);
   wrongOfficialScale.doubles[0].scoringDifficultyScale = 0.32;
-  assert.throws(() => validateLocalAnalysisPayload(wrongOfficialScale, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(wrongOfficialScale), /official tier/);
   const capped = structuredClone(official);
   const cappedChart = capped.doubles[0];
   Object.assign(cappedChart.officialEvidence!, {
     rawRowCount: 300, maxRank: 300, possiblyTruncated: true,
     status: "possibly-truncated", unavailableReason: null,
   });
-  assert.throws(() => validateLocalAnalysisPayload(capped, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(capped), /official tier/);
   cappedChart.officialContributors = 300;
   Object.assign(cappedChart, {scoringPlayerCount: 90, nContributors: 90});
   cappedChart.tierMetrics!.pumbility.scoringSupportCount = 90;
@@ -2147,15 +2079,15 @@ test("accepts the combined tier-list identity", () => {
     capDefaultBasis: "folder-midpoint-no-uncapped-charts",
   });
   cappedChart.tierMetrics!.pumbility.clearingSupportCount = 300;
-  assert.equal(validateLocalAnalysisPayload(capped, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
-  assert.equal(validateLocalAnalysisPayload(capped, "combined").doubles[0].scoringMeanGap, -2000);
+  assert.equal(validateLocalTierPayload(capped).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
+  assert.equal(validateLocalTierPayload(capped).doubles[0].scoringMeanGap, -2000);
   const deduplicatedCap = structuredClone(capped);
   deduplicatedCap.doubles[0].officialContributors = 20;
   Object.assign(deduplicatedCap.doubles[0], {scoringPlayerCount: 6, nContributors: 6, scoringProvisional: true, evidenceStatus: "Provisional"});
   deduplicatedCap.doubles[0].tierMetrics!.pumbility.scoringSupportCount = 6;
   Object.assign(deduplicatedCap.doubles[0].tierMetrics!.clearing, { ratedClearCount: 20, shrinkageWeight: .5 });
   deduplicatedCap.doubles[0].tierMetrics!.pumbility.clearingSupportCount = 20;
-  assert.equal(validateLocalAnalysisPayload(deduplicatedCap, "combined").doubles[0].tierMetrics!.clearing.clearCount, 300);
+  assert.equal(validateLocalTierPayload(deduplicatedCap).doubles[0].tierMetrics!.clearing.clearCount, 300);
   assert.equal(deduplicatedCap.doubles[0].scoringPlayerCount, 6);
   const uncappedReference = structuredClone(officialChart);
   uncappedReference.chartId = "uncapped-reference";
@@ -2164,18 +2096,18 @@ test("accepts the combined tier-list identity", () => {
   uncappedReference.tierMetrics!.clearing.q20Skill = 25.8;
   historicalComposite(uncappedReference);
   capped.doubles.push(uncappedReference);
-  assert.throws(() => validateLocalAnalysisPayload(capped, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(capped), /official tier/);
   Object.assign(cappedChart.tierMetrics!.clearing, {
     estimatedDifficulty: referenceDifficulty, capDefaultDifficulty: referenceDifficulty, capDefaultBasis: "uncapped-folder-minimum",
   });
   historicalComposite(cappedChart);
-  assert.equal(validateLocalAnalysisPayload(capped, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, referenceDifficulty);
+  assert.equal(validateLocalTierPayload(capped).doubles[0].tierMetrics!.clearing.estimatedDifficulty, referenceDifficulty);
   const hiddenCap = structuredClone(capped);
   Object.assign(hiddenCap.doubles[0].officialEvidence!, { possiblyTruncated: false, status: "available" });
-  assert.throws(() => validateLocalAnalysisPayload(hiddenCap, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(hiddenCap), /official tier/);
   const wrongBandCount = structuredClone(capped);
   wrongBandCount.doubles[0].scoringPlayerCount = 300;
-  assert.throws(() => validateLocalAnalysisPayload(wrongBandCount, "combined"), /official tier/);
+  assert.throws(() => validateLocalTierPayload(wrongBandCount), /official tier/);
   const missingOfficial = structuredClone(capped);
   Object.assign(missingOfficial.doubles[0].officialEvidence!, {
     rawRowCount: 0, maxRank: null, possiblyTruncated: false, cutoffScore: null,
@@ -2195,7 +2127,7 @@ test("accepts the combined tier-list identity", () => {
       effectBandRank: null, evidenceStatus: "Unrated",
     });
   }
-  assert.equal(validateLocalAnalysisPayload(missingOfficial, "combined").doubles[0].estimatedDifficulty, null);
+  assert.equal(validateLocalTierPayload(missingOfficial).doubles[0].estimatedDifficulty, null);
   const tenScores = structuredClone(official);
   const tenChart = tenScores.doubles[0];
   Object.assign(tenChart, { officialContributors: 10, nContributors: 3, scoringPlayerCount: 3,
@@ -2204,22 +2136,22 @@ test("accepts the combined tier-list identity", () => {
   Object.assign(tenChart.tierMetrics!.clearing, {clearCount: 10, ratedClearCount: 10, shrinkageWeight: 10 / 30});
   Object.assign(tenChart.tierMetrics!.pumbility, {scoringSupportCount: 3, clearingSupportCount: 10,
     estimatedDifficulty: 26.45, evidenceStatus: "Insufficient"});
-  assert.equal(validateLocalAnalysisPayload(tenScores, "combined").doubles[0].estimatedDifficulty, 26.4);
-  assert.equal(validateLocalAnalysisPayload(tenScores, "combined").doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
+  assert.equal(validateLocalTierPayload(tenScores).doubles[0].estimatedDifficulty, 26.4);
+  assert.equal(validateLocalTierPayload(tenScores).doubles[0].tierMetrics!.clearing.estimatedDifficulty, 26.5);
   tenChart.estimatedDifficulty = 26.5;
-  assert.throws(() => validateLocalAnalysisPayload(tenScores, "combined"), /official tier/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...payload, schemaVersion: LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION }, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(tenScores), /official tier/);
+  assert.throws(() => validateLocalTierPayload({ ...payload, schemaVersion: LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION }), /incompatible/);
   const wrongProfile = structuredClone(percentile);
   wrongProfile.summary.method.scoring = { ...(percentile.summary.method.scoring as Record<string, unknown>), percentiles: [0.9] };
-  assert.throws(() => validateLocalAnalysisPayload(wrongProfile, "combined"), /incompatible/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...percentile, schemaVersion: 21 }, "combined"), /unsupported schema/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...percentile, schemaVersion: 22 }, "combined"), /unsupported schema/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...percentile, schemaVersion: 23 }, "combined"), /unsupported schema/);
-  assert.throws(() => validateLocalAnalysisPayload({ ...percentile, schemaVersion: 24 }, "combined"), /unsupported schema/);
+  assert.throws(() => validateLocalTierPayload(wrongProfile), /incompatible/);
+  assert.throws(() => validateLocalTierPayload({ ...percentile, schemaVersion: 21 }), /unsupported schema/);
+  assert.throws(() => validateLocalTierPayload({ ...percentile, schemaVersion: 22 }), /unsupported schema/);
+  assert.throws(() => validateLocalTierPayload({ ...percentile, schemaVersion: 23 }), /unsupported schema/);
+  assert.throws(() => validateLocalTierPayload({ ...percentile, schemaVersion: 24 }), /unsupported schema/);
   for (const scale of [-0.01, 1.01, 0.125, Number.NaN]) {
     const wrongScale = structuredClone(percentile);
     wrongScale.summary.method.scoreProfileCalibration = { folderScales: { Single: { "16": scale }, Double: { "26": 0.32 } } };
-    assert.throws(() => validateLocalAnalysisPayload(wrongScale, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(wrongScale), /incompatible/);
   }
   for (const overrides of [
     { difficultyDeltaScale: 0.25 }, { maxTwoGradeMoves: 3 }, { preferredCentralWidth: 1.1 },
@@ -2232,45 +2164,45 @@ test("accepts the combined tier-list identity", () => {
   ]) {
     const incompatible = structuredClone(percentile);
     incompatible.summary.method.scoring = { ...(percentile.summary.method.scoring as Record<string, unknown>), ...overrides };
-    assert.throws(() => validateLocalAnalysisPayload(incompatible, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(incompatible), /incompatible/);
   }
   const mismatchedScale = structuredClone(percentile);
   mismatchedScale.singles[0].scoringDifficultyScale = 0.32;
-  assert.throws(() => validateLocalAnalysisPayload(mismatchedScale, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(mismatchedScale), /incompatible/);
   const missingScale = structuredClone(percentile);
   delete missingScale.summary.method.scoreProfileCalibration;
-  assert.throws(() => validateLocalAnalysisPayload(missingScale, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(missingScale), /incompatible/);
   const oldMarker = structuredClone(percentile);
   oldMarker.summary.method.localExperiment = "scoring-profile-centered";
-  assert.throws(() => validateLocalAnalysisPayload(oldMarker, "combined"), /incompatible/);
+  assert.throws(() => validateLocalTierPayload(oldMarker), /incompatible/);
   const unrated = structuredClone(percentile);
   unrated.singles[0].estimatedDifficulty = null;
   unrated.singles[0].scoringDifficultyScale = null;
   historicalComposite(unrated.singles[0]);
-  assert.equal(validateLocalAnalysisPayload(unrated, "combined").singles[0].scoringDifficultyScale, null);
+  assert.equal(validateLocalTierPayload(unrated).singles[0].scoringDifficultyScale, null);
   assert.throws(
-    () => validateLocalAnalysisPayload({ ...payload, summary: { ...payload.summary, method: {
+    () => validateLocalTierPayload({ ...payload, summary: { ...payload.summary, method: {
       ...payload.summary.method, scoring: { ...payload.summary.method.scoring, population: "separate-origins" },
-    } } }, "combined"),
-    /combined scoring or clearing-skill method/,
+    } } }),
+    /scoring or clearing-skill method/,
   );
   assert.throws(
-    () => validateLocalAnalysisPayload({ ...payload, summary: { ...payload.summary, method: {} } }, "combined"),
-    /combined scoring or clearing-skill method/,
+    () => validateLocalTierPayload({ ...payload, summary: { ...payload.summary, method: {} } }),
+    /scoring or clearing-skill method/,
   );
   assert.throws(
-    () => validateLocalAnalysisPayload({ ...payload, summary: { ...payload.summary, method: {
+    () => validateLocalTierPayload({ ...payload, summary: { ...payload.summary, method: {
       ...payload.summary.method, tierMetrics: { version: 4 },
-    } } }, "combined"),
-    /combined scoring or clearing-skill method/,
+    } } }),
+    /scoring or clearing-skill method/,
   );
   assert.throws(
-    () => validateLocalAnalysisPayload({ ...payload, schemaVersion: 6 }, "combined"),
+    () => validateLocalTierPayload({ ...payload, schemaVersion: 6 }),
     /unsupported schema/,
   );
   assert.throws(
-    () => validateLocalAnalysisPayload(payload, "phoenix2"),
-    /does not contain Phoenix 2 data/,
+    () => validateLocalAnalysisPayload(payload),
+    /cannot be used as raw analysis/,
   );
 });
 
@@ -2360,8 +2292,6 @@ test("manual recommendations cap chart difficulty at 1.0 above the scoring ratin
     difficultyCi95Low: estimatedDifficulty,
     difficultyCi95High: estimatedDifficulty,
     nContributors: 10,
-    phoenix1Contributors: 5,
-    phoenix2Contributors: 5,
     evidenceStatus: "Published" as const,
   });
   const response = recommendationsForRating({
@@ -2448,8 +2378,6 @@ test("official difficulty filters use the full mode-specific chart pools", () =>
     difficultyCi95Low: level,
     difficultyCi95High: level,
     nContributors: 20,
-    phoenix1Contributors: 10,
-    phoenix2Contributors: 10,
     evidenceStatus: "Published",
   });
   const response = recommendationsForRating({

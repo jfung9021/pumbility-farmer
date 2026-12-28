@@ -198,7 +198,6 @@ def build_boundary_candidates(projected: Mapping[str, Any], base: Mapping[str, A
                         "slopeMultipliers": BOUNDARY_POLICY["slopeMultipliers"], "endpointAdjustmentPoints": mae,
                         "minimumDistance": minimum, "sameSide": bool(stress) and all(s["distance"] > 0 for s in stress),
                         "beyondTwo": stable, "scenarios": stress}, "formalInterval": False,
-                    "sourceRemoval": "unavailable-single-known-source" if len(sources) == 1 else "source-cutoff-same-side-only",
                     "possiblyTruncated": bool(board.get("possiblyTruncated"))}}
     return candidates
 

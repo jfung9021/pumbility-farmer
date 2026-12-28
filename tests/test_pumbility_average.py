@@ -17,8 +17,8 @@ from tier_postprocessing import finalize_tiers, initial_fit_payload, validate_po
 
 
 def maximum_fixture():
-    base, first, second, charts = fixture()
-    return finalize_tiers(apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True))
+    base, snapshot, charts = fixture()
+    return finalize_tiers(apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True))
 
 
 class AveragePumbilityTests(unittest.TestCase):
@@ -57,9 +57,9 @@ class AveragePumbilityTests(unittest.TestCase):
                                  (row["estimatedDifficulty"] + row["tierMetrics"]["clearing"]["estimatedDifficulty"]) / 2)
 
     def test_missing_component_stays_unrated_and_rejects_corrupted_composites(self):
-        base, first, second, charts = fixture()
+        base, snapshot, charts = fixture()
         base["singles"][0]["estimatedDifficulty"] = None
-        maximum = finalize_tiers(apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True))
+        maximum = finalize_tiers(apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True))
         candidate = apply_average_pumbility(maximum)
         self.assertIsNone(candidate["singles"][0]["tierMetrics"]["pumbility"]["estimatedDifficulty"])
         self.assertEqual(recover_maximum_pumbility(candidate), maximum)
@@ -117,7 +117,7 @@ class AverageProductionPolicyTests(unittest.TestCase):
                     _validate_checkpoint_combined_tier(candidate)
 
     def test_future_full_writer_composes_hybrid_compression_then_average(self):
-        raw, first, second, charts = fixture()
+        raw, snapshot, charts = fixture()
         for mode in ("singles", "doubles"):
             for row in raw[mode]:
                 row["noteCount"] = 100
@@ -125,16 +125,16 @@ class AverageProductionPolicyTests(unittest.TestCase):
         profile["schemaVersion"] = 25
         profile["summary"].update(scriptVersion="6.19.0-hybrid-average")
         with patch("scoring_percentile.build_percentile_tier_payload", return_value=profile), \
-             patch("official_score_merge.merge_official_scores", return_value={"currentCatalog": charts}), \
+             patch("official_score_merge.project_official_scores", return_value={"currentCatalog": charts}), \
              patch("official_cross_level_scoring.apply_cross_level_scoring", return_value=raw) as scoring:
-            result = build_production_tier_payload([], {}, first, second, official_scoring_manifest={},
+            result = build_production_tier_payload([], {}, snapshot, official_scoring_manifest={},
                 cross_level_clearing=True, midpoint_compression=True, hybrid_lower_tiers=True, average_pumbility=True)
             self.assertEqual(result["schemaVersion"], 48)
             self.assertEqual(scoring.call_args.kwargs, {"retain_submitted_below20": True})
             validate_hybrid_tiers(result)
         with patch("scoring_percentile.build_percentile_tier_payload", return_value=profile):
             with self.assertRaisesRegex(ValueError, "hybrid tiers and midpoint"):
-                build_production_tier_payload([], {}, first, second, average_pumbility=True)
+                build_production_tier_payload([], {}, snapshot, average_pumbility=True)
 
 
 if __name__ == "__main__":

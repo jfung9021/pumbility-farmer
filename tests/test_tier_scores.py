@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from api_service import app
 from pumbility_contract import (
-    combined_tier_blob_path, recommendation_blob_path,
+    TIER_CONTRACT, TIER_MIX, combined_tier_blob_path, recommendation_blob_path,
     recommendation_phoenix2_shard_path, recommendation_player_state_path,
 )
 from tier_scores import build_local_tier_score_artifact, read_tier_player_scores
@@ -35,11 +35,14 @@ class Store:
     def __init__(self):
         self.values = {
             recommendation_blob_path(): {
+                "schemaVersion": 31, "modelArtifactSchemaVersion": 10, "storageSchemaVersion": 4,
+                "method": {"mix": "Phoenix2"},
                 "generationKey": "daily",
                 "players": [{"playerKey": PLAYER_KEY, "internalPlayerId": "private-player", "inputShard": 0,
                              "eligibility": {"singles": False}}],
             },
             combined_tier_blob_path(): {
+                "tierContract": TIER_CONTRACT, "mix": TIER_MIX,
                 "singles": [{"chartId": f"s{index}"} for index in range(60)] + [{"chartId": "new"}],
                 "doubles": [{"chartId": "d1"}], "coop": [{"chartId": "c1"}],
             },
@@ -133,13 +136,13 @@ class TierScoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             tiers = root / "tiers.json"
-            tiers.write_text(json.dumps({"singles": [{"chartId": "s0"}]}), encoding="utf-8")
+            tiers.write_text(json.dumps({"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "singles": [{"chartId": "s0"}]}), encoding="utf-8")
             index = root / "latest.json"
             index.write_text('{"keep":"recommendation generation"}', encoding="utf-8")
             with (
                 patch.object(sys, "argv", ["builder", "--tier-scores-only"]),
                 patch.object(builder, "OUTPUT_PATH", index),
-                patch.object(builder, "COMBINED_OUTPUT_PATH", tiers),
+                patch.object(builder, "TIER_OUTPUT_PATH", tiers),
                 patch.object(builder, "_read_snapshot", return_value={
                     "players": [{"playerId": "private-player", "username": "NAME"}],
                     "scores": [score("s0")],
@@ -149,7 +152,7 @@ class TierScoreTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(builder.main(), 0)
-            read.assert_called_once_with("phoenix2")
+            read.assert_called_once_with()
             self.assertEqual(json.loads(index.read_text()), {"keep": "recommendation generation"})
             artifact = json.loads((root / "tier-scores.json").read_text())
             self.assertEqual(artifact["players"][0]["scores"], [{"chartId": "s0", "score": 996_999, "plateCode": "MG"}])

@@ -39,24 +39,21 @@ def base_records(charts):
 
 
 class PercentileScoringTests(unittest.TestCase):
-    def test_normalization_overlap_success_and_equal_player_membership(self):
-        p1 = {'charts': [chart('a', notes=2000), chart('changed', chart_type='Double'), chart('removed')],
-              'scores': [score('both', 'a', 990_000), score('p1', 'a', 990_000),
-                         score('p1', 'a', 995_000), score('failed', 'a', 999_000, isBroken=True),
-                         score('wrong-mode', 'changed', 950_000), score('removed', 'removed', 900_000)]}
+    def test_raw_best_per_player_chart_and_valid_scores_only(self):
         p2 = {'charts': [chart('a'), chart('changed')],
               'scores': [score('both', 'a', 970_000), score('zero', 'a', 0, pumbility=0),
                          score('no-history', 'a', 800_000, pumbility=0), score('broken', 'a', 999_000, isBroken=True),
                          score('invalid', 'a', float('nan')), score('too-high', 'a', 1_000_001),
-                         score('boolean', 'a', True), score('p1', 'a', 900_000, isBroken=True)]}
-        self.assertEqual(collect_percentile_scores(p1, p2), {
-            ('both', 'a'): ('phoenix2', 970_000), ('p1', 'a'): ('phoenix1', 990_000),
-            ('zero', 'a'): ('phoenix2', 0), ('no-history', 'a'): ('phoenix2', 800_000),
+                         score('boolean', 'a', True), score('both', 'a', 900_000), score('removed', 'removed', 990000)]}
+        self.assertEqual(collect_percentile_scores(p2), {
+            ('both', 'a'): 970_000, ('zero', 'a'): 0, ('no-history', 'a'): 800_000,
         })
+        with self.assertRaises(ValueError):
+            collect_percentile_scores({**p2, "mix": "unsupported"})
         altered = copy.deepcopy(p2)
         for row in altered['scores']:
             row.update(pumbility=100_000, plate='PG', scoringRating=99, recordedAt='2050-01-01')
-        self.assertEqual(collect_percentile_scores(p1, altered), collect_percentile_scores(p1, p2))
+        self.assertEqual(collect_percentile_scores(altered), collect_percentile_scores(p2))
 
     def test_projection_matches_other_levels_and_interpolates_without_label_input(self):
         curve = {'difficulties': [22.5, 23.5, 24.5],
@@ -132,7 +129,7 @@ class PercentileScoringTests(unittest.TestCase):
         # Bootstrap intervals still reflect the full observed population; compare
         # the profile coordinates and point estimates affected by this change.
         with patch('scoring_percentile.profile_difficulty_interval', return_value=(None, None)):
-            before, after = [build_percentile_tier_payload(rows, metadata, {'charts': [], 'scores': []},
+            before, after = [build_percentile_tier_payload(rows, metadata,
                             {'charts': charts, 'scores': observations}) for observations in (scores, changed)]
         self.assertEqual(before['summary']['method']['scoreProfileCalibration']['curves'],
                          after['summary']['method']['scoreProfileCalibration']['curves'])
@@ -253,7 +250,7 @@ class PercentileScoringTests(unittest.TestCase):
         rows, meta = base_records(charts)
         original = copy.deepcopy((rows, meta, p2))
         generated_at = '2026-09-26T00:00:00Z'
-        payload = build_percentile_tier_payload(rows, meta, {'charts': [], 'scores': []}, p2,
+        payload = build_percentile_tier_payload(rows, meta, p2,
                                                 generated_at_utc=generated_at)
         by_id = {row['chartId']: row for row in payload['singles']+payload['doubles']}
         self.assertEqual(payload['schemaVersion'], 25)
@@ -310,7 +307,7 @@ class PercentileScoringTests(unittest.TestCase):
         # distinct public schema, and original recommendation rows left intact.
         from analysis_runtime import build_combined_tier_payload as production_tiers
         from pumbility_contract import COMBINED_TIER_SCHEMA_VERSION, scoring_tier_method_identity
-        production = production_tiers(rows, meta, {'charts': [], 'scores': []}, p2,
+        production = production_tiers(rows, meta, p2,
                                       generated_at_utc=generated_at)
         expected = copy.deepcopy(payload)
         expected['schemaVersion'] = COMBINED_TIER_SCHEMA_VERSION
@@ -322,7 +319,7 @@ class PercentileScoringTests(unittest.TestCase):
         self.assertEqual((rows, meta, p2), original)
         # Having scores alone does not invent a cross-level calibration.
         small_rows, small_meta = base_records([chart('single-folder')])
-        small = build_percentile_tier_payload(small_rows, small_meta, {'charts': [], 'scores': []},
+        small = build_percentile_tier_payload(small_rows, small_meta,
             {'charts': [chart('single-folder')], 'scores': [score('p', 'single-folder', 990000)]})
         self.assertIsNone(small['singles'][0]['estimatedDifficulty'])
         self.assertEqual(small['singles'][0]['evidenceStatus'], 'Unrated')

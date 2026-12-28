@@ -17,12 +17,12 @@ from captured_run_inputs import (
 from mix_registry import resolve_mix
 from official_scoring_sources import import_research_scoring_sources
 from pumbility_contract import (
-    combined_tier_blob_path, official_scoring_manifest_path, phoenix1_snapshot_path, recommendation_blob_path,
+    combined_tier_blob_path, official_scoring_manifest_path, TIER_CONTRACT, recommendation_blob_path,
 )
 from phoenix2_sync import sanitize_snapshot
 from production_tiers import PREFIX as TIER_PREFIX
 from tier_pipeline_checkpoints import write_checkpoint
-from tests.test_official_scoring_sources import A, NEW, OLD, chart, research
+from tests.test_official_scoring_sources import A, NEW, chart, research
 
 NOW = datetime(2026, 10, 26, tzinfo=timezone.utc)
 
@@ -45,29 +45,27 @@ class CapturedRunInputsTests(unittest.TestCase):
             self.manifest_hash = loaded["_manifestSha256"]
         job = self.jobs.get(self.job_id)
         job["officialSourceCapture"] = {"status": "completed", "manifestSha256": self.manifest_hash,
-            "sourceDates": {"Phoenix": OLD, "Phoenix2": NEW}, "boardCounts": {"Phoenix": 1, "Phoenix2": 1}}
+            "sourceDates": {"Phoenix2": NEW}, "boardCounts": {"Phoenix2": 1}}
         self.jobs.save(job)
         base = {"schemaVersion": 1, "generatedAtUtc": NOW.isoformat(),
             "players": [{"playerId": "private-player", "username": "Private player", "lastSyncedAtUtc": NOW.isoformat()}],
             "charts": [chart()], "scores": [{"playerId": "private-player", "chartId": A,
                 "score": 990000, "pumbility": 100, "isBroken": False, "plate": "FG"}]}
-        self.first = sanitize_snapshot({**base, "mix": "Phoenix"}, mix="phoenix1")
-        self.second = sanitize_snapshot({**base, "mix": "Phoenix2"}, mix="phoenix2")
-        self.store.put_json(phoenix1_snapshot_path(), self.first)
+        self.snapshot = sanitize_snapshot({**base, "mix": "Phoenix2"}, mix="phoenix2")
         snapshot = runtime._write_typed_checkpoint_snapshot(self.store, job_id=self.job_id,
-            mix_spec=self.spec, snapshot=self.second)
+            mix_spec=self.spec, snapshot=self.snapshot)
         typed = runtime._write_typed_frame_shards(blob_store=self.store, job_store=self.jobs,
             job_id=self.job_id, mix_spec=self.spec, lease_heartbeat=None,
             frames={name: pd.DataFrame([{"value": index}]) for index, name in enumerate(("baselines", "contributions", "chartResults"))})
-        self.payload = {"generatedAtUtc": NOW.isoformat(), "summary": {"method": "original"}}
+        self.payload = {"mix": self.spec.as_payload(), "generatedAtUtc": NOW.isoformat(), "summary": {"method": "original"}}
         prepared = runtime._save_combined_preparation(self.store, job_id=self.job_id, mix_spec=self.spec,
-            payload=self.payload, snapshot_reference=snapshot, model_charts=[], slopes={},
-            source_hashes={}, snapshot_hashes={"phoenix1": digest(self.first), "phoenix2": digest(self.second)},
+            payload=self.payload, snapshot_reference=snapshot, model_charts=[],
+            source_hashes={}, snapshot_hashes={"phoenix2": digest(self.snapshot)},
             input_sha256="original-inputs", source_guard={"flags": {}, "sources": {}})
-        identity = {"phoenix1": digest(self.first), "phoenix2": digest(self.second),
+        identity = {"tierContract": TIER_CONTRACT, "phoenix2": digest(self.snapshot),
                     "officialManifest": self.manifest_hash, "pipelineCode": "old-producer"}
         self.generation = digest(identity)
-        phase = write_checkpoint(self.store, {"policy": {"rules": []}}, stage="phase-inputs-provenance",
+        phase = write_checkpoint(self.store, {"tierContract": TIER_CONTRACT}, stage="phase-inputs-provenance",
             identity=digest({"generation": self.generation, "kind": "provenance"}))
         self.binary_path = phase["path"]
         self.store.put_json(f"{TIER_PREFIX}generations/{self.generation}/state.json", {
@@ -86,7 +84,7 @@ class CapturedRunInputsTests(unittest.TestCase):
     @staticmethod
     def context_loader(store, checkpoint):
         return {"sourceGuard": {}, "arguments": {"cross_level_clearing": True},
-                "policyHash": "captured-policy", "recipes": {"producer": "old-producer"}}
+                "tierContract": TIER_CONTRACT, "recipes": {"producer": "old-producer"}}
 
     def prepare(self, **overrides):
         return prepare_captured_run_inputs(self.store, self.jobs, source_job_id=self.job_id,
@@ -104,13 +102,13 @@ class CapturedRunInputsTests(unittest.TestCase):
             self.assertEqual(self.store.get_json(path), value)
         for path, value in binary_before.items():
             self.assertEqual(self.store.get_bytes(path), value)
-        self.assertEqual(bundle["phoenix1"], self.first)
-        self.assertEqual(bundle["phoenix2"], self.second)
+        self.assertEqual(set(bundle["sourceProvenance"]["sourceSnapshotHashes"]), {"phoenix2"})
+        self.assertEqual(bundle["phoenix2"], self.snapshot)
         self.assertEqual(bundle["rawOfficialManifest"], self.raw_manifest)
         self.assertEqual(bundle["sourceBinaryObjects"][self.binary_path], binary_before[self.binary_path])
         self.assertEqual(bundle["payload"], self.payload)
         self.assertEqual(bundle["typedFrames"]["contributions"], [{"value": 1}])
-        self.assertEqual(result["summary"]["sourceDates"], {"Phoenix": OLD, "Phoenix2": NEW})
+        self.assertEqual(result["summary"]["sourceDates"], {"Phoenix2": NEW})
         self.assertFalse(result["summary"]["upstreamRefreshed"])
         self.assertNotIn("private-player", json.dumps(result))
         self.assertNotIn("PLAYER#1234", json.dumps(result))
@@ -123,7 +121,7 @@ class CapturedRunInputsTests(unittest.TestCase):
             if not path.startswith(PREFIX):
                 self.store.binary_values.pop(path)
         bundle = load_captured_run_inputs(self.store, result["bundleId"])
-        self.assertEqual(bundle["phoenix2"], self.second)
+        self.assertEqual(bundle["phoenix2"], self.snapshot)
         self.assertEqual(bundle["officialManifest"]["_manifestSha256"], self.manifest_hash)
         self.assertEqual(bundle["rollback"]["tiers"], {"generation": "previous-tier"})
 
@@ -164,7 +162,7 @@ class CapturedRunInputsTests(unittest.TestCase):
             store.put_json(self.checkpoint_path, current)
             return self.context_loader(store, checkpoint)
         result = self.prepare(context_loader=progress)
-        self.assertEqual(load_captured_run_inputs(self.store, result["bundleId"])["phoenix2"], self.second)
+        self.assertEqual(load_captured_run_inputs(self.store, result["bundleId"])["phoenix2"], self.snapshot)
 
     def test_corrupt_bundle_or_transitive_copy_is_rejected(self):
         result = self.prepare()
@@ -209,11 +207,11 @@ class CapturedRunInputsTests(unittest.TestCase):
         self.assertNotIn("private-player", json.dumps(result))
 
     def test_prepared_cohort_metadata_and_verified_bytes_survive_source_cleanup(self):
-        fit_identity = {"boards": "captured-boards", "sourceBoards": "captured-sources",
+        fit_identity = {"boards": "captured-boards", "mix": "Phoenix2",
                         "target": 995000, "samples": 200, "seed": 20261017}
         cohort = {"goal": "sssplus", "source": "official", "mode": "Single", "identity": fit_identity}
         expected = digest({"generation": self.generation, **cohort})
-        payload = {"boards": {A: {"official-player": 999000}}, "sources": {"Phoenix2": {A: {"official-player": 999000}}}}
+        payload = {"boards": {A: {"official-player": 999000}}}
         cohort["inputs"] = write_checkpoint(self.store, payload, stage="cohort-inputs", identity=expected)
         path = f"{TIER_PREFIX}generations/{self.generation}/state.json"
         state = self.store.get_json(path)

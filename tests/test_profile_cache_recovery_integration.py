@@ -49,16 +49,15 @@ class ProfileCacheRecoveryIntegrationTests(unittest.TestCase):
                                         + i * 83.25 + (i % 7) * 20)
                                   for i in range(37))
         self.rows, self.metadata = base_records(charts)
-        self.first = {"charts": [], "scores": []}
-        self.second = {"charts": charts, "scores": scores}
+        self.snapshot = {"charts": charts, "scores": scores}
 
-    def build(self, store=None, second=None):
+    def build(self, store=None, snapshot=None):
         return build_percentile_tier_payload(
-            self.rows, self.metadata, self.first, second or self.second,
+            self.rows, self.metadata, snapshot or self.snapshot,
             generated_at_utc="2026-10-20T00:00:00Z", cache_store=store)
 
     def test_complete_cold_and_warm_payloads_match_uncached_exactly(self):
-        original = copy.deepcopy((self.rows, self.metadata, self.first, self.second))
+        original = copy.deepcopy((self.rows, self.metadata, self.snapshot))
         expected = self.build()
         store = CountingProfileStore()
         with patch("score_profile_cache.SHARD_COUNT", 4), \
@@ -75,17 +74,17 @@ class ProfileCacheRecoveryIntegrationTests(unittest.TestCase):
                 self.assertEqual(self.build(store), expected)
             self.assertEqual(store.writes, cold_writes)
             self.assertLessEqual(store.reads - cold_reads, 4)
-        self.assertEqual((self.rows, self.metadata, self.first, self.second), original)
+        self.assertEqual((self.rows, self.metadata, self.snapshot), original)
 
     def test_changed_score_resamples_only_its_chart_and_reprojects_other_profiles(self):
         store = CountingProfileStore()
         self.build(store)
-        changed = copy.deepcopy(self.second)
+        changed = copy.deepcopy(self.snapshot)
         changed["scores"][0]["score"] += 123.25
-        expected = self.build(second=changed)
+        expected = self.build(snapshot=changed)
         import numpy as np
         with patch("score_profile_cache.np.random.default_rng", wraps=np.random.default_rng) as rng:
-            self.assertEqual(self.build(store, second=changed), expected)
+            self.assertEqual(self.build(store, snapshot=changed), expected)
         self.assertEqual(rng.call_count, 1)
 
     def test_cache_transport_failures_preserve_entire_payload_and_open_circuit(self):

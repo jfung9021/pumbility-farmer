@@ -31,22 +31,21 @@ class LimitedStore(MemoryBlobStore):
 class GoalContextBudgetTests(unittest.TestCase):
     def test_large_raw_sources_are_pinned_once_and_compact_context_fits(self):
         rng = random.Random(44)
-        first, second = ({"opaque": rng.randbytes(32000).hex()} for _ in range(2))
-        catalog, policy, merged, prepared = context_fixture()[2:]
-        merged = {**merged, "_privateProvenance": {"opaque": rng.randbytes(32000).hex()}}
-        context = first, second, catalog, policy, merged, prepared
-        old_payload = {"first": first, "second": second, "catalog": catalog,
-                       "policy": policy.public(), "policySemanticSha256": policy.semantic_hash(),
+        snapshot = {"opaque": rng.randbytes(64000).hex()}
+        catalog, merged, prepared = context_fixture()[1:]
+        merged = {**merged, "boards": {"opaque": rng.randbytes(32000).hex()}}
+        context = snapshot, catalog, merged, prepared
+        old_payload = {"snapshot": snapshot, "catalog": catalog,
                        "merged": merged, "prepared": prepared}
         limit = 90000
         encoded = json.dumps(old_payload, sort_keys=True, separators=(",", ":")).encode()
         self.assertGreater(len(gzip.compress(encoded, mtime=0)), limit)
         store = LimitedStore(limit)
-        pinned = tiers.pin_tier_publication_inputs(store, first=first, second=second,
+        pinned = tiers.pin_tier_publication_inputs(store, snapshot=snapshot,
             manifest={}, records=[], metadata={}, generated_at_utc="2026-10-20T00:00:00Z")
         for source in ("official", "submitted"):
             for mode, _ in tiers.MODES:
-                boards, _, identity = tiers.cohort(prepared, "ss", source, mode)
+                boards, identity = tiers.cohort(prepared, "ss", source, mode)
                 store.put_json(tiers.fit_path(identity), {"identity": identity, "fit": fit_for(boards, SS.score)})
         artifact = {"schemaVersion": 1, "goal": "ss", "targetConfig": SS.public(), "charts": {}, "method": {}}
         with patch("production_tiers.load_context", return_value=context), \
@@ -59,12 +58,11 @@ class GoalContextBudgetTests(unittest.TestCase):
         self.assertEqual(len(store.context_uploads), 1)
         size, captured = store.context_uploads[0]
         self.assertLess(size, limit)
-        self.assertNotIn("first", captured)
-        self.assertNotIn("second", captured)
+        self.assertNotIn("snapshot", captured)
         self.assertEqual(captured["merged"], {"manifestSha256": merged["manifestSha256"]})
         self.assertEqual(captured["prepared"], prepared)
         self.assertEqual(builder.call_args.kwargs["source_hashes"], {
-            "phoenix1": tiers.digest(first), "phoenix2": tiers.digest(second)})
+            "phoenix2": tiers.digest(snapshot)})
         self.assertFalse(any(path.endswith("/public.json") for path in store.values))
 
 

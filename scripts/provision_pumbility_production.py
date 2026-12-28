@@ -178,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["PUMBILITY_SUPABASE_SERVICE_ROLE_KEY"] = service_key
         os.environ["PUMBILITY_STORAGE_BUCKET"] = "pumbility-artifacts"
         os.environ["PUMBILITY_PRODUCTION_CONFIRMATION"] = (
-            f"BACKFILL {PROJECT_REF} 20260813010000"
+            f"BACKFILL {PROJECT_REF} 20261228010000"
         )
 
         if not args.reconcile_only and not args.populate_shadow:

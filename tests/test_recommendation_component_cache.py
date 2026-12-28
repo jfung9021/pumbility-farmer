@@ -4,47 +4,39 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import pandas as pd
-
 from analysis_runtime import MemoryBlobStore
 from general_pumbility import GeneralPumbilityModel
-from piu_recommendations import (
-    ScoreResponseModel, fit_score_response_model_mode_from_frames,
-)
 from recommendation_component_cache import (
-    PREFIX, canonical_digest, load_mode, mode_input_identity, save_mode,
+    PREFIX, canonical_digest, general_mode_input_identity, load_mode, save_mode,
 )
 from recommendation_refresh import build_recommendation_model_artifacts, build_recommendation_score_mode_artifact
 from tests import test_recommendations as recommendation_tests
 
 
-def training_frames():
-    charts, estimates = [], []
-    for chart_type, prefix in (("Single", "s"), ("Double", "d")):
-        for index in range(32):
-            row = {"chartId": f"{prefix}{index}", "songName": f"{prefix}{index}",
-                   "type": chart_type, "level": 18 + index % 4}
-            charts.append(row)
-            estimates.append({**row, "estimatedDifficulty": 18.2 + index % 4})
-    def scores(source):
-        return pd.DataFrame([{"playerId": f"{source}-{player}", "chartId": row["chartId"],
-                              "pumbility": 420.0 - index - player,
-                              "score": 985000 - 500 * index - 100 * player, "plate": "Fair Game"}
-                             for player in range(6) for index, row in enumerate(charts)])
-    return scores("p1"), pd.DataFrame(charts), scores("p2"), estimates
-
-
 class RecommendationComponentCacheTests(unittest.TestCase):
     def setUp(self):
         self.store = MemoryBlobStore()
-        self.frames = training_frames()
+        self.snapshot = {
+            "mix": "Phoenix2",
+            "charts": [
+                {"id": "s0", "type": "Single", "level": 18},
+                {"id": "d0", "type": "Double", "level": 20},
+            ],
+            "scores": [
+                {"playerId": "player", "chartId": chart, "pumbility": 420,
+                 "score": 985000, "plate": "Fair Game"} for chart in ("s0", "d0")
+            ],
+        }
 
-    def identity(self, frames=None, mode="Single"):
-        return mode_input_identity(*(frames or self.frames), mode)
+    def identity(self, snapshot=None, mode="Single"):
+        return general_mode_input_identity(snapshot or self.snapshot, mode)
+
+    def model(self):
+        model = GeneralPumbilityModel.from_snapshot(self.snapshot, mode_types=("Single",))
+        return model, model.metadata
 
     def test_persisted_mode_is_exact_across_new_process_and_partial_upload(self):
-        p1, catalog, p2, charts = self.frames
-        model, metadata = fit_score_response_model_mode_from_frames(p1, catalog, p2, charts, "Single")
+        model, metadata = self.model()
         payload = model.to_npz_bytes()
         identity = self.identity()
         self.assertIsNone(load_mode(self.store, identity))
@@ -59,38 +51,33 @@ class RecommendationComponentCacheTests(unittest.TestCase):
         actual, actual_metadata = load_mode(restored_store, identity)
         self.assertEqual(actual, payload)
         self.assertEqual(actual_metadata, metadata)
-        self.assertEqual(ScoreResponseModel.from_npz_bytes(actual).to_payload(), model.to_payload())
+        self.assertEqual(GeneralPumbilityModel.from_npz_bytes(actual).to_npz_bytes(), payload)
 
-    def test_mode_invalidation_is_local_and_exact(self):
+    def test_mode_invalidation_covers_the_shared_score_support_index(self):
         first = self.identity()
-        frames = copy.deepcopy(self.frames)
-        p1, catalog, p2, charts = frames
-        p2.loc[p2["chartId"] == "d0", "score"] += 1
-        self.assertEqual(self.identity(frames), first)
-        self.assertNotEqual(self.identity(frames, "Double"), self.identity(mode="Double"))
-        for change in ("score", "pumbility", "plate", "removed-player", "catalog", "estimate", "code"):
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["scores"][1]["score"] += 1
+        self.assertNotEqual(self.identity(snapshot), first)
+        self.assertNotEqual(self.identity(snapshot, "Double"), self.identity(mode="Double"))
+        for change in ("score", "pumbility", "plate", "removed-player", "catalog", "code"):
             with self.subTest(change=change):
-                frames = copy.deepcopy(self.frames)
-                p1, catalog, p2, charts = frames
+                snapshot = copy.deepcopy(self.snapshot)
                 if change in ("score", "pumbility"):
-                    p2[change] = p2[change].astype(float)
-                    p2.loc[0, change] += 0.0000000001
+                    snapshot["scores"][0][change] += 0.0000000001
                 elif change == "plate":
-                    p2.loc[0, "plate"] = "Perfect Game"
+                    snapshot["scores"][0]["plate"] = "Perfect Game"
                 elif change == "removed-player":
-                    p2.drop(index=p2[p2["playerId"] == "p2-0"].index, inplace=True)
+                    snapshot["scores"] = []
                 elif change == "catalog":
-                    catalog.loc[0, "level"] += 1
-                elif change == "estimate":
-                    charts[0]["estimatedDifficulty"] += 1e-12
+                    snapshot["charts"][0]["level"] += 1
                 if change == "code":
                     with patch("recommendation_component_cache.computation_code_identity", return_value="new-code"):
-                        self.assertNotEqual(self.identity(frames), first)
+                        self.assertNotEqual(self.identity(snapshot), first)
                 else:
-                    self.assertNotEqual(self.identity(frames), first)
+                    self.assertNotEqual(self.identity(snapshot), first)
 
-    def test_corrupt_npz_metadata_and_wrong_fold_are_rejected(self):
-        model, metadata = fit_score_response_model_mode_from_frames(*self.frames, "Single")
+    def test_corrupt_npz_metadata_and_wrong_policy_are_rejected(self):
+        model, metadata = self.model()
         identity, payload = self.identity(), model.to_npz_bytes()
         save_mode(self.store, identity, payload, metadata)
         marker_path = PREFIX + "modes/" + canonical_digest(identity) + ".json"
@@ -100,36 +87,35 @@ class RecommendationComponentCacheTests(unittest.TestCase):
             load_mode(self.store, identity)
         save_mode(self.store, identity, payload, metadata)
         changed = self.store.get_json(marker_path)
-        changed["metadata"]["crossfitFolds"] = 99
+        changed["metadata"]["minimumPeers"] = 99
         self.store.put_json(marker_path, changed)
         with self.assertRaisesRegex(ValueError, "identity"):
             load_mode(self.store, identity)
         changed["metadataSha256"] = canonical_digest(changed["metadata"])
         self.store.put_json(marker_path, changed)
-        with self.assertRaisesRegex(ValueError, "folds"):
+        with self.assertRaisesRegex(ValueError, "metadata"):
             load_mode(self.store, identity)
 
     def test_builder_reuses_modes_despite_new_sync_times_and_preserves_numerical_bytes(self):
         fixture = recommendation_tests.PlayerRecommendationTests()
         fixture.setUp()
         first = copy.deepcopy(fixture.snapshot)
-        p1 = copy.deepcopy(first)
         kwargs = {"combined_charts": fixture.combined, "chart_type": "Single", "component_store": self.store}
-        expected = build_recommendation_score_mode_artifact(p1, first, **kwargs)
+        expected = build_recommendation_score_mode_artifact(first, **kwargs)
         first["generatedAtUtc"] = "2026-10-20T00:00:00Z"
         for player in first["players"]:
             player["lastSyncedAtUtc"] = first["generatedAtUtc"]
             player["username"] = "changed-label"
         with patch("recommendation_refresh.GeneralPumbilityModel.from_snapshot",
                    side_effect=AssertionError("unchanged mode was fitted again")):
-            actual = build_recommendation_score_mode_artifact(copy.deepcopy(p1), first, **kwargs)
+            actual = build_recommendation_score_mode_artifact(first, **kwargs)
         self.assertEqual(actual, expected)
 
     def test_optional_corrupt_cache_rebuilds_but_storage_errors_propagate(self):
         fixture = recommendation_tests.PlayerRecommendationTests()
         fixture.setUp()
         def build():
-            return build_recommendation_score_mode_artifact(copy.deepcopy(fixture.snapshot),
+            return build_recommendation_score_mode_artifact(
                 copy.deepcopy(fixture.snapshot), combined_charts=fixture.combined,
                 chart_type="Single", component_store=self.store)
         expected = build()
@@ -149,7 +135,7 @@ class RecommendationComponentCacheTests(unittest.TestCase):
 
     def test_backend_optional_artifact_integrity_errors_are_misses(self):
         from pumbility_store import PumbilityArtifactIntegrityError
-        model, metadata = fit_score_response_model_mode_from_frames(*self.frames, "Single")
+        model, metadata = self.model()
         identity = self.identity()
         save_mode(self.store, identity, model.to_npz_bytes(), metadata)
         with patch.object(self.store, "get_json", side_effect=PumbilityArtifactIntegrityError(
@@ -169,8 +155,8 @@ class RecommendationComponentCacheTests(unittest.TestCase):
         fixture = recommendation_tests.PlayerRecommendationTests()
         fixture.setUp()
         def build(snapshot, generation, at, **extra):
-            return build_recommendation_model_artifacts(copy.deepcopy(fixture.snapshot), snapshot,
-                combined_charts=fixture.combined, phoenix2_slopes={"singles": 10.0},
+            return build_recommendation_model_artifacts(
+                snapshot, combined_charts=fixture.combined,
                 generation_key=generation, generated_at_utc=at, component_store=self.store, **extra)
         first = build(fixture.snapshot, "first", "2026-10-19T00:00:00Z")
         snapshot = copy.deepcopy(fixture.snapshot)

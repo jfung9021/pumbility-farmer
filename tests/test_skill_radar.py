@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from api.skill_radar import router
-from pumbility_contract import (combined_tier_blob_path, recommendation_blob_path,
+from pumbility_contract import (TIER_MIX, TIER_CONTRACT, combined_tier_blob_path, recommendation_blob_path,
     recommendation_phoenix2_shard_path, recommendation_player_state_path)
 from skill_radar import (aggregate_bpm_progression, bpm_bucket, build_skill_radar,
     build_suggestion_catalog, calculate_phoenix2_pumbility, reference_equivalent_level,
@@ -34,7 +34,7 @@ def score(cid, **overrides):
 
 
 def tiers_for(charts, ratings=None):
-    result = {"generatedAtUtc": STAMP, "singles": [], "doubles": []}
+    result = {"mix": TIER_MIX, "tierContract": TIER_CONTRACT, "generatedAtUtc": STAMP, "singles": [], "doubles": []}
     for index, row in enumerate(charts):
         mode = "singles" if row["type"] == "Single" else "doubles"
         result[mode].append({**row, "chartId": row["id"], "difficulty": ("S" if mode == "singles" else "D")+str(row["level"]),
@@ -433,7 +433,8 @@ class RadarPolicyTests(unittest.TestCase):
 class Store:
     def __init__(self):
         self.charts=[chart(str(i),level=12) for i in range(5)]+[chart("rated",level=16)]
-        self.values={recommendation_blob_path():{"generationKey":"daily","players":[{
+        self.values={recommendation_blob_path():{"schemaVersion":31, "storageSchemaVersion":4, "modelArtifactSchemaVersion":10,
+            "method":{"mix":"Phoenix2"},"generationKey":"daily","players":[{
             "playerKey":KEY,"internalPlayerId":"private-player","inputShard":0,"displayName":"PLAYER","username":"PLAYER"}]},
             recommendation_phoenix2_shard_path("daily",0):{"players":[{"playerId":"private-player",
                 "lastSyncedAtUtc":STAMP,"scores":[score(str(i),pumbility=296.4) for i in range(5)]}]},

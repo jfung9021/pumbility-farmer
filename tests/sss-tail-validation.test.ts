@@ -4,7 +4,7 @@ import test from "node:test";
 import { compactTierPayload, tierChartDetails } from "../lib/tier-browser-payload.ts";
 import { hasMidpointCompression } from "../lib/tier-postprocessing.ts";
 import { resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { hasScoringGoalVariants, projectScoringGoal, scoringGoalFromSearchParams, scoringTargetForPayload } from "../lib/scoring-variants.ts";
 import { hasLimitedTierData } from "../lib/tier-metrics.ts";
 import { validateScoringGoalsPayload } from "../lib/scoring-goals-validation.ts";
@@ -158,5 +158,5 @@ test("SSS tail projection preserves selected-goal warnings at nine and ten valid
 test("schema59 privacy validation checks tail baselines before recovering historical data", () => {
   const { candidate } = fixture();
   Object.assign(candidate.singles[0].sssTailBaseline!.scoring as ScoringVariant & Obj, { gameTag: "private" });
-  assert.throws(() => validateLocalAnalysisPayload(candidate, "combined"), /private/);
+  assert.throws(() => validateLocalTierPayload(candidate), /private/);
 });

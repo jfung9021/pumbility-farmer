@@ -8,7 +8,6 @@ import analysis_runtime as runtime
 from captured_run_inputs import load_captured_run_inputs
 from captured_run_runtime import CapturedAdoptionPending, adopt_captured_run_checkpoint
 from mix_registry import resolve_mix
-from tier_pipeline_checkpoints import write_checkpoint
 from tests import test_captured_run_inputs as input_fixtures
 
 NOW = input_fixtures.NOW
@@ -34,8 +33,7 @@ class CapturedAdoptionBudgetTests(unittest.TestCase):
 
     def test_expired_budget_saves_empty_cursor_without_rows_or_main_checkpoint(self):
         with patch("analysis_budget.work_budget_available", return_value=False), \
-             patch.object(self.store, "put_json", wraps=self.store.put_json) as writes, \
-             patch("target_fit_cache.adopt_reviewed_retained_components", side_effect=AssertionError("No fit adoption after deadline")):
+             patch.object(self.store, "put_json", wraps=self.store.put_json) as writes:
             with self.assertRaises(CapturedAdoptionPending) as pending:
                 self.adopt()
         self.assertEqual((pending.exception.completed, pending.exception.total), (0, 4))
@@ -89,16 +87,17 @@ class CapturedAdoptionBudgetTests(unittest.TestCase):
             self.adopt()
         self.assertFalse(any(call.args[0] == first for call in writes.call_args_list))
 
-    def test_completed_compatibility_adoption_is_not_repeated_on_continuation(self):
-        item = {"goal": "sssplus", "source": "official", "mode": "Single", "identity": {"target": 995000}}
-        item["inputs"] = write_checkpoint(self.store, {"boards": {}, "sources": {}}, stage="cohort-inputs", identity="verified-cohort")
-        self.bundle["sourceGeneration"]["preparedFitInputs"] = [item]
-        with patch("target_fit_cache.adopt_reviewed_retained_components", return_value={"adopted": True}) as adopt:
-            with self.assertRaises(CapturedAdoptionPending) as pending:
-                self.adopt(max_units=1)
-            self.assertEqual(pending.exception.completed, 1)
-            self.adopt(max_units=4)
-        adopt.assert_called_once()
+    def test_only_rows_and_snapshot_consume_the_adoption_budget(self):
+        self.bundle["sourceGeneration"]["preparedFitInputs"] = [
+            {"goal": "sssplus", "source": "official", "mode": "Single"},
+        ]
+        with self.assertRaises(CapturedAdoptionPending) as pending:
+            self.adopt(max_units=1)
+        self.assertEqual((pending.exception.completed, pending.exception.total), (1, 4))
+        cursor = self.store.get_json(self.cursor)
+        self.assertEqual(len(cursor["shards"]["baselines"]), 1)
+        self.assertEqual(self.adopt(max_units=3)["snapshot"]["pathname"],
+                         runtime.typed_checkpoint_snapshot_path(self.job_id))
 
     def test_snapshot_interruption_resumes_orphan_without_recopied_snapshot(self):
         with self.assertRaises(CapturedAdoptionPending) as pending:

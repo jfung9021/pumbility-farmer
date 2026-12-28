@@ -337,32 +337,34 @@ function Assert-OverallDifficultyOptions([object[]]$Options) {
     }
 }
 
-function Assert-StandardRecommendationWindow(
-    [string]$Mode,
-    [object]$ModePayload
-) {
+function Get-StandardCandidatePool([string]$Mode, [object]$ModePayload) {
     $eligible = [bool](Get-PropertyValue $ModePayload "eligible")
-    $ratingValue = Get-PropertyValue $ModePayload "scoringRating"
-    if (-not $eligible -or $null -eq $ratingValue) {
-        return $null
-    }
-    $baseLevel = [int][Math]::Floor([double]$ratingValue)
-    $minimumLevel = [Math]::Max(16, $baseLevel - 2)
-    $maximumLevel = $baseLevel + 2
     $expectedType = if ($Mode -eq "singles") { "Single" } else { "Double" }
-    foreach ($collectionName in @("topRecommendations", "filterCandidates")) {
+    $pool = @{}
+    foreach ($collectionName in @("filterCandidates", "topRecommendations")) {
         foreach ($chart in @(Get-PropertyValue $ModePayload $collectionName)) {
-            $chartType = [string](Get-PropertyValue $chart "type")
-            $chartLevel = [int](Get-PropertyValue $chart "level")
-            if ($chartType -ne $expectedType -or $chartLevel -lt $minimumLevel -or $chartLevel -gt $maximumLevel) {
-                throw "The $Mode response included a recommendation outside its official-level window."
+            if ($null -eq $chart) { continue }
+            $id = [string](Get-PropertyValue $chart "chartId")
+            $level = [int](Get-PropertyValue $chart "level")
+            if (-not $eligible -or -not $id -or $level -lt 16 -or
+                (Get-PropertyValue $chart "type") -ne $expectedType -or
+                (Get-PropertyValue $chart "sourceMode") -ne $Mode -or
+                (Get-PropertyValue $chart "scoreProjectionSource") -ne "piuscores-peer-median" -or
+                [double](Get-PropertyValue $chart "projectedGain") -le 0) {
+                throw "The $Mode response contains an invalid peer recommendation."
+            }
+            if ($collectionName -eq "filterCandidates") {
+                if ($pool.ContainsKey($id)) { throw "Duplicate recommendation in $Mode." }
+                $pool[$id] = $level
+            } elseif ($pool[$id] -ne $level) {
+                throw "The $Mode top recommendations differ from the candidate pool."
             }
         }
     }
-    return [pscustomobject]@{
-        minimum = $minimumLevel
-        maximum = $maximumLevel
+    if ($pool.Count -ne [int](Get-PropertyValue $ModePayload "filterCandidateCount")) {
+        throw "The $Mode response has an inconsistent candidate count."
     }
+    return $pool
 }
 
 function Assert-TierWhatIfContract([object]$TierPayload) {
@@ -516,16 +518,17 @@ $tierList = Invoke-DeploymentRequest `
     -RequestLabel "tier-list API" `
     -ParseJson
 Assert-Status $tierList @(200) "tier-list API"
-Assert-ResponseWithinLimit $tierList "tier-list API"
+# Check the compressed transfer and the decoded list independently, as in tier_public.py.
+if ($tierList.WireBytes -gt 4000000 -or $tierList.BodyBytes -gt 12000000) {
+    throw "The tier-list API exceeded its compressed or decoded size budget."
+}
 $tierSchemaVersion = [int](Get-PropertyValue $tierList.Payload "schemaVersion")
-if ($tierSchemaVersion -ne 11 -and (
-    -not [string]::IsNullOrWhiteSpace($AnalysisJobId) -or $tierSchemaVersion -ne 10
-)) {
-    throw "The tier-list API did not return a compatible combined-tier contract."
+if ($tierSchemaVersion -ne 162 -or (Get-PropertyValue $tierList.Payload "tierContract") -ne "phoenix2-tiers-v1") {
+    throw "The active tier contract is incompatible."
 }
 $tierMix = Get-PropertyValue $tierList.Payload "mix"
-if ([string](Get-PropertyValue $tierMix "key") -ne "combined") {
-    throw "The tier-list API did not return the combined mix."
+if ((Get-PropertyValue $tierMix "key") -ne "phoenix2" -or (Get-PropertyValue $tierMix "apiValue") -ne "Phoenix2") {
+    throw "The tier list has invalid Phoenix 2 metadata."
 }
 $tierModes = @("singles", "doubles", "coop")
 foreach ($tierMode in $tierModes) {
@@ -714,7 +717,7 @@ if (-not (Test-CurrentAnalysisRecommendation $cachedOverall $analysisJob)) {
 }
 
 $modeShapes = [Collections.Generic.List[object]]::new()
-$standardModeRanges = @{}
+$sourcePools = @{}
 $overallMode = Get-ModePayload $cachedOverall.Payload "overall"
 $overallProperties = @($overallMode.PSObject.Properties.Name)
 if ($overallProperties -contains "filterCandidates") {
@@ -750,36 +753,29 @@ foreach ($mode in @("singles", "doubles", "coop")) {
     }
     Assert-ResponseWithinLimit $response "$mode recommendation"
     if ($mode -in @("singles", "doubles")) {
-        $modeRange = Assert-StandardRecommendationWindow $mode $modePayload
-        if ($null -ne $modeRange) {
-            $standardModeRanges[$mode] = $modeRange
-        }
+        $sourcePools[$mode] = Get-StandardCandidatePool $mode $modePayload
     }
     $modeShapes.Add($modeShape)
 }
 
-foreach ($difficultyOption in $difficultyOptions) {
-    $option = [string]$difficultyOption
-    $modeKey = if ($option.StartsWith("S")) { "singles" } else { "doubles" }
-    if (-not $standardModeRanges.ContainsKey($modeKey)) {
-        throw "Overall exposed a difficulty for an ineligible source mode."
-    }
-    $optionLevel = [int]$option.Substring(1)
-    $modeRange = $standardModeRanges[$modeKey]
-    if ($optionLevel -lt $modeRange.minimum -or $optionLevel -gt $modeRange.maximum) {
-        throw "Overall exposed a difficulty outside its source mode's official-level window."
+# Overall has its own gain cutoff. Every option must have a matching source candidate.
+$expectedOptions = @{}
+foreach ($modeKey in $sourcePools.Keys) {
+    $prefix = if ($modeKey -eq "singles") { "S" } else { "D" }
+    foreach ($level in $sourcePools[$modeKey].Values) { $expectedOptions["$prefix$level"] = $true }
+}
+foreach ($option in $difficultyOptions) {
+    if (-not $expectedOptions.ContainsKey([string]$option)) {
+        throw "Overall exposed a difficulty absent from both source pools."
     }
 }
 foreach ($chart in @(Get-PropertyValue $overallMode "topRecommendations")) {
-    $chartType = [string](Get-PropertyValue $chart "type")
-    $modeKey = if ($chartType -eq "Single") { "singles" } elseif ($chartType -eq "Double") { "doubles" } else { "" }
-    if (-not $standardModeRanges.ContainsKey($modeKey)) {
-        throw "Overall included a recommendation without an eligible source mode."
-    }
-    $chartLevel = [int](Get-PropertyValue $chart "level")
-    $modeRange = $standardModeRanges[$modeKey]
-    if ($chartLevel -lt $modeRange.minimum -or $chartLevel -gt $modeRange.maximum) {
-        throw "Overall included a recommendation outside its source mode's official-level window."
+    if ($null -eq $chart) { continue }
+    $modeKey = [string](Get-PropertyValue $chart "sourceMode")
+    $chartId = [string](Get-PropertyValue $chart "chartId")
+    $level = [int](Get-PropertyValue $chart "level")
+    if (-not $sourcePools.ContainsKey($modeKey) -or $sourcePools[$modeKey][$chartId] -ne $level) {
+        throw "Overall included a recommendation outside its source pool."
     }
 }
 
@@ -846,6 +842,10 @@ foreach ($difficultyOption in $difficultyOptions) {
         $overallSliceMaximumWireBytes,
         $overallSlice.WireBytes
     )
+}
+
+if ($overallSliceCandidateCount -ne [int](Get-PropertyValue $overallMode "filterCandidateCount")) {
+    throw "The Overall difficulty slices did not cover its candidate pool."
 }
 
 $invalidDifficulty = Invoke-DeploymentRequest `

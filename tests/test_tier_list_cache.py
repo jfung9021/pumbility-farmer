@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from api.tier_list import router
 from analysis_runtime import MemoryBlobStore
-from pumbility_contract import combined_tier_blob_path
+from pumbility_contract import combined_tier_blob_path, TIER_CONTRACT, TIER_MIX
 
 
 class TierListCacheTests(unittest.TestCase):
@@ -17,6 +17,7 @@ class TierListCacheTests(unittest.TestCase):
         self.client = TestClient(app)
         self.store = MemoryBlobStore()
         self.store.put_json(combined_tier_blob_path(), {
+            "mix": TIER_MIX, "tierContract": TIER_CONTRACT,
             "generatedAtUtc": "2026-10-25T00:00:00Z",
             "summary": {"method": {}}, "singles": [], "doubles": [], "coop": [],
         })
@@ -33,6 +34,7 @@ class TierListCacheTests(unittest.TestCase):
         with patch("api.tier_list.PrivateBlobStore", return_value=self.store):
             first = self.client.get("/api/tier-list?bpmPolicy=focal-v1")
             self.store.put_json(combined_tier_blob_path(), {
+                "mix": TIER_MIX, "tierContract": TIER_CONTRACT,
                 "generatedAtUtc": "2026-10-25T01:00:00Z", "summary": {"method": {}},
                 "singles": [], "doubles": [], "coop": [],
             })

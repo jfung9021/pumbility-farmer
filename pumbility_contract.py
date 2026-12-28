@@ -12,18 +12,21 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
+from mix_registry import PHOENIX2
 from phoenix2_sync import parse_utc, utc_now
 
 
 SCRIPT_VERSION = "6.26.0-midpoint-width-75"
 HYBRID_TIER_SCRIPT_VERSION = "6.26.0-hybrid-width-75"
+TIER_CONTRACT = "phoenix2-tiers-v1"
+TIER_MIX = PHOENIX2.as_payload()
 PHOENIX2_MINIMUM_ANALYSIS_SCORES = 50
 CLEARING_TIER_MINIMUM_SCORE_RECORDS = 100
 
 PLAYER_REFRESH_FRESHNESS = timedelta(seconds=60)
-RECOMMENDATION_SCHEMA_VERSION = 30
-MODEL_ARTIFACT_SCHEMA_VERSION = 9
-PLAYER_REFRESH_STORAGE_SCHEMA_VERSION = 3
+RECOMMENDATION_SCHEMA_VERSION = 31
+MODEL_ARTIFACT_SCHEMA_VERSION = 10
+PLAYER_REFRESH_STORAGE_SCHEMA_VERSION = 4
 COMBINED_TIER_SCHEMA_VERSION = 26
 OFFICIAL_TIER_SCHEMA_VERSION = 41
 CROSS_LEVEL_TIER_SCHEMA_VERSION = 42
@@ -40,7 +43,7 @@ def cross_level_clearing_method_identity() -> dict[str, Any]:
         "skillMethod": {"version": 2, "topClearCount": 30,
                         "minimumScoreRecords": CLEARING_TIER_MINIMUM_SCORE_RECORDS,
                         "minimumUniqueClears": 30, "difficultyBasis": "current-official-level",
-                        "scope": "same-mode-current-catalog", "recordDeduplication": "account-chart-across-mixes"},
+                        "scope": "same-mode-current-catalog", "recordDeduplication": "account-chart"},
         "percentile": .10, "percentileMethod": "linear",
         "calibrationMethod": "median-anchored-piecewise-linear", "calibrationVersion": 1,
         "referenceMinimumClearers": 20, "referenceMinimumCharts": 5,
@@ -71,19 +74,14 @@ def official_tier_snapshot_path() -> str:
 
 
 def official_scoring_manifest_path() -> str:
-    """Private identity-retaining dual-mix Scoring evidence, separate from Clearing."""
-    return "analysis/private/official/scoring/manifest.json"
-
-
-def phoenix_scoring_archive_path() -> str:
-    """Permanent private Phoenix 1 official evidence, never refreshed upstream."""
-    return "analysis/private/official/scoring/phoenix-static.json"
+    """Private identity-retaining Phoenix 2 Scoring evidence, separate from Clearing."""
+    return "analysis/private/official/scoring/phoenix2/manifest.json"
 
 
 def scoring_method_identity() -> dict[str, Any]:
     return {
         "version": 1,
-        "population": "combined",
+        "population": "phoenix2",
         "calibration": "original-residual-centering",
     }
 
@@ -92,7 +90,7 @@ def scoring_tier_method_identity() -> dict[str, Any]:
     """Public tier identity; player scoring skill and recommendations stay separate."""
     return {
         "version": 2,
-        "population": "combined",
+        "population": "phoenix2",
         "calibration": "folder-scaled-score-profile",
         "percentiles": [0.50, 0.75, 0.90],
         "profileWeights": [1, 1, 2],
@@ -101,28 +99,15 @@ def scoring_tier_method_identity() -> dict[str, Any]:
 
 
 def recommendation_blob_path() -> str:
-    return "analysis/recommendations/latest.json"
+    return "analysis/recommendations/phoenix2/latest.json"
 
 
 def recommendation_generation_key(job_id: object) -> str:
-    return hashlib.sha256(str(job_id).encode("utf-8")).hexdigest()[:20]
-
-
-def recommendation_shard_prefix(generation_key: object | None = None) -> str:
-    base = "analysis/recommendations/generations/"
-    return base if generation_key is None else f"{base}{generation_key}/shards/"
-
-
-def recommendation_shard_path(generation_key: object, shard: int) -> str:
-    return f"{recommendation_shard_prefix(generation_key)}{int(shard):04d}.json"
+    return hashlib.sha256(f"phoenix2-v4:{job_id}".encode("utf-8")).hexdigest()[:20]
 
 
 def combined_tier_blob_path() -> str:
-    return "analysis/combined/latest.json"
-
-
-def phoenix1_snapshot_path() -> str:
-    return "analysis/private/phoenix1.json"
+    return "analysis/tiers/phoenix2/latest.json"
 
 
 def recommendation_model_path(generation_key: str) -> str:
@@ -137,13 +122,6 @@ def recommendation_index_path(generation_key: str) -> str:
     return f"analysis/recommendations/indexes/{generation_key}.json"
 
 
-def recommendation_phoenix1_shard_path(generation_key: str, shard: int) -> str:
-    return (
-        f"analysis/private/recommendation-inputs/{generation_key}/phoenix1/"
-        f"{int(shard):04d}.json"
-    )
-
-
 def recommendation_phoenix2_shard_path(generation_key: str, shard: int) -> str:
     return (
         f"analysis/private/recommendation-inputs/{generation_key}/phoenix2/"
@@ -152,11 +130,11 @@ def recommendation_phoenix2_shard_path(generation_key: str, shard: int) -> str:
 
 
 def recommendation_player_state_path(player_key: str) -> str:
-    return f"analysis/private/recommendation-player-state/{player_key}.json"
+    return f"analysis/private/recommendation-player-state/phoenix2/{player_key}.json"
 
 
 def recommendation_player_path(player_key: str) -> str:
-    return f"analysis/recommendations/players/{player_key}.json"
+    return f"analysis/recommendations/players/phoenix2/{player_key}.json"
 
 
 def player_refresh_job_id(player_key: str, now: datetime | None = None) -> str:
@@ -172,9 +150,9 @@ def player_refresh_enabled(index: Mapping[str, Any]) -> bool:
     return (
         configured in {"1", "true", "yes", "on"}
         and bool(index.get("refreshSupported"))
-        and int(index.get("schemaVersion") or 0) >= RECOMMENDATION_SCHEMA_VERSION
+        and int(index.get("schemaVersion") or 0) == RECOMMENDATION_SCHEMA_VERSION
         and int(index.get("storageSchemaVersion") or 0)
-        >= PLAYER_REFRESH_STORAGE_SCHEMA_VERSION
+        == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION
     )
 
 
@@ -246,3 +224,16 @@ def with_staleness(
     if index.get("sourceCheckedAtUtc"):
         value["currentSourceCheckedAtUtc"] = index["sourceCheckedAtUtc"]
     return value
+
+
+def require_current_tiers(payload: Mapping[str, Any]) -> None:
+    if payload.get("tierContract") != TIER_CONTRACT or payload.get("mix") != TIER_MIX:
+        raise ValueError("A fresh Phoenix 2 tier generation is required.")
+
+
+def require_current_index(index: Mapping[str, Any]) -> None:
+    if (index.get("schemaVersion") != RECOMMENDATION_SCHEMA_VERSION
+            or index.get("storageSchemaVersion") != PLAYER_REFRESH_STORAGE_SCHEMA_VERSION
+            or index.get("modelArtifactSchemaVersion") != MODEL_ARTIFACT_SCHEMA_VERSION
+            or index.get("method", {}).get("mix") != "Phoenix2"):
+        raise ValueError("A fresh Phoenix 2 recommendation model is required.")

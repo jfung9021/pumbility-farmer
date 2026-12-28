@@ -10,7 +10,6 @@ from phoenix2_sync import (
     analyzer_input,
     merge_best_scores,
     sanitize_snapshot,
-    synchronize_mix_snapshot,
     synchronize_phoenix2_snapshot,
 )
 from piu_misgrade_analyzer import PiuScoresClient, SharedRequestLimiter
@@ -81,44 +80,31 @@ class FakeClient:
 
 
 class Phoenix2SyncTests(unittest.TestCase):
-    def test_phoenix1_uses_exact_upstream_mix_and_retains_metadata(self) -> None:
-        client = FakeClient(
-            ["player"],
-            [chart("phoenix-chart")],
-            {"player": [score("player", "phoenix-chart", 500)]},
-        )
-        snapshot, staging = synchronize_mix_snapshot(
-            client,
-            None,
-            job_id="phoenix1-job",
-            mix="phoenix1",
-            now=lambda: FIXED_NOW,
-        )
-        mix_params = [
-            params["mix"]
-            for path, params in client.calls
-            if path in {"api/v2/charts", "api/v2/songs"} or path.endswith("/scores")
-        ]
-        self.assertEqual(mix_params, ["Phoenix", "Phoenix", "Phoenix"])
-        self.assertEqual(snapshot["mix"], "Phoenix")
-        self.assertEqual(staging["mix"], "Phoenix")
+    def test_unsupported_mixes_rejected_before_network_and_row_sanitization(self):
+        client = FakeClient([], [], {})
+        for mix in ("phoenix1", "Phoenix", "unknown", ""):
+            with self.assertRaises(ValueError):
+                synchronize_phoenix2_snapshot(client, None, job_id="bad", mix=mix)
+        self.assertFalse(client.calls)
+        for key, row in (("charts", chart("a")), ("scores", score("player", "a", 500))):
+            with self.assertRaises(ValueError):
+                sanitize_snapshot({"mix": "Phoenix2", key: [{**row, "mix": "Phoenix"}]})
 
     def test_snapshot_and_resume_mix_mismatches_are_rejected(self) -> None:
-        with self.assertRaisesRegex(ValueError, "does not match requested mix"):
-            sanitize_snapshot({"mix": "Phoenix2"}, mix="phoenix1")
+        with self.assertRaises(ValueError):
+            sanitize_snapshot({"mix": "Phoenix"}, mix="phoenix2")
 
         client = FakeClient(["player"], [chart("a")], {"player": []})
         resume = {
             "jobId": "job",
-            "mix": "Phoenix2",
+            "mix": "Phoenix",
             "snapshot": {"mix": "Phoenix2", "players": [], "charts": [], "scores": []},
         }
-        with self.assertRaisesRegex(ValueError, "Resume checkpoint mix"):
-            synchronize_mix_snapshot(
+        with self.assertRaises(ValueError):
+            synchronize_phoenix2_snapshot(
                 client,
                 None,
                 job_id="job",
-                mix="phoenix1",
                 resume_staging=resume,
                 now=lambda: FIXED_NOW,
             )
@@ -160,10 +146,10 @@ class Phoenix2SyncTests(unittest.TestCase):
         self.assertEqual((charts["missing"]["bpmMin"], charts["missing"]["bpmMax"]), (None, None))
 
     def test_eligibility_uses_complete_mode_history(self) -> None:
-        charts = [chart(f"s-{index}", "Single", 5 + index % 25) for index in range(30)]
-        charts += [chart(f"d-{index}", "Double", 8) for index in range(29)]
-        rows = [score("eligible", row["id"], 600 - index) for index, row in enumerate(charts[:30])]
-        rows += [score("ineligible", row["id"], 500 - index) for index, row in enumerate(charts[30:])]
+        charts = [chart(f"s-{index}", "Single", 5 + index % 25) for index in range(50)]
+        charts += [chart(f"d-{index}", "Double", 8) for index in range(49)]
+        rows = [score("eligible", row["id"], 600 - index) for index, row in enumerate(charts[:50])]
+        rows += [score("ineligible", row["id"], 500 - index) for index, row in enumerate(charts[50:])]
         snapshot = {
             "players": [{"playerId": "eligible"}, {"playerId": "ineligible"}],
             "charts": charts,
@@ -171,7 +157,7 @@ class Phoenix2SyncTests(unittest.TestCase):
         }
         players, _, filtered = analyzer_input(snapshot)
         self.assertEqual(players, [{"userId": "eligible"}])
-        self.assertEqual(len(filtered), 30)
+        self.assertEqual(len(filtered), 50)
         self.assertTrue(any(row["level"] < 20 for row in charts))
 
     def test_zero_pumbility_does_not_count_toward_eligibility(self) -> None:

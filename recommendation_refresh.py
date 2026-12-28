@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import gc
-import hashlib
-import math
 import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +12,6 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 import pandas as pd
 
 from recommendation_artifacts import compact_player_recommendation_cache
-from player_skill_ratings import cleared_chart_ids_by_player, clearing_skill_method
 from pumbility_contract import (
     MODEL_ARTIFACT_SCHEMA_VERSION,
     PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
@@ -26,7 +22,7 @@ from pumbility_contract import (
     player_refresh_job_id,
     recommendation_index_path,
     recommendation_model_path,
-    recommendation_phoenix1_shard_path,
+    require_current_index,
     recommendation_phoenix2_shard_path,
     recommendation_player_path,
     recommendation_player_state_path,
@@ -34,13 +30,6 @@ from pumbility_contract import (
     with_staleness,
 )
 
-from phoenix1_score_overrides import (
-    Phoenix1ScoreNormalizations,
-    build_phoenix1_score_normalizations,
-    convert_phoenix1_score,
-    phoenix1_score_overrides_metadata,
-)
-from phoenix2_pumbility import PlateProjectionModel
 from general_pumbility import GeneralPumbilityModel
 from phoenix2_sync import (
     attach_song_bpm_metadata,
@@ -51,47 +40,18 @@ from phoenix2_sync import (
     utc_now,
 )
 from piu_recommendations import (
-    BASELINE_END_RANK,
-    BASELINE_START_RANK,
-    COOP_GOAL_GRADE_BY_DIFFICULTY,
-    COOP_SCORE_PROJECTION_MODEL_NAME,
-    CANDIDATE_OFFICIAL_LEVEL_RADIUS,
-    DIFFICULTY_DELTA_SCALE,
-    MIN_TARGET_LEVEL,
-    PHOENIX2_RATING_SCORE_THRESHOLD,
-    PROJECTION_RATING_END_RANK,
-    PROJECTION_RATING_SCORE_THRESHOLD,
-    PROJECTION_RATING_START_RANK,
-    RECOMMENDATION_RATING_SCORE_COUNT,
-    RECOMMENDATION_RADIUS,
-    RECOMMENDATION_GOAL_POLICY,
     RECOMMENDATION_SCHEMA_VERSION,
-    SCORE_PROJECTION_MODEL_NAME,
-    SKILL_RATING_REFERENCE_GRADE,
-    SKILL_RATING_REFERENCE_MULTIPLIER,
-    SKILL_RATING_REFERENCE_PLATE,
-    TOP_PUMBILITY_COUNT,
-    ScoreResponseModel,
-    _clean_snapshot_dataframes,
     _clean_snapshot_frames,
-    _clean_snapshot_frames_consuming,
-    _phoenix1_goals_by_player,
-    _prepare_phoenix1_rating_frames,
-    _prepare_phoenix1_rating_frames_from_frames,
-    _records_to_frame_consuming,
     _recommendation_chart_rows,
     _omit_unavailable_bpm_fields,
     build_player_recommendation,
     general_recommendation_method,
-    fit_score_response_model_mode_from_frames,
-    fit_score_response_model_from_frames,
     public_player_key,
 )
 
 
 PLAYER_ARTIFACT_SHARD_SIZE = 10
 PLAYER_STATE_SCHEMA_VERSION = 1
-COMPACT_PHOENIX1_SHARD_SCHEMA_VERSION = 3
 
 
 class JsonStore(Protocol):
@@ -108,112 +68,6 @@ def _frame_records(frame: pd.DataFrame) -> list[dict[str, Any]]:
     import json
 
     return json.loads(frame.to_json(orient="records", double_precision=10))
-
-
-def _columnar_frame_records(
-    frame: pd.DataFrame, *, omitted_columns: frozenset[str] = frozenset()
-) -> tuple[list[str], list[list[Any]]]:
-    """Encode rows without allocating one field-name dictionary per score."""
-    columns = [str(column) for column in frame.columns if column not in omitted_columns]
-    if frame.empty:
-        return columns, []
-    import json
-
-    rows = json.loads(
-        frame[columns].to_json(orient="values", double_precision=10)
-    )
-    return columns, rows
-
-
-def _recommendation_method(
-    slopes: Mapping[str, float],
-    score_projection_metadata: Mapping[str, Any],
-    phoenix1_cap: int,
-    score_normalizations: Phoenix1ScoreNormalizations,
-) -> dict[str, Any]:
-    return {
-        "catalog": "Phoenix 2 authoritative catalog",
-        "overlapRule": "Phoenix 2 replaces Phoenix 1 for population-model evidence and current state; a normalized Phoenix 1 personal best remains a recommendation-goal floor on overlapping charts",
-        "phoenix1RerateHandling": "Phoenix 1 rating rows use current Phoenix 2 chart levels and recompute Pumbility from the raw score, Phoenix 2 grade boundaries, and recorded plate",
-        "crossVersionNormalization": "Phoenix 1 raw scores use PIUScores catalog-derived note-count normalization; chart-difficulty evidence then uses version- and mode-normalized residuals, and player ratings use Phoenix 2-formula Pumbility in both versions",
-        "difficultyDeltaScale": DIFFICULTY_DELTA_SCALE,
-        "phoenix1ScoreOverrides": phoenix1_score_overrides_metadata(
-            score_normalizations
-        ),
-        "pumbilityPerLevel": dict(slopes),
-        "scoreProjectionCoverage": dict(score_projection_metadata),
-        "scoreProjectionData": "joined Phoenix 1 + Phoenix 2 scores normalized with the Phoenix 2 chart catalog and grade-and-plate Pumbility formula, with Phoenix 2 precedence for overlapping player/chart rows",
-        "baselineRanks": [BASELINE_START_RANK, BASELINE_END_RANK],
-        "recommendationRatingRanks": [1, RECOMMENDATION_RATING_SCORE_COUNT],
-        "projectionRatingRanks": [
-            PROJECTION_RATING_START_RANK,
-            PROJECTION_RATING_END_RANK,
-        ],
-        "phoenix1RatingRanks": [1, RECOMMENDATION_RATING_SCORE_COUNT],
-        "phoenix2RatingRanks": [1, RECOMMENDATION_RATING_SCORE_COUNT],
-        "phoenix2RatingScoreThreshold": PHOENIX2_RATING_SCORE_THRESHOLD,
-        "projectionRatingScoreThreshold": PROJECTION_RATING_SCORE_THRESHOLD,
-        "ratingReference": "continuous chart level whose Phoenix 2 S with Fair Game Pumbility equals the selected window's average Pumbility",
-        "ratingReferenceGrade": SKILL_RATING_REFERENCE_GRADE,
-        "ratingReferencePlate": SKILL_RATING_REFERENCE_PLATE,
-        "ratingReferenceMultiplier": SKILL_RATING_REFERENCE_MULTIPLIER,
-        "ratingSource": "the displayed rating and recommendation ceiling use Phoenix 2 top 20 at 20 valid scores; otherwise Phoenix 1 top 20 when available, then partial Phoenix 2",
-        "clearingSkill": clearing_skill_method(),
-        "projectionRatingSource": "score projections use Phoenix 2 ranks 11-30 at 30 valid scores; otherwise Phoenix 1 ranks 11-30 when all 30 are available",
-        "shortHistoryBaseline": "a mode without a complete 30-score Phoenix 2 or Phoenix 1 source can still use normalized Phoenix 1 personal-best goals; other charts keep farm-edge ordering without projected scores",
-        "recommendationGoalPolicy": RECOMMENDATION_GOAL_POLICY,
-        "recommendationGoal": "truncate both the engine estimate and normalized Phoenix 1 personal best to the lower boundary of the earned Phoenix 2 letter grade, then use the higher goal; exact ties retain engine provenance",
-        "candidateUpperRadius": RECOMMENDATION_RADIUS,
-        "phoenix1Top50DifficultyException": "a normalized Phoenix 1 personal-best goal with positive marginal gain may bypass only the scoring-rating-plus-one estimated-difficulty ceiling in Single, Double, or the shared Overall pool",
-        "candidateLowerBound": None,
-        "candidateOfficialLevelWindow": {
-            "center": "floor(scoringRating)",
-            "radius": CANDIDATE_OFFICIAL_LEVEL_RADIUS,
-            "minimumOfficialLevel": MIN_TARGET_LEVEL,
-        },
-        "topPumbilityCount": TOP_PUMBILITY_COUNT,
-        "overallPumbility": "the highest 50 Phoenix 2 Pumbility values from the player's combined Single and Double scores",
-        "overallRecommendations": "merge all Single and Double candidates inside the official-level window that satisfy the standard ceiling or the Phoenix 1 shared-top-50 exception, recalculate every projected gain against the shared Phoenix 2 S+D top 50, then retain the best 50",
-        "actualPumbilitySource": "upstream",
-        "projection": "the higher grade-boundary goal from the median engine estimate and normalized Phoenix 1 personal best, converted with the mode-specific Phoenix 2 formula and the weighted-median plate",
-        "plateProjection": "weighted median of the ordered RG-to-PG hierarchical player, mode, and Phoenix 2 letter-grade distribution using Phoenix 2 observations plus a held-out-tuned capped Phoenix 1 prior and population smoothing",
-        "plateProjectionStatistic": "weighted-median",
-        "pumbilityProjectionStatistic": "median-score-median-plate",
-        "phoenix1PlatePriorCap": phoenix1_cap,
-        "projectedGain": "deterministic change from the median-score and median-plate projected Pumbility to the active Phoenix 2 top-50 pool; Single and Double use their mode pool, while Overall uses the shared S+D pool; the projection replaces the current chart PB and the number-50 chart only when it improves the retained top 50",
-        "projectedGainTieBreak": "equal displayed projected gains use estimated difficulty for Singles/Doubles and the underlying continuous difficulty signal for Co-op, then expected rating and chart name",
-        "skillRatingCatalog": "all valid charts retained by the Phoenix 2 catalog, including levels below the display minimum",
-        "currentStateSource": "Phoenix 2 only for played status, existing Pumbility, current top 50, and projected gain",
-        "displayMinimumOfficialLevel": MIN_TARGET_LEVEL,
-        "scoreProjection": "using each player's S+FG-equivalent ranks 11-30 Pumbility rating, take the source-weighted median raw score from all other players with a normalized result on the exact chart, weighting Phoenix 1 observations 1x and Phoenix 2 observations 2x; search plus or minus 0.2 through 0.5 in 0.1 steps seeking 20 peers, repeat seeking 10, then repeat seeking five; use all peers within the narrowest successful radius and fall back to the source-weighted, player-balanced population response surface below five peers",
-        "scoreProjectionModel": SCORE_PROJECTION_MODEL_NAME,
-        "coopScoreProjectionModel": COOP_SCORE_PROJECTION_MODEL_NAME,
-        "coopScoreProjection": "the higher grade-boundary goal from the fixed whole-number Co-op difficulty ladder and normalized Phoenix 1 personal best, using a Fair Game plate; catalog additions do not rebalance folder goals",
-        "coopGoalGradeByDifficulty": {
-            str(difficulty): grade
-            for difficulty, grade in COOP_GOAL_GRADE_BY_DIFFICULTY.items()
-        },
-        "coopRating": "the sum of every unique current Phoenix 2 Co-op chart rating; projected gain is additive and is not limited to a top-50 pool",
-    }
-
-
-def _mode_counts(
-    scores: pd.DataFrame, catalog: pd.DataFrame
-) -> dict[str, dict[str, int]]:
-    if scores.empty:
-        return {}
-    chart_types = dict(zip(catalog["chartId"].astype(str), catalog["type"]))
-    typed = scores[["playerId", "chartId"]].copy()
-    typed["type"] = typed["chartId"].map(chart_types)
-    result: dict[str, dict[str, int]] = defaultdict(dict)
-    for (player_id, chart_type), group in typed.groupby(
-        ["playerId", "type"], sort=False
-    ):
-        if chart_type not in {"Single", "Double"}:
-            continue
-        mode = "singles" if chart_type == "Single" else "doubles"
-        result[str(player_id)][mode] = int(len(group))
-    return dict(result)
 
 
 def _model_catalog_records(
@@ -258,103 +112,18 @@ def _model_catalog_records(
     return records
 
 
-def _consume_phoenix1_artifact_inputs(
-    snapshot: dict[str, Any],
-    phoenix2_catalog: pd.DataFrame,
-    score_normalizations: Phoenix1ScoreNormalizations,
-) -> tuple[pd.DataFrame, dict[str, list[dict[str, Any]]]]:
-    """Prepare rating rows while releasing raw P1 rows and compact plate tuples."""
-    raw_charts = snapshot.pop("charts", [])
-    raw_scores = snapshot.pop("scores", [])
-    if not isinstance(raw_charts, list) or not isinstance(raw_scores, list):
-        raise ValueError("A consumed recommendation snapshot is invalid.")
-    valid_chart_ids = set(phoenix2_catalog["chartId"].astype(str))
-    plate_candidates: dict[str, list[tuple[str, Any, Any]]] = defaultdict(list)
-
-    def retain_plate_candidate(row: Mapping[str, Any]) -> None:
-        player_id = str(row.get("playerId") or "").strip()
-        chart_id = str(row.get("chartId") or "").strip()
-        if (
-            not player_id
-            or chart_id not in valid_chart_ids
-            or bool(row.get("isBroken"))
-        ):
-            return
-        plate_candidates[player_id].append(
-            (
-                chart_id,
-                convert_phoenix1_score(
-                    chart_id, row.get("score"), score_normalizations
-                ),
-                row.get("plate"),
-            )
-        )
-
-    phoenix1_scores = _records_to_frame_consuming(
-        raw_scores,
-        included_columns=(
-            "playerId",
-            "chartId",
-            "pumbility",
-            "isBroken",
-            "score",
-            "recordedAt",
-            "plate",
-        ),
-        row_consumer=retain_plate_candidate,
-    )
-    phoenix1_charts = pd.DataFrame(raw_charts)
-    raw_charts.clear()
-    snapshot.clear()
-    phoenix1_charts, phoenix1_scores = _clean_snapshot_dataframes(
-        phoenix1_charts, phoenix1_scores
-    )
-    _, rating_scores = _prepare_phoenix1_rating_frames_from_frames(
-        phoenix1_charts,
-        phoenix1_scores,
-        phoenix2_catalog,
-        normalizations=score_normalizations,
-    )
-    del phoenix1_charts, phoenix1_scores
-    rating_keys = {
-        (str(row.playerId), str(row.chartId))
-        for row in rating_scores[["playerId", "chartId"]].itertuples(index=False)
-    }
-    plate_by_player = {
-        player_id: [
-            {
-                "playerId": player_id,
-                "chartId": chart_id,
-                "score": score,
-                "plate": plate,
-                "isBroken": False,
-            }
-            for chart_id, score, plate in rows
-            if (player_id, chart_id) not in rating_keys
-        ]
-        for player_id, rows in plate_candidates.items()
-    }
-    del plate_candidates, rating_keys
-    gc.collect()
-    return rating_scores, plate_by_player
-
-
 def build_recommendation_model_artifacts(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
     *,
     combined_charts: Sequence[Mapping[str, Any]],
-    phoenix2_slopes: Mapping[str, float],
     generation_key: str,
     generated_at_utc: str,
-    consume_phoenix1_snapshot: bool = False,
     score_model_artifact: tuple[GeneralPumbilityModel, Mapping[str, Any]] | None = None,
     component_store: JsonStore | None = None,
 ) -> tuple[
     dict[str, Any],
     dict[str, Any],
     bytes,
-    list[dict[str, Any]],
     list[dict[str, Any]],
 ]:
     """Build immutable submitted-score peers and private selected-player inputs."""
@@ -369,36 +138,10 @@ def build_recommendation_model_artifacts(
         ("completedAtUtc", "generatedAtUtc", "fetchedAtUtc", "snapshotAt") if phoenix2_snapshot.get(key)), generated_at_utc)
     score_model.source_timestamp = peer_source_at
     score_metadata = score_model.metadata
-    slopes = dict(phoenix2_slopes)
     method = general_recommendation_method(score_model)
     phoenix2_catalog, _ = _clean_snapshot_frames(phoenix2_snapshot)
     model_catalog = _model_catalog_records(phoenix2_snapshot, phoenix2_catalog)
     valid_model_chart_ids = {str(row.get("chartId") or "") for row in model_catalog}
-    normalizations = build_phoenix1_score_normalizations(
-        [row for row in phoenix1_snapshot.get("charts", []) if isinstance(row, Mapping)],
-        [row for row in phoenix2_snapshot.get("charts", []) if isinstance(row, Mapping)],
-    )
-    # Historical compact inputs retain their existing Co-op/archive contract;
-    # they never contribute to the General Singles/Doubles peer model.
-    p1_cleared_by_player = cleared_chart_ids_by_player(
-        phoenix1_snapshot, phoenix2_snapshot.get("charts", []),
-    )
-    if consume_phoenix1_snapshot:
-        if not isinstance(phoenix1_snapshot, dict):
-            raise TypeError("An owned Phoenix 1 snapshot must be mutable.")
-        phoenix1_scores, p1_plate_by_player = _consume_phoenix1_artifact_inputs(
-            phoenix1_snapshot, phoenix2_catalog, normalizations,
-        )
-    else:
-        _, phoenix1_scores = _prepare_phoenix1_rating_frames(phoenix1_snapshot, phoenix2_catalog)
-        p1_keys = {(str(row.playerId), str(row.chartId))
-                   for row in phoenix1_scores[["playerId", "chartId"]].itertuples(index=False)}
-        p1_plate_by_player = _raw_scores_by_player(
-            phoenix1_snapshot, set(phoenix2_catalog["chartId"].astype(str)),
-            compact_plate=True, normalizations=normalizations, excluded_score_keys=p1_keys,
-        )
-    p1_groups = phoenix1_scores.groupby("playerId", sort=False)
-    p1_group_ids = {str(player_id) for player_id in p1_groups.groups}
     p2_by_player = _raw_scores_by_player(phoenix2_snapshot, valid_model_chart_ids)
     model = {
         "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
@@ -409,7 +152,6 @@ def build_recommendation_model_artifacts(
         "peerSourceAtUtc": peer_source_at,
         "catalog": model_catalog,
         "recommendationCharts": [dict(row) for row in charts_for_players],
-        "phoenix2Slopes": slopes,
         "pumbilityPeerModelPath": recommendation_score_model_path(generation_key),
         "scoreProjectionMetadata": score_metadata,
         "method": method,
@@ -450,12 +192,10 @@ def build_recommendation_model_artifacts(
     )
 
     index_players: list[dict[str, Any]] = []
-    p1_shards: list[dict[str, Any]] = []
     p2_shards: list[dict[str, Any]] = []
     for shard_number, offset in enumerate(
         range(0, len(named), PLAYER_ARTIFACT_SHARD_SIZE)
     ):
-        p1_players: list[dict[str, Any]] = []
         p2_players: list[dict[str, Any]] = []
         for player_id, row in named[offset : offset + PLAYER_ARTIFACT_SHARD_SIZE]:
             username = str(row.get("username") or "").strip()
@@ -484,17 +224,6 @@ def build_recommendation_model_artifacts(
                     "inputShard": shard_number,
                 }
             )
-            if player_id in p1_group_ids:
-                score_columns, score_rows = _columnar_frame_records(
-                    p1_groups.get_group(player_id), omitted_columns=frozenset({"playerId"}),
-                )
-            else:
-                score_columns, score_rows = [], []
-            p1_players.append({
-                "playerId": player_id, "scoreColumns": score_columns, "scoreRows": score_rows,
-                "plateScores": p1_plate_by_player.get(player_id, []),
-                "clearedChartIds": sorted(p1_cleared_by_player.get(player_id, set())),
-            })
             p2_players.append(
                 {
                     "playerId": player_id,
@@ -505,15 +234,8 @@ def build_recommendation_model_artifacts(
                 }
             )
             index_players[-1]["playerInputIdentity"] = player_input_identity(
-                p1_players[-1], p2_players[-1], index_players[-1],
+                p2_players[-1], index_players[-1],
             )
-        p1_shards.append(
-            {
-                "schemaVersion": COMPACT_PHOENIX1_SHARD_SCHEMA_VERSION,
-                "generationKey": generation_key,
-                "players": p1_players,
-            }
-        )
         p2_shards.append(
             {
                 "schemaVersion": PLAYER_STATE_SCHEMA_VERSION,
@@ -533,16 +255,15 @@ def build_recommendation_model_artifacts(
         "refreshSupported": True,
         "method": method,
         "players": index_players,
-        "inputShardCount": len(p1_shards),
+        "inputShardCount": len(p2_shards),
         "inputShardSize": PLAYER_ARTIFACT_SHARD_SIZE,
         **provenance,
     }
-    return index, model, score_model_bytes, p1_shards, p2_shards
+    return index, model, score_model_bytes, p2_shards
 
 
 
 def build_recommendation_score_mode_artifact(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
     *,
     combined_charts: Sequence[Mapping[str, Any]],
@@ -575,40 +296,17 @@ def build_recommendation_score_mode_artifact(
 def _raw_scores_by_player(
     snapshot: Mapping[str, Any],
     valid_chart_ids: set[str],
-    *,
-    compact_plate: bool = False,
-    normalizations: Phoenix1ScoreNormalizations | None = None,
-    excluded_score_keys: set[tuple[str, str]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Retain all valid best-score rows, including zero-Pumbility plate history."""
     result: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in snapshot.get("scores", []):
-        if not isinstance(row, Mapping):
+        if not isinstance(row, Mapping) or row.get("mix", "Phoenix2") != "Phoenix2":
             continue
         player_id = str(row.get("playerId") or "").strip()
         chart_id = str(row.get("chartId") or "").strip()
         if not player_id or chart_id not in valid_chart_ids or bool(row.get("isBroken")):
             continue
-        if excluded_score_keys is not None and (
-            player_id,
-            chart_id,
-        ) in excluded_score_keys:
-            result.setdefault(player_id, [])
-            continue
-        if compact_plate:
-            result[player_id].append(
-                {
-                    "playerId": player_id,
-                    "chartId": chart_id,
-                    "score": convert_phoenix1_score(
-                        chart_id, row.get("score"), normalizations
-                    ),
-                    "plate": row.get("plate"),
-                    "isBroken": False,
-                }
-            )
-        else:
-            result[player_id].append(dict(row))
+        result[player_id].append(dict(row))
     return dict(result)
 
 
@@ -618,7 +316,6 @@ def publish_recommendation_model_artifacts(
     index: Mapping[str, Any],
     model: Mapping[str, Any],
     score_model_bytes: bytes,
-    phoenix1_shards: Sequence[Mapping[str, Any]],
     phoenix2_shards: Sequence[Mapping[str, Any]],
     index_path: str,
     publish_index: bool = True,
@@ -635,10 +332,6 @@ def publish_recommendation_model_artifacts(
         ),
     ]
     writes.extend(
-        (store.put_json, (recommendation_phoenix1_shard_path(generation_key, shard), payload), {})
-        for shard, payload in enumerate(phoenix1_shards)
-    )
-    writes.extend(
         (store.put_json, (recommendation_phoenix2_shard_path(generation_key, shard), payload), {})
         for shard, payload in enumerate(phoenix2_shards)
     )
@@ -653,35 +346,6 @@ def publish_recommendation_model_artifacts(
         store.put_json(index_path, index)
 
 
-def _materialize_shard_player(player: Mapping[str, Any]) -> dict[str, Any]:
-    """Expand compact P1 rows for one selected player; retain legacy payloads."""
-    result = dict(player)
-    raw_rows = result.pop("scoreRows", None)
-    raw_columns = result.pop("scoreColumns", None)
-    if raw_rows is None and raw_columns is None:
-        return result
-    if (
-        not isinstance(raw_columns, list)
-        or not all(isinstance(column, str) for column in raw_columns)
-        or len(set(raw_columns)) != len(raw_columns)
-        or "playerId" in raw_columns
-        or not isinstance(raw_rows, list)
-    ):
-        raise ValueError("A compact Phoenix 1 recommendation shard is invalid.")
-    player_id = str(result.get("playerId") or "").strip()
-    if not player_id:
-        raise ValueError("A compact Phoenix 1 recommendation player is invalid.")
-    scores: list[dict[str, Any]] = []
-    for raw_row in raw_rows:
-        if not isinstance(raw_row, list) or len(raw_row) != len(raw_columns):
-            raise ValueError("A compact Phoenix 1 recommendation row is invalid.")
-        score = {column: value for column, value in zip(raw_columns, raw_row)}
-        score["playerId"] = player_id
-        scores.append(score)
-    result["scores"] = scores
-    return result
-
-
 def _find_shard_player(
     shard: Mapping[str, Any] | None, player_id: str
 ) -> dict[str, Any] | None:
@@ -689,36 +353,12 @@ def _find_shard_player(
         return None
     return next(
         (
-            _materialize_shard_player(row)
+            dict(row)
             for row in shard.get("players", [])
             if isinstance(row, Mapping) and str(row.get("playerId")) == player_id
         ),
         None,
     )
-
-
-def _phoenix1_player_input(
-    shard: Mapping[str, Any] | None, player_id: str
-) -> dict[str, Any]:
-    """Require the clear membership that older compact P1 inputs cannot recover."""
-    if (
-        shard is None
-        or shard.get("schemaVersion") != COMPACT_PHOENIX1_SHARD_SCHEMA_VERSION
-    ):
-        raise RuntimeError(
-            "The recommendation model must be rebuilt from stored snapshots "
-            "to include Phoenix 1 clear membership."
-        )
-    player = _find_shard_player(shard, player_id)
-    clear_ids = player.get("clearedChartIds") if player is not None else None
-    if not isinstance(clear_ids, list) or not all(
-        isinstance(chart_id, str) and chart_id.strip() for chart_id in clear_ids
-    ):
-        raise RuntimeError(
-            "The recommendation model is missing Phoenix 1 clear membership; "
-            "rebuild it from stored snapshots."
-        )
-    return player
 
 
 def _merged_player_state(
@@ -832,6 +472,8 @@ def _load_model(
     if (
         model.get("artifactSchemaVersion") != MODEL_ARTIFACT_SCHEMA_VERSION
         or model.get("recommendationSchemaVersion") != RECOMMENDATION_SCHEMA_VERSION
+        or model.get("generationKey") != generation
+        or model.get("method", {}).get("mix") != "Phoenix2"
     ):
         raise RuntimeError(
             "The recommendation model must be rebuilt from stored snapshots "
@@ -847,41 +489,11 @@ def _load_model(
     return value
 
 
-
-def _prepared_frames(
-    catalog_records: Sequence[Mapping[str, Any]],
-    score_rows: Sequence[Mapping[str, Any]],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    charts = [
-        {
-            **{key: value for key, value in row.items() if key != "chartId"},
-            "id": str(row.get("chartId") or row.get("id") or ""),
-        }
-        for row in catalog_records
-    ]
-    scores = list(score_rows)
-    if not scores:
-        scores = [
-            {
-                "playerId": "__empty__",
-                "chartId": "__empty__",
-                "pumbility": -1,
-                "score": None,
-                "recordedAt": "",
-                "isBroken": False,
-            }
-        ]
-    return _clean_snapshot_frames({"charts": charts, "scores": scores})
-
-
 def player_recommendation_response(
     *,
     metadata: Mapping[str, Any],
     model: Mapping[str, Any],
     score_model: GeneralPumbilityModel,
-    phoenix1_scores: Sequence[Mapping[str, Any]],
-    phoenix1_plate_scores: Sequence[Mapping[str, Any]],
-    phoenix1_cleared_chart_ids: set[str],
     phoenix2_state: Mapping[str, Any],
     generated_at_utc: str,
 ) -> dict[str, Any]:
@@ -894,7 +506,6 @@ def player_recommendation_response(
         row for row in phoenix2_state.get("scores", [])
         if isinstance(row, Mapping) and str(row.get("chartId") or "") in catalog_ids
     ]
-    p1_snapshot = {"scores": [*[dict(row) for row in phoenix1_scores], *[dict(row) for row in phoenix1_plate_scores]]}
     recommendation = build_player_recommendation(
         player_id,
         {
@@ -909,12 +520,7 @@ def player_recommendation_response(
             "lastSyncedAtUtc": phoenix2_state.get("lastSyncedAtUtc"),
         },
         model.get("recommendationCharts", []),
-        model.get("phoenix2Slopes", {}),
         score_model,
-        phoenix1_goals=_phoenix1_goals_by_player(
-            p1_snapshot["scores"],
-            catalog_ids,
-        ).get(player_id, {}),
         include_candidates=True,
     )
     recommendation.update(
@@ -943,7 +549,6 @@ def player_recommendation_response(
     }
 
 
-
 def refresh_player_recommendations(
     store: JsonStore,
     client: Any,
@@ -961,24 +566,21 @@ def refresh_player_recommendations(
     index = store.get_json(index_path)
     if index is None:
         raise ValueError("The daily recommendation model is not available yet.")
+    require_current_index(index)
     metadata = find_player_metadata(index, player_key)
     if metadata is None:
         raise ValueError("The selected recommendation player was not found.")
     generation = str(index.get("generationKey") or "")
     shard_number = int(metadata.get("inputShard"))
     model, score_model = _load_model(store, generation)
-    p1_shard = store.get_json(
-        recommendation_phoenix1_shard_path(generation, shard_number)
-    )
     p2_shard = store.get_json(
         recommendation_phoenix2_shard_path(generation, shard_number)
     )
-    if p1_shard is None or p2_shard is None:
+    if p2_shard is None or p2_shard.get('generationKey') != generation:
         raise RuntimeError("The current recommendation model artifacts are incomplete.")
     if timings is not None:
         timings["modelLoadMs"] = round((perf_counter() - model_started) * 1000, 3)
     player_id = str(metadata["internalPlayerId"])
-    p1_player = _phoenix1_player_input(p1_shard, player_id)
     base_state = _find_shard_player(p2_shard, player_id)
     if base_state is None:
         raise RuntimeError("The selected player's daily score state is unavailable.")
@@ -999,26 +601,23 @@ def refresh_player_recommendations(
     # selected-player inputs together once before merging and publishing.
     latest_index = store.get_json(index_path) or index
     if latest_index.get("generationKey") != generation:
+        require_current_index(latest_index)
         latest_metadata = find_player_metadata(latest_index, player_key)
         if latest_metadata is not None:
             metadata = latest_metadata
             generation = str(latest_index.get("generationKey") or "")
             latest_shard = int(metadata.get("inputShard"))
             latest_model, latest_score_model = _load_model(store, generation)
-            latest_p1 = store.get_json(
-                recommendation_phoenix1_shard_path(generation, latest_shard)
-            )
             latest_p2 = store.get_json(
                 recommendation_phoenix2_shard_path(generation, latest_shard)
             )
             latest_base = _find_shard_player(latest_p2, player_id)
-            if latest_p1 is None or latest_base is None:
+            if latest_base is None or latest_p2.get("generationKey") != generation:
                 raise RuntimeError(
                     "The current recommendation model artifacts are incomplete."
                 )
             model = latest_model
             score_model = latest_score_model
-            p1_player = _phoenix1_player_input(latest_p1, player_id)
             state = _merged_player_state(latest_base, state)
 
     merge_started = perf_counter()
@@ -1043,15 +642,6 @@ def refresh_player_recommendations(
         metadata=metadata,
         model=model,
         score_model=score_model,
-        phoenix1_scores=[
-            row for row in p1_player.get("scores", []) if isinstance(row, Mapping)
-        ],
-        phoenix1_plate_scores=[
-            row
-            for row in p1_player.get("plateScores", [])
-            if isinstance(row, Mapping)
-        ],
-        phoenix1_cleared_chart_ids=set(p1_player["clearedChartIds"]),
         phoenix2_state=refreshed_state,
         generated_at_utc=isoformat_utc(now()),
     )

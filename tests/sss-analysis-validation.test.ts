@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { COMBINED_LOCAL_RESULTS_PATH, HYBRID_PUMBILITY_LOCAL_RESULTS_PATH, localCombinedResultsPath, SSS_LOCAL_RESULTS_PATH, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { TIER_LOCAL_RESULTS_PATH, HYBRID_PUMBILITY_LOCAL_RESULTS_PATH, localTierResultsPath, SSS_LOCAL_RESULTS_PATH, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { applyAveragePumbility } from "../lib/pumbility-experiment.ts";
 import { recoverSssGeneralPayload, validateSssAnalysisPayload } from "../lib/sss-analysis-validation.ts";
 import { FIT_FIELDS } from "../lib/tier-postprocessing.ts";
@@ -55,7 +55,7 @@ test("Python-produced aggregate validates independent target curves, transformat
 
 test("schema49 delegates its complete General compatibility view to the historical validator", () => {
   const payload = unavailableOverlay();
-  validateLocalAnalysisPayload(payload, "combined");
+  validateLocalTierPayload(payload);
   assert.deepEqual(recoverSssGeneralPayload(payload), applyAveragePumbility(hybridFixture));
   assert.equal(payload.singles[0].scoringVariants!.sss!.estimatedDifficulty, null);
   assert.equal(payload.singles[0].pumbilityVariants!.sss!.estimatedDifficulty, null);
@@ -121,20 +121,20 @@ test("the original overlay is privacy-checked before stripping or reading the Ge
   for (const secret of [{playerId: "private"}, {gameTag: "private"}, {note: "pst_live_0123456789abcdef"}]) {
     const bad = unavailableOverlay();
     Object.assign(bad.singles[0].scoringVariants!.sss!, secret);
-    assert.throws(() => validateLocalAnalysisPayload(bad, "combined"), /private|credential/);
+    assert.throws(() => validateLocalTierPayload(bad), /private|credential/);
   }
 });
 
 test("SSS candidate selection needs local mode, overrides other experiments, and broken49 never becomes General", () => {
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss"}), COMBINED_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_PUMBILITY_EXPERIMENT: "hybrid"}), HYBRID_PUMBILITY_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_PUMBILITY_EXPERIMENT: "hybrid", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss"}), SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss"}), TIER_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_PUMBILITY_EXPERIMENT: "hybrid"}), HYBRID_PUMBILITY_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_PUMBILITY_EXPERIMENT: "hybrid", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "sss"}), SSS_LOCAL_RESULTS_PATH);
   const broken = unavailableOverlay();
   delete broken.singles[0].scoringVariants;
-  assert.throws(() => validateLocalAnalysisPayload(broken, "combined"), /SSS aggregate is incompatible/);
+  assert.throws(() => validateLocalTierPayload(broken), /SSS aggregate is incompatible/);
 });
 
-test("Published SSS accepts each cohort's known comparability labels and rejects changed or unknown labels", () => {
+test("Published SSS accepts each cohort's known comparability labels and rejects unmatched or unknown labels", () => {
   for (const source of ["submitted", "official"] as const) {
     const payload = structuredClone(targetFixture);
     const row = payload.singles.find(r => r.scoringVariants!.sss!.scoringSource === source)!;
@@ -160,11 +160,11 @@ test("Published SSS accepts each cohort's known comparability labels and rejects
     Object.assign(composite, {evidenceStatus: "Published", levelRank: 1, levelComparisonCharts: 1});
     Object.assign(composite.initialFit!, {levelRank: 1, levelComparisonCharts: 1});
     const verify = () => validateSssAnalysisPayload(payload, recovered => assert.deepEqual(recovered, frozenBase));
-    for (const label of source === "official" ? ["same", "single-source-known"] : ["comparable"]) {
+    for (const label of source === "official" ? ["single-source-known"] : ["comparable"]) {
       scoring.scoringComparability = label;
       verify();
     }
-    for (const label of ["unknown", "changed", "single-source-unknown", ...(source === "official" ? ["comparable"] : ["same"])]) {
+    for (const label of ["unknown", "single-source-unknown", source === "official" ? "comparable" : "single-source-known"]) {
       scoring.scoringComparability = label;
       assert.throws(verify, /Published SSS retains weak evidence/);
     }

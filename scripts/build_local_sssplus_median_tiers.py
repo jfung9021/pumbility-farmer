@@ -20,7 +20,7 @@ def main() -> None:
     args = parser.parse_args()
     result = apply_median_calibration(json.loads(args.base.read_text(encoding="utf-8")), policy_version=args.policy_version)
     experiment = "sssplus-median" if args.policy_version == 1 else f"sssplus-median-v{args.policy_version}"
-    output = args.output or ROOT / f".local-data/piu-scores/combined/experiments/{experiment}/web_results.json"
+    output = args.output or ROOT / f".local-data/piu-scores/phoenix2/tiers/experiments/{experiment}/web_results.json"
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp")
     temporary.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False), encoding="utf-8")

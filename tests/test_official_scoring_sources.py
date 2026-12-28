@@ -12,7 +12,7 @@ from official_scoring_sources import (
     hydrate_official_scoring_manifest, import_research_scoring_sources, load_official_scoring_manifest,
     refresh_hosted_official_scoring_sources,
 )
-from official_score_merge import merge_official_scores
+from official_score_merge import project_official_scores
 
 A = "00000000-0000-0000-0000-000000000020"
 B = "00000000-0000-0000-0000-000000000021"
@@ -35,21 +35,17 @@ def api_board(rows, date):
     return {"asOf": date, "data": [{"score": r["score"], "place": r["place"], "player": r} for r in rows]}
 
 
-def research(root, old_rows=None, new_rows=None, old_catalog=None, new_catalog=None):
-    catalogs = {"Phoenix": [chart()] if old_catalog is None else old_catalog,
-                "Phoenix2": [chart()] if new_catalog is None else new_catalog}
-    rows = {"Phoenix": {A: [row()]} if old_rows is None else old_rows,
-            "Phoenix2": {A: [row(99, score=991000)]} if new_rows is None else new_rows}
-    for mix in MIXES:
-        (root / mix).mkdir(parents=True, exist_ok=True)
-        (root / f"{mix}-catalog.json").write_text(json.dumps(catalogs[mix]), encoding="utf-8")
-        for cid, entries in rows[mix].items():
-            saved = {"chartId": cid, "mix": mix}
-            if entries is None:
-                saved["unavailable"] = "not-mirrored"
-            else:
-                saved.update(asOf=OLD if mix == "Phoenix" else NEW, entries=entries)
-            (root / mix / f"{cid}.json").write_text(json.dumps(saved), encoding="utf-8")
+def research(root, rows=None, catalog=None):
+    folder = root / "Phoenix2"
+    folder.mkdir(parents=True, exist_ok=True)
+    (root / "Phoenix2-catalog.json").write_text(json.dumps(catalog or [chart()]), encoding="utf-8")
+    for cid, entries in (rows or {A: [row(99, score=991000)]}).items():
+        saved = {"chartId": cid, "mix": "Phoenix2"}
+        if entries is None:
+            saved["unavailable"] = "not-mirrored"
+        else:
+            saved.update(asOf=NEW, entries=entries)
+        (folder / f"{cid}.json").write_text(json.dumps(saved), encoding="utf-8")
 
 
 class FakeClient:
@@ -73,32 +69,27 @@ class OfficialScoringSourcesTests(unittest.TestCase):
         class Client(FakeClient):
             def fetch_page_collection(self, path):
                 return [chart(), chart(B, level=21)]
-        first = Client([api_board([row()], OLD), api_board([row()], OLD)])
-        result = refresh_hosted_official_scoring_sources(first, store, max_boards=2)
+        first = Client([api_board([row()], NEW)])
+        result = refresh_hosted_official_scoring_sources(first, store, max_boards=1)
         self.assertEqual(result["outcome"], "official-sources-progress")
         self.assertIsNone(store.get_json(official_scoring_manifest_path()))
-        second = Client([api_board([row(99)], NEW)])
-        result = refresh_hosted_official_scoring_sources(second, store, max_boards=1)
-        self.assertEqual(result["outcome"], "official-sources-progress")
-        self.assertIsNone(store.get_json(official_scoring_manifest_path()))
-        third = Client([api_board([row(99)], NEW), api_board([row(99)], NEW)])
-        result = refresh_hosted_official_scoring_sources(third, store, max_boards=2)
-        self.assertEqual(result["sourceDates"], {"Phoenix": OLD, "Phoenix2": NEW})
+        second = Client([api_board([row()], NEW), api_board([row(99)], NEW)])
+        result = refresh_hosted_official_scoring_sources(second, store, max_boards=2)
+        self.assertEqual(result["sourceDates"], {"Phoenix2": NEW})
         self.assertIsNotNone(store.get_json(official_scoring_manifest_path()))
         pending_key = official_scoring_manifest_path().rsplit("/", 1)[0] + "/refresh-pending.json"
         self.assertEqual(store.get_json(pending_key), {})
 
-    def test_hosted_refresh_stages_complete_sources_and_reuses_archived_boards(self):
+    def test_hosted_refresh_publishes_only_complete_phoenix2_captures(self):
         from analysis_runtime import MemoryBlobStore
         from pumbility_contract import official_scoring_manifest_path
         store = MemoryBlobStore()
         class Client(FakeClient):
             def fetch_page_collection(self, path):
                 return [chart(), chart(B, level=21)]
-        first = Client([api_board([row()], OLD), api_board([row()], OLD),
-                        api_board([row(99)], NEW), api_board([row(99)], NEW)])
+        first = Client([api_board([row(99)], NEW), api_board([row(99)], NEW)])
         result = refresh_hosted_official_scoring_sources(first, store)
-        self.assertEqual(result["boardCounts"], {"Phoenix": 2, "Phoenix2": 2})
+        self.assertEqual(result["boardCounts"], {"Phoenix2": 2})
         self.assertNotIn("PLAYER#1234", json.dumps(result))
         second = Client([api_board([row(99)], LATER), api_board([row(99)], LATER)])
         result = refresh_hosted_official_scoring_sources(second, store)
@@ -107,7 +98,7 @@ class OfficialScoringSourcesTests(unittest.TestCase):
         manifest = store.get_json(official_scoring_manifest_path())
         self.assertEqual(canonical_scoring_manifest_sha256(manifest), result["manifestSha256"])
         before = copy.deepcopy(store.values)
-        failed = Client([RuntimeError("upstream unavailable")])
+        failed = Client([api_board([row()], OLD), RuntimeError("upstream unavailable")])
         with self.assertRaisesRegex(RuntimeError, "upstream unavailable"):
             refresh_hosted_official_scoring_sources(failed, store)
         self.assertEqual(before, store.values)
@@ -120,83 +111,61 @@ class OfficialScoringSourcesTests(unittest.TestCase):
         class Client(FakeClient):
             def fetch_page_collection(self, path):
                 return [chart()]
-        client = Client([api_board([row()], OLD), api_board([row(99)], NEW)])
+        client = Client([api_board([row(99)], NEW)])
         with patch.object(store, "put_json", side_effect=RuntimeError("storage unavailable")):
             with self.assertRaisesRegex(RuntimeError, "storage unavailable"):
                 refresh_hosted_official_scoring_sources(client, store)
         self.assertIsNone(store.get_json(official_scoring_manifest_path()))
 
-    def test_research_import_max_raw_and_private_provenance(self):
+    def test_research_import_raw_max_by_id_and_private_tags(self):
         with tempfile.TemporaryDirectory() as temp:
             root, output = Path(temp) / "research", Path(temp) / "private/manifest.json"
-            research(root, old_rows={A: [row(score=995000), row(score=994000, place=2)]})
+            research(root, rows={A: [row(score=995000), row(score=994000, place=2)]})
             loaded = import_research_scoring_sources(root, output)
-            merged = merge_official_scores(loaded)
-            self.assertEqual(merged["sourceDates"], {"Phoenix": OLD, "Phoenix2": NEW})
-            self.assertEqual(list(merged["boards"][A].values()), [995000])
-            self.assertEqual(merged["charts"][A]["matchedPlayerChartPairs"], 1)
-            private = next(iter(merged["_privateProvenance"][A].values()))
-            self.assertEqual(private["winningSources"], ["Phoenix"])
-            self.assertEqual(len(private["observations"]), 3)
-            self.assertNotIn("PLAYER#1234", json.dumps({k: v for k, v in merged.items() if k not in ("_privateProvenance", "currentCatalog")}))
-            self.assertEqual(merged["manifestSha256"], canonical_scoring_manifest_sha256(loaded))
+            result = project_official_scores(loaded)
+            self.assertEqual(result["sourceDates"], {"Phoenix2": NEW})
+            self.assertEqual(list(result["boards"][A].values()), [995000])
+            self.assertNotIn("PLAYER#1234", json.dumps(result))
+            self.assertEqual(result["manifestSha256"], canonical_scoring_manifest_sha256(loaded))
             persisted = json.loads(output.read_text())
             hydrated = hydrate_official_scoring_manifest(persisted, lambda p: json.loads((output.parent / p).read_text()))
-            self.assertEqual(merge_official_scores(hydrated)["boards"], merged["boards"])
+            self.assertEqual(project_official_scores(hydrated)["boards"], result["boards"])
+            stale = {**persisted, "schemaVersion": 1}
+            with self.assertRaises(ValueError):
+                hydrate_official_scoring_manifest(stale, self.fail)
+            persisted["captures"]["unsupported"] = persisted["captures"]["Phoenix2"]
+            with self.assertRaises(ValueError):
+                hydrate_official_scoring_manifest(persisted, self.fail)
 
-    def test_different_tags_equal_ids_missing_tags_and_ambiguity(self):
+    def test_duplicate_missing_and_renamed_tags_preserve_account_identity(self):
         with tempfile.TemporaryDirectory() as temp:
             root, output = Path(temp) / "research", Path(temp) / "private/manifest.json"
-            research(root,
-                     old_rows={A: [row(1, "SAME#1"), row(2, None), row(3, "RENAME#1"), row(4, "DUP#1")],
-                               B: [row(2, "RECOVER#1"), row(3, "RENAME#2"), row(5, "DUP#1")]},
-                     new_rows={A: [row(1, "OTHER#1"), row(20, "RECOVER#1"), row(30, "RENAME#1"), row(40, "DUP#1")], B: []},
-                     old_catalog=[chart(), chart(B)], new_catalog=[chart(), chart(B)])
-            merged = merge_official_scores(import_research_scoring_sources(root, output))
-            # Missing tag recovered from source ID; contradictory rename/duplicate tags never link.
-            self.assertEqual(len(merged["boards"][A]), 7)
-            self.assertEqual(merged["charts"][A]["matchedPlayerChartPairs"], 1)
-            self.assertEqual(merged["diagnostics"]["ambiguousSourceIdentities"]["Phoenix"], 1)
-            self.assertEqual(merged["diagnostics"]["ambiguousFullTags"]["Phoenix"], 1)
+            research(root, rows={A: [row(1, "DUP#1"), row(2, None), row(3, "DUP#1")],
+                                  B: [row(1, "CHANGED#1"), row(2, "DUP#1"), row(3, None)]},
+                     catalog=[chart(), chart(B)])
+            boards = project_official_scores(import_research_scoring_sources(root, output))["boards"]
+            self.assertEqual(len(boards[A]), 3)
+            self.assertEqual(set(boards[A]), set(boards[B]))
 
-    def test_cap_empty_absent_and_missing_states_and_scope(self):
+    def test_empty_and_missing_boards_and_scope(self):
         with tempfile.TemporaryDirectory() as temp:
             root, output = Path(temp) / "research", Path(temp) / "private/manifest.json"
-            research(root,
-                     old_rows={A: [row(place=100)]}, new_rows={A: [], B: None, C: [row(score=1)]},
-                     old_catalog=[chart()], new_catalog=[chart(), chart(B, level=21), chart(C, level=19)])
-            merged = merge_official_scores(import_research_scoring_sources(root, output))
-            self.assertEqual(set(merged["charts"]), {A, B})
-            self.assertTrue(merged["charts"][A]["sourceStates"]["Phoenix"]["possiblyTruncated"])
-            self.assertEqual(merged["charts"][A]["sourceStates"]["Phoenix2"]["status"], "empty")
-            self.assertEqual(merged["charts"][B]["sourceStates"]["Phoenix"]["status"], "absent-from-catalog")
-            self.assertEqual(merged["charts"][B]["sourceStates"]["Phoenix2"]["status"], "not-mirrored")
-            self.assertNotIn(B, merged["boards"])
+            research(root, rows={A: [], B: None, C: [row(score=1)]},
+                     catalog=[chart(), chart(B, level=21), chart(C, level=19)])
+            result = project_official_scores(import_research_scoring_sources(root, output))
+            self.assertEqual(set(result["charts"]), {A, B})
+            self.assertEqual(result["charts"][A]["sourceStates"]["Phoenix2"]["status"], "empty")
+            self.assertEqual(result["charts"][B]["sourceStates"]["Phoenix2"]["status"], "not-mirrored")
+            self.assertNotIn(B, result["boards"])
 
-    def test_source_aware_note_counts_and_tied_maxima(self):
-        scenarios = [
-            (None, 1000, [], [row(99)], "single-source-known", True),
-            (1000, 1100, [row(score=980000)], [row(99, score=990000)], "single-source-known", True),
-            (1000, 1100, [row(score=995000)], [row(99, score=990000)], "changed", False),
-            (None, 1100, [row(score=995000)], [row(99, score=990000)], "unknown", False),
-            (1000, 1000, [row()], [row(99)], "same", True),
-            (1000, 1100, [row()], [row(99)], "changed", False),
-        ]
-        for old_notes, notes, old_rows, new_rows, expected, eligible in scenarios:
-            with self.subTest(expected=expected, old=old_notes, notes=notes), tempfile.TemporaryDirectory() as temp:
+    def test_current_note_counts_and_300_rank_cap(self):
+        for notes, eligible, rank in [(1000, True, 299), (None, False, 300)]:
+            with self.subTest(notes=notes), tempfile.TemporaryDirectory() as temp:
                 root, output = Path(temp) / "research", Path(temp) / "private/manifest.json"
-                old_catalog = [] if old_notes is None and not old_rows else [chart(notes=old_notes)]
-                research(root, old_rows={} if not old_catalog else {A: old_rows}, new_rows={A: new_rows},
-                         old_catalog=old_catalog, new_catalog=[chart(notes=notes)])
-                # Import requires a dated board for every source, so absent-only Phoenix needs another chart.
-                if not old_catalog:
-                    (root / "Phoenix-catalog.json").write_text(json.dumps([chart(B)]), encoding="utf-8")
-                    (root / "Phoenix2-catalog.json").write_text(json.dumps([chart(notes=notes), chart(B)]), encoding="utf-8")
-                    for mix, date in (("Phoenix", OLD), ("Phoenix2", NEW)):
-                        (root / mix / f"{B}.json").write_text(json.dumps({"chartId": B, "mix": mix, "asOf": date, "entries": []}), encoding="utf-8")
-                merged = merge_official_scores(import_research_scoring_sources(root, output))
-                self.assertEqual(merged["charts"][A]["comparability"], expected)
-                self.assertEqual(merged["charts"][A]["anchorEligible"], eligible)
+                research(root, rows={A: [row(place=rank)]}, catalog=[chart(notes=notes)])
+                result = project_official_scores(import_research_scoring_sources(root, output))
+                self.assertEqual(result["charts"][A]["anchorEligible"], eligible)
+                self.assertEqual(result["charts"][A]["sourceStates"]["Phoenix2"]["possiblyTruncated"], rank >= 300)
 
     def test_invalid_import_never_replaces_manifest_and_hashes_are_checked(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -213,10 +182,10 @@ class OfficialScoringSourcesTests(unittest.TestCase):
                     import_research_scoring_sources(root, output)
                 self.assertEqual(output.read_bytes(), before)
             loaded = load_official_scoring_manifest(output)
-            loaded["_captures"]["Phoenix"]["boards"][A]["entries"][0]["score"] -= 1
+            loaded["_captures"]["Phoenix2"]["boards"][A]["entries"][0]["score"] -= 1
             with self.assertRaises(ValueError):
-                merge_official_scores(loaded)
-            ref = json.loads(output.read_text())["captures"]["Phoenix"]["path"]
+                project_official_scores(loaded)
+            ref = json.loads(output.read_text())["captures"]["Phoenix2"]["path"]
             with (output.parent / ref).open("a") as handle:
                 handle.write(" ")
             with self.assertRaisesRegex(ValueError, "hash"):
@@ -226,10 +195,9 @@ class OfficialScoringSourcesTests(unittest.TestCase):
         catalogs = {m: [chart(), chart(B, level=21)] for m in MIXES}
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "manifest.json"
-            first = FakeClient([api_board([row()], OLD), api_board([row()], OLD),
-                                api_board([row(99)], NEW), api_board([row(99)], NEW)])
+            first = FakeClient([api_board([row(99)], NEW), api_board([row(99)], NEW)])
             capture_official_scoring_sources(first, catalogs, output, now=lambda: NOW)
-            self.assertTrue(all("supplemented=false" in p and "mix=" in p for p in first.paths))
+            self.assertTrue(all("supplemented=false" in p and "mix=Phoenix2" in p for p in first.paths))
             before = output.read_bytes()
             interrupted = FakeClient([api_board([row(99)], LATER), RuntimeError("transport")])
             with self.assertRaisesRegex(RuntimeError, "transport"):
@@ -237,7 +205,7 @@ class OfficialScoringSourcesTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), before)
             resumed = FakeClient([api_board([row(99)], LATER), api_board([row(99)], LATER)])
             loaded = capture_official_scoring_sources(resumed, catalogs, output, now=lambda: NOW)
-            self.assertEqual(len(resumed.paths), 2)  # only the two current-source boards
+            self.assertEqual(len(resumed.paths), 2)
             self.assertEqual(loaded["_captures"]["Phoenix2"]["asOf"], LATER)
 
     def test_intra_mix_date_change_supplemented_and_catalog_drift_rejected(self):

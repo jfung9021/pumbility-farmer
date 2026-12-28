@@ -15,47 +15,16 @@ from scripts.backfill_pumbility_production import (
     _read_stable_boundary,
     validate_production_database_url,
 )
-from scripts.backfill_pumbility_supabase import _reference_path
-from scripts.stage_pumbility_reference_inputs import (
-    PUBLIC_REFERENCE_PATHS,
-    stage_reference_inputs,
-)
 
 
 class ProductionTargetTests(unittest.TestCase):
-    def test_backend_build_stages_public_reference_inputs(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        config = json.loads((root / "vercel.json").read_text(encoding="utf-8"))
-        backend = config["services"]["backend"]
-        self.assertEqual(
-            backend["buildCommand"],
-            "python scripts/stage_pumbility_reference_inputs.py",
-        )
-        self.assertNotIn("includeFiles", backend["functions"]["**/*.py"])
-
-    def test_reference_path_falls_back_to_staged_runtime_copy(self) -> None:
-        root = Path("missing-project-root")
-        self.assertEqual(
-            _reference_path("public/data/phoenix1.json", project_root=root),
-            root / "runtime_reference_data/phoenix1.json",
-        )
-
-    def test_reference_staging_copies_only_public_inputs(self) -> None:
-        with TemporaryDirectory() as source_name, TemporaryDirectory() as target_name:
-            source_root = Path(source_name)
-            target_root = Path(target_name)
-            for index, relative_path in enumerate(PUBLIC_REFERENCE_PATHS, start=1):
-                source = source_root / relative_path
-                source.parent.mkdir(parents=True, exist_ok=True)
-                source.write_bytes(bytes([index]) * index)
-            counts = stage_reference_inputs(
-                source_root=source_root, target_root=target_root
-            )
-            self.assertEqual(counts, {"files": 3, "bytes": 6})
-            self.assertEqual(
-                sorted(path.name for path in target_root.iterdir()),
-                sorted(path.name for path in PUBLIC_REFERENCE_PATHS),
-            )
+    def test_backend_checks_bpm_metadata_offline(self) -> None:
+        config = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_bytes())
+        self.assertEqual(config["services"]["backend"]["buildCommand"],
+                         "python scripts/stage_pumbility_reference_inputs.py")
+        script = Path(__file__).resolve().parents[1] / "scripts/stage_pumbility_reference_inputs.py"
+        self.assertIn("build_song_bpm_runtime", script.read_text(encoding="utf-8"))
+        self.assertNotIn("public/data/", script.read_text(encoding="utf-8"))
 
     def test_accepts_only_exact_session_pooler_target(self) -> None:
         validate_production_database_url(
@@ -97,7 +66,7 @@ class ProductionTargetTests(unittest.TestCase):
         cursor.fetchone.return_value = (
             "postgres",
             "pumbility_runtime_login",
-            "20260813010000",
+            "20261228010000",
             True,
             False,
             False,
@@ -107,7 +76,7 @@ class ProductionTargetTests(unittest.TestCase):
         cursor.fetchone.return_value = (
             "postgres",
             "postgres",
-            "20260813010000",
+            "20261228010000",
             True,
             True,
             True,
@@ -141,7 +110,6 @@ class ProductionBoundaryTests(unittest.TestCase):
             pointer_a["payload"],
             pointer_a["payload"],
             pointer_a["payload"],
-            {"mix": "Phoenix"},
             {"mix": "Phoenix2", "value": 1},
             {"mix": "Phoenix2", "value": 2},
             pointer_a["payload"],
@@ -150,16 +118,14 @@ class ProductionBoundaryTests(unittest.TestCase):
             stable_pointers["phoenix2Analysis"],
             stable_pointers["combinedTier"],
             stable_pointers["recommendations"],
-            {"mix": "Phoenix"},
             {"mix": "Phoenix2", "value": 3},
             {"mix": "Phoenix2", "value": 3},
             stable_pointers["phoenix2Analysis"],
             stable_pointers["combinedTier"],
             stable_pointers["recommendations"],
         ]
-        pointers, phoenix1, phoenix2 = _read_stable_boundary(store, max_attempts=2)
+        pointers, phoenix2 = _read_stable_boundary(store, max_attempts=2)
         self.assertEqual(pointers, stable_pointers)
-        self.assertEqual(phoenix1["mix"], "Phoenix")
         self.assertEqual(phoenix2["value"], 3)
 
     def test_cached_player_copy_deletes_target_only_revoked_objects(self) -> None:
@@ -169,13 +135,13 @@ class ProductionBoundaryTests(unittest.TestCase):
         revoked = "analysis/recommendations/players/revoked.json"
         source.list.side_effect = lambda prefix: (
             [SimpleNamespace(pathname=allowed)]
-            if prefix == "analysis/recommendations/players/"
+            if prefix == "analysis/recommendations/players/phoenix2/"
             else []
         )
         source.get_json.return_value = {"player": {}}
         target.list.side_effect = lambda prefix: (
             [SimpleNamespace(pathname=allowed), SimpleNamespace(pathname=revoked)]
-            if prefix == "analysis/recommendations/players/"
+            if prefix == "analysis/recommendations/players/phoenix2/"
             else []
         )
 

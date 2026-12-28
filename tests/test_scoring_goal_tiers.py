@@ -22,7 +22,7 @@ INPUTS = {"version": 1, "rawScores": "a" * 64, "catalog": "b" * 64, "policy": "c
 def references(goal):
     return [{"goal": goal, "source": source, "mode": mode, "identity": {
         "target": get_scoring_target(goal).score, "samples": 200, "seed": 20261018,
-        "boards": "d" * 64, "sourceBoards": "e" * 64}}
+        "boards": "d" * 64, "mix": "Phoenix2"}}
         for source in ("official", "submitted") for mode in ("Single", "Double")]
 
 
@@ -171,8 +171,7 @@ class GoalBuilderTests(unittest.TestCase):
                     fitted["charts"] = {}
                     prepared[source]["boards"] = {cid: board for cid, board in prepared[source]["boards"].items()
                                                    if prepared["catalog"][cid]["type"] != "Double"}
-        from types import SimpleNamespace
-        context = ({}, {}, list(prepared["catalog"].values()), SimpleNamespace(semantic_hash=lambda: "f" * 64),
+        context = ({}, list(prepared["catalog"].values()),
                    {"manifestSha256": "a" * 64}, prepared)
         frozen = digest(prepared), digest(fits)
 
@@ -185,7 +184,7 @@ class GoalBuilderTests(unittest.TestCase):
         with patch("sss_scoring_refinement.recover_point_fit", side_effect=point_context):
             arguments = {}
             if compact_context:
-                arguments["source_hashes"] = {"phoenix1": digest(context[0]), "phoenix2": digest(context[1])}
+                arguments["source_hashes"] = {"phoenix2": digest(context[0])}
                 context = (None, None, *context[2:])
             result = build_goal_artifact(context, fits, references(target.key), "2026-10-20T00:00:00Z",
                                          goal=target.key, **arguments)

@@ -246,8 +246,6 @@ def _contains_name(title: str, song: str) -> bool:
 def _version_rank(title: str) -> int:
     if re.search(r"\bphoenix\s*2\b", title):
         return 5
-    if re.search(r"\bphoenix\b", title):
-        return 4
     if re.search(r"\b(?:piu\s*)?xx\b|double\s*x", title):
         return 3
     if re.search(r"\bprime\s*2\b", title):

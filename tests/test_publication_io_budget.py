@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from analysis_budget import invocation_budget
+from pumbility_contract import recommendation_blob_path
 from pumbility_store import (
     EXPECTED_PUMBILITY_MIGRATION,
     PUBLICATION_LOCK_TIMEOUT_MILLISECONDS,
@@ -19,7 +20,7 @@ class PublicationConnection:
     """Transactional fake retaining public pointers only on successful commit."""
 
     def __init__(self, after_query=None):
-        self.artifacts = {"analysis/recommendations/latest.json": {"generationKey": "previous"}}
+        self.artifacts = {recommendation_blob_path(): {"generationKey": "previous"}}
         self.pending = None
         self.queries = []
         self.timeouts = []
@@ -94,7 +95,7 @@ class PublicationIoBudgetTests(unittest.TestCase):
 
     def publish(self):
         self.store.publish_generation(
-            {"analysis/recommendations/latest.json": {"generationKey": "candidate"}},
+            {recommendation_blob_path(): {"generationKey": "candidate"}},
             generation_key="candidate", analysis_run_id="analysis-uuid",
             model_generation_id="model-uuid",
         )

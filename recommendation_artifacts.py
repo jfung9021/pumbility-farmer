@@ -160,11 +160,7 @@ def _bounded_standard_mode(
         mode[field] = candidates
     if "filterCandidateCount" in raw_mode:
         mode["filterCandidateCount"] = len(bounded_lists["filterCandidates"])
-    # Current payloads have already counted the standard ceiling plus qualifying
-    # Phoenix 1 top-50 exceptions. That exception flag is intentionally private,
-    # so preserve the authoritative count rather than trying to infer it here.
     return mode
-
 
 
 def _bounded_modes(raw_modes: Mapping[str, Any]) -> dict[str, Any]:
@@ -292,7 +288,6 @@ def compact_player_recommendation_cache(
     return result
 
 
-
 def _materialized_overall(
     modes: Mapping[str, Any],
     *,
@@ -308,7 +303,15 @@ def _materialized_overall(
     if not isinstance(raw_references, list):
         raise ValueError("A compact Overall recommendation pool is invalid.")
     source_by_chart = _standard_candidate_index(modes)
-    difficulty_options = _overall_difficulty_options(source_by_chart)
+    valid_filter_reference_ids = {
+        str(reference.get("chartId") or "").strip()
+        for reference in raw_references
+        if isinstance(reference, Mapping)
+        and str(reference.get("chartId") or "").strip() in source_by_chart
+    }
+    difficulty_options = _overall_difficulty_options(
+        {key: source_by_chart[key] for key in valid_filter_reference_ids}
+    )
     if difficulty is not None and difficulty not in difficulty_options:
         raise RecommendationArtifactQueryError(
             "The requested Overall difficulty is not available."
@@ -376,12 +379,6 @@ def _materialized_overall(
             if str(candidate.get("chartId") or "").strip() in source_by_chart
         ][:RECOMMENDATION_DISPLAY_COUNT]
 
-    valid_filter_reference_ids = {
-        str(reference.get("chartId") or "").strip()
-        for reference in raw_references
-        if isinstance(reference, Mapping)
-        and str(reference.get("chartId") or "").strip() in source_by_chart
-    }
     if "sourceRecommendationCounts" in raw_overall:
         overall["sourceRecommendationCounts"] = {
             mode_key: len(modes.get(mode_key, {}).get("topRecommendations", []))
@@ -403,7 +400,6 @@ def _materialized_overall(
     return overall
 
 
-
 def _project_legacy_overall(
     modes: Mapping[str, Any],
     *,
@@ -420,7 +416,14 @@ def _project_legacy_overall(
     ):
         raise ValueError("A cached Overall recommendation pool is invalid.")
     source_by_chart = _standard_candidate_index(modes)
-    difficulty_options = _overall_difficulty_options(source_by_chart)
+    bounded_candidates = [
+        dict(candidate)
+        for candidate in raw_candidates
+        if str(candidate.get("chartId") or "").strip() in source_by_chart
+    ]
+    difficulty_options = _overall_difficulty_options(
+        {str(row["chartId"]).strip(): row for row in bounded_candidates}
+    )
     if difficulty is not None and difficulty not in difficulty_options:
         raise RecommendationArtifactQueryError(
             "The requested Overall difficulty is not available."
@@ -438,11 +441,6 @@ def _project_legacy_overall(
             else 0
             for mode_key in ("singles", "doubles")
         }
-    bounded_candidates = [
-        dict(candidate)
-        for candidate in raw_candidates
-        if str(candidate.get("chartId") or "").strip() in source_by_chart
-    ]
     if "filterCandidateCount" in raw_overall:
         overall["filterCandidateCount"] = len(bounded_candidates)
     if not include_full_pool:

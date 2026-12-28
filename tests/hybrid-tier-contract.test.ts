@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
 import { hasMidpointCompression, recoverInitialFitPayload } from "../lib/tier-postprocessing.ts";
 import type { AnalysisPayload } from "../lib/types.ts";
 import { hybridTierFixture } from "./hybrid-tier-fixture.ts";
 
 test("hybrid46 retains submitted lower Scoring and uses two declared Clearing paths", () => {
-  const p = validateLocalAnalysisPayload(hybridTierFixture(false), "combined");
+  const p = validateLocalTierPayload(hybridTierFixture(false));
   assert.equal(resolvePumbilityPolicy(p)?.aggregation, "maximum");
   const lower = p.singles[0], upper = p.singles[5];
   assert.equal(lower.scoringMethod, "submitted-score-profile-v2");
@@ -20,7 +20,7 @@ test("hybrid46 retains submitted lower Scoring and uses two declared Clearing pa
 });
 
 test("hybrid47 validates a single compression and recovers the declared raw generation", () => {
-  const p = validateLocalAnalysisPayload(hybridTierFixture(), "combined");
+  const p = validateLocalTierPayload(hybridTierFixture());
   assert.equal(p.schemaVersion, 47);
   assert.equal(hasMidpointCompression(p), true);
   const recovered = recoverInitialFitPayload(p);
@@ -38,7 +38,7 @@ test("hybrid rejects unsupported source/method declarations, stale formulas and 
     (p) => { p.summary.method.crossLevelClearing!.skillMethod.minimumScoreRecords = 199 as 200; },
     (p) => { p.summary.method.crossLevelClearing!.calibration.Single!.anchors[0].level = 19; },
     (p) => { p.summary.method.crossLevelClearing!.lowerReferenceSkills!.Single = {}; },
-    (p) => { p.summary.method.crossLevelClearing!.inputHashes.phoenix1 = "invalid"; },
+    (p) => { p.summary.method.crossLevelClearing!.inputHashes.phoenix2 = "invalid"; },
     (p) => { p.singles[0].scoringMethod = "official-cross-level-v1"; },
     (p) => { p.singles[0].estimatedDifficulty = 19.5; },
     (p) => { p.singles[0].tierMetrics!.clearing.estimatedDifficulty = 19.5; },
@@ -49,7 +49,7 @@ test("hybrid rejects unsupported source/method declarations, stale formulas and 
   ];
   for (const change of mutate) {
     const p = hybridTierFixture(false); change(p);
-    assert.throws(() => validateLocalAnalysisPayload(p, "combined"), /incompatible/);
+    assert.throws(() => validateLocalTierPayload(p), /incompatible/);
   }
 });
 
@@ -61,7 +61,7 @@ test("hybrid lower unsupported reference stays unrated while preserving qualifie
   Object.assign(c, { estimatedDifficulty: null, difficultyDelta: null, folderReferenceSkill: null, evidenceStatus: "Unrated",
     unratedReason: "Fewer than five comparable folder reference charts with 20 qualified clearers." });
   Object.assign(composite, {estimatedDifficulty: null, difficultyDelta: null, evidenceStatus: "Unrated"});
-  const result = validateLocalAnalysisPayload(p, "combined");
+  const result = validateLocalTierPayload(p);
   assert.equal(result.singles[0].tierMetrics!.clearing.q10Skill, 20.8);
   assert.equal(result.singles[0].tierMetrics!.pumbility.estimatedDifficulty, null);
 });

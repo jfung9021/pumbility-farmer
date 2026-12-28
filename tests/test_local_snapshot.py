@@ -79,25 +79,23 @@ class LocalSnapshotTests(unittest.TestCase):
     def test_capture_rejects_archived_phoenix1_without_writing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / ".local-data" / "piu-scores" / "phoenix1"
-            with self.assertRaisesRegex(ValueError, "archived"):
+            with self.assertRaisesRegex(ValueError, "Unsupported mix"):
                 capture_private_snapshot(
                     FakeClient(), root, mix="phoenix1", now=lambda: NOW
                 )
             self.assertFalse(root.exists())
 
-    def test_explicit_archived_rebuild_captures_phoenix1_from_scratch(self) -> None:
+    def test_cached_analysis_rejects_missing_and_conflicting_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary) / ".local-data" / "piu-scores" / "phoenix1"
-            manifest = capture_private_snapshot(
-                FakeClient(),
-                root,
-                mix="phoenix1",
-                allow_archived_rebuild=True,
-                now=lambda: NOW,
-            )
-            self.assertEqual(manifest["mix"], "Phoenix")
-            _, _, scores = load_snapshot(root / "current")
-            self.assertEqual(len(scores), 2)
+            root = Path(temporary) / ".local-data" / "piu-scores" / "phoenix2"
+            capture_private_snapshot(FakeClient(), root, now=lambda: NOW)
+            manifest = root / "current/snapshot_manifest.json"
+            manifest.write_text('{"mix":"Phoenix"}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_snapshot(root / "current", mix="phoenix2")
+            manifest.unlink()
+            with self.assertRaises(ValueError):
+                load_snapshot(root / "current")
 
     def test_capture_writes_cache_compatible_sanitized_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

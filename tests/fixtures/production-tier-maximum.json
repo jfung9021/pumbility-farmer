@@ -1,8 +1,8 @@
 {
   "mix": {
-    "key": "combined",
-    "label": "Phoenix 1 + 2",
-    "apiValue": "Phoenix+Phoenix2"
+    "key": "phoenix2",
+    "apiValue": "Phoenix2",
+    "label": "Phoenix 2"
   },
   "coop": [],
   "doubles": [
@@ -83,8 +83,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 69,
       "officialContributors": 255,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 69,
       "scoringComponentCount": 1,
@@ -208,8 +206,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 36,
       "officialContributors": 48,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 36,
       "scoringComponentCount": 1,
@@ -333,8 +329,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 10,
       "officialContributors": 17,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 10,
       "scoringComponentCount": 1,
@@ -427,8 +421,6 @@
         1000000.0
       ],
       "folderMeasuredCharts": 199,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 158,
       "levelComparisonCharts": 199,
       "difficultyDeltaCi95Low": -1.034967,
       "folderRangeCompression": 1.0,
@@ -504,8 +496,6 @@
         999307.0
       ],
       "folderMeasuredCharts": 171,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 146,
       "levelComparisonCharts": 171,
       "difficultyDeltaCi95Low": -1.382511,
       "folderRangeCompression": 1.0,
@@ -525,7 +515,7 @@
         "version": 2,
         "scaleStep": 0.01,
         "scoreUnit": 10000.0,
-        "population": "combined",
+        "population": "phoenix2",
         "calibration": "folder-scaled-score-profile",
         "percentiles": [
           0.5,
@@ -1372,7 +1362,7 @@
             "requiredClearCount": 50
           },
           "skillRating": "current mode-specific clearingRating from official levels of the top 50 unique clears, requiring 50 clears",
-          "clearPopulation": "unique nonbroken current-catalog clearers across both Phoenix versions",
+          "clearPopulation": "unique nonbroken Phoenix 2 current-catalog clearers",
           "percentileMethod": "linear interpolation",
           "supportPopulation": "all unique clearers with a finite clearing skill",
           "difficultyDeltaScale": 0.7,
@@ -1835,5 +1825,6 @@
       "name": "Hardest 10%",
       "rank": 10
     }
-  ]
+  ],
+  "tierContract": "phoenix2-tiers-v1"
 }

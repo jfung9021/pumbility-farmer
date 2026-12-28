@@ -13,7 +13,6 @@ import json
 import os
 import sys
 import time
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -90,16 +89,15 @@ def backfill_case(workers):
     for source in ("official", "submitted"):
         boards = {cid: {f"{source}:{player}": score for player, score in base[cid.split("-")[1]].items()}
                   for cid in catalog}
-        prepared[source] = {"boards": boards, "sourceBoards": {"fixture": boards},
+        prepared[source] = {"boards": boards,
             "charts": {cid: {"anchorEligible": True, "comparability": "comparable", "possiblyTruncated": False}
                        for cid in catalog}}
     prepared.update(manifestSha256="synthetic", sourceDates={})
     snapshot = {"charts": list(catalog.values()), "scores": []}
-    context = (snapshot, snapshot, list(catalog.values()),
-               SimpleNamespace(public=lambda: {"fixture": True}, semantic_hash=lambda: "synthetic-policy"),
+    context = (snapshot, list(catalog.values()),
                {"manifestSha256": "synthetic"}, prepared)
     store = MemoryBlobStore()
-    inputs = tiers.pin_tier_publication_inputs(store, first=snapshot, second=snapshot, manifest={},
+    inputs = tiers.pin_tier_publication_inputs(store, snapshot=snapshot, manifest={},
         records=[], metadata={}, generated_at_utc="2026-10-20T00:00:00Z")
     started, cpu = time.perf_counter(), time.process_time()
     invocations = 0

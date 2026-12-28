@@ -19,16 +19,9 @@ PRECANARY_SHADOW_RESTORE_ENV = "PUMBILITY_PRECANARY_SHADOW_RESTORE_ENABLED"
 PHASE4_FULL_SYNC_ENV = "PUMBILITY_PHASE4_FULL_SYNC_OPERATOR_ENABLED"
 _shadow_restore_environment_lock = threading.Lock()
 _RESTORE_INPUT_LABELS = {
-    "public/data/phoenix1.json": "phoenix1-public",
-    "public/data/phoenix1.manifest.json": "phoenix1-manifest",
-    "public/data/phoenix1-rerates.json": "phoenix1-rerates",
     "lib/data/nevsister-chart-videos.json": "nevsister-videos",
     "lib/data/nevsister-chart-video-overrides.json": "nevsister-video-overrides",
     "piu_misgrade_analyzer.py": "analyzer-code",
-    "phoenix1_score_overrides.py": "phoenix1-score-overrides-code",
-    "runtime_reference_data/phoenix1.json": "phoenix1-public",
-    "runtime_reference_data/phoenix1.manifest.json": "phoenix1-manifest",
-    "runtime_reference_data/phoenix1-rerates.json": "phoenix1-rerates",
 }
 _POPULATION_PARITY_FIELDS = frozenset(
     {
@@ -62,17 +55,14 @@ _POPULATION_RECOMMENDATION_METHOD_FIELDS = frozenset(
     {
         "catalog",
         "overlapRule",
-        "phoenix1RerateHandling",
         "crossVersionNormalization",
         "difficultyDeltaScale",
-        "phoenix1ScoreOverrides",
         "pumbilityPerLevel",
         "scoreProjectionCoverage",
         "scoreProjectionData",
         "baselineRanks",
         "recommendationRatingRanks",
         "projectionRatingRanks",
-        "phoenix1RatingRanks",
         "phoenix2RatingRanks",
         "phoenix2RatingScoreThreshold",
         "projectionRatingScoreThreshold",
@@ -93,7 +83,6 @@ _POPULATION_RECOMMENDATION_METHOD_FIELDS = frozenset(
         "plateProjection",
         "plateProjectionStatistic",
         "pumbilityProjectionStatistic",
-        "phoenix1PlatePriorCap",
         "projectedGain",
         "projectedGainTieBreak",
         "skillRatingCatalog",
@@ -471,7 +460,7 @@ def _repair_numeric_artifact(environment: Mapping[str, str]) -> dict[str, object
         environment.get("PUMBILITY_DATABASE_URL", "").strip()
     )
     source = VercelPrivateBlobStore()
-    pointers, _phoenix1, phoenix2 = _read_stable_boundary(source)
+    pointers, phoenix2 = _read_stable_boundary(source)
     _json_paths, numeric_path = _recommendation_paths(pointers["recommendations"])
     numeric = _required_production_bytes(
         source, numeric_path, "recommendation numeric model"

@@ -18,7 +18,7 @@ from sss_folder_centering import apply_folder_centering, validate_folder_centeri
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, default=ROOT / ".local-data/sss-centered-experiment/schema50-baseline.json")
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/sss-centered/web_results.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/sss-centered/web_results.json")
     parser.add_argument("--audit", type=Path, default=ROOT / ".local-data/sss-centered-experiment/verification.json")
     args = parser.parse_args()
     base = json.loads(args.base.read_text(encoding="utf-8"))

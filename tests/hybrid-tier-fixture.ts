@@ -1,5 +1,5 @@
 import { demoPayload } from "../lib/demo-data.ts";
-import { COMBINED_MIX } from "../lib/mixes.ts";
+import { PHOENIX2, TIER_CONTRACT } from "../lib/mixes.ts";
 import { HYBRID_CLEARING_POLICY, HYBRID_TIER_POLICY, SUBMITTED_PROFILE_POLICY_V2 } from "../lib/local-analysis.ts";
 import { MAXIMUM_PUMBILITY_CALCULATION } from "../lib/pumbility-policy.ts";
 import { compressDemoPayload, compressionPolicy } from "../lib/tier-postprocessing.ts";
@@ -8,8 +8,8 @@ import type { AnalysisPayload, ChartResult } from "../lib/types.ts";
 /** Synthetic public aggregates: no player records, identities, or production values. */
 export function hybridTierFixture(compressed = true): AnalysisPayload {
   const p = structuredClone(demoPayload);
-  p.schemaVersion = 46; p.mix = COMBINED_MIX; p.coop = []; p.doubles = [];
-  const dates = { Phoenix: "2026-10-01T00:00:00Z", Phoenix2: "2026-10-02T00:00:00Z" };
+  p.schemaVersion = 46; p.mix = PHOENIX2; p.tierContract = TIER_CONTRACT; p.coop = []; p.doubles = [];
+  const dates = { Phoenix2: "2026-10-02T00:00:00Z" };
   const ids = (level: number) => Array.from({ length: 5 }, (_, i) => `synthetic-${level}-${i}`);
   const anchors = [20, 21, 22].map((level) => ({ level, threshold: level + 1, difficulty: level + .5, referenceCharts: 5, chartIds: ids(level) }));
   const lower = { level: 19, threshold: 21, referenceCharts: 5, chartIds: ids(19) };
@@ -25,7 +25,7 @@ export function hybridTierFixture(compressed = true): AnalysisPayload {
       calibration: { Single: { version: 1, anchors: anchors.map((a) => ({ ...a, cost: 10000 * (a.level - 19) })), offset: 0,
         fit: {growth: 1, normalizedOffset: 0, normalizedAmplitude: 1, normalizedMse: 0, boundHit: false}, tailPolicy: "tangent-linear", supportedRange: [20.5, 22.5], referenceMinimumPlayers: 10, referenceMinimumCharts: 5 }, Double: null } },
     crossLevelClearing: { ...structuredClone(HYBRID_CLEARING_POLICY), baseScoringSchemaVersion: 42,
-      sourceDates: {phoenix1: dates.Phoenix, phoenix2: dates.Phoenix2}, inputHashes: {phoenix1: "b".repeat(64), phoenix2: "c".repeat(64), currentCatalog: "d".repeat(64)},
+      sourceDates: {phoenix2: dates.Phoenix2}, inputHashes: {phoenix2: "c".repeat(64), currentCatalog: "d".repeat(64)},
       calibration: {Single: {version: 1, anchors, tailPolicy: "boundary-linear", supportedRange: [20.5, 22.5]}, Double: null}, lowerReferenceSkills: {Single: {19: lower}, Double: {}} },
     tierMetrics: {version: 12, clearing: structuredClone(HYBRID_CLEARING_POLICY), pumbility: {version: 2, aggregation: "maximum", requiresBoth: true, calculation: MAXIMUM_PUMBILITY_CALCULATION}},
   };
@@ -41,12 +41,12 @@ export function hybridTierFixture(compressed = true): AnalysisPayload {
       scoringProfileMatchDifficulty: low ? 19.5 + .1 * (i - 2) : null, scoringFolderReferenceDifficulty: low ? 19.5 : null,
       scoringProfileMatchCi95Low: null, scoringProfileMatchCi95High: null, scoringDifficultyScale: low ? .4 : null,
       scoringSpreadCalibration: null, scoringPlayerCount: low ? undefined : 0, officialScoringContributors: 0,
-      officialScoringEvidence: low ? null : {sourceDates: dates, sourceCounts: {Phoenix: 0, Phoenix2: 0}, sourceStates: {}, mergedPlayerCount: 0, comparability: "no-evidence", component: null, anchorEligible: false},
+      officialScoringEvidence: low ? null : {sourceDates: dates, sourceCounts: {Phoenix2: 0}, sourceStates: {}, mergedPlayerCount: 0, comparability: "no-evidence", component: null, anchorEligible: false},
       scoringProvisional: !low, scoringUnratedReason: low ? null : "No official score evidence.", scoringChartCost: null, scoringChartCostCi95Low: null, scoringChartCostCi95High: null,
       difficultyCi95Low: null, difficultyCi95High: null, difficultyDeltaCi95Low: null, difficultyDeltaCi95High: null,
       tierMetrics: { clearing: {estimatedDifficulty: clearingValue, difficultyDelta: clearingValue - midpoint, effectBandRank: 4, effectBand: "Medium", levelRank: i + 1, levelComparisonCharts: 5,
         evidenceStatus: "Published", clearCount: 20, ratedClearCount: 20, missingSkillCount: 0, q10Skill: low ? 21 + .1 * (i - 2) : level + 1,
-        sourceCounts: {phoenix1: 0, phoenix2: 20}, retainedSources: ["phoenix2"], comparability: "comparable", anchorEligible: true, qualificationExclusions: {},
+        sourceCounts: {phoenix2: 20}, comparability: "comparable", anchorEligible: true, qualificationExclusions: {},
         method: low ? "submitted-folder-centered-clearing-v1" : "submitted-cross-level-clearing-v2", folderReferenceSkill: low ? 21 : level + 1,
         supportedRange: low ? null : [20.5, 22.5], extrapolated: false, provisionalReasons: [], unratedReason: null, difficultyCi95Low: null, difficultyCi95High: null },
         pumbility: {estimatedDifficulty: composite, difficultyDelta: composite === null ? null : composite - midpoint, effectBandRank: low ? 4 : null, effectBand: low ? "Medium" : null,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import io
 import json
 import unittest
 from copy import deepcopy
@@ -11,55 +10,32 @@ import numpy as np
 import pandas as pd
 
 from analysis_runtime import MemoryBlobStore
-from pumbility_peer_policy import pumbility_cents
 from general_pumbility import GeneralPumbilityModel, METHOD as GENERAL_PUMBILITY_METHOD
+from pumbility_peer_policy import pumbility_cents
 from phoenix2_pumbility import (
     GRADE_BANDS,
-    PlateProjectionModel,
     phoenix2_coop_rating,
     phoenix2_pumbility,
     skill_rating_for_pumbility,
 )
-from phoenix1_score_overrides import (
-    build_phoenix1_score_normalizations,
-    convert_phoenix1_pumbility,
-    convert_phoenix1_score,
-    phoenix1_score_overrides_metadata,
-)
+from pumbility_contract import TIER_CONTRACT, TIER_MIX, PLAYER_REFRESH_STORAGE_SCHEMA_VERSION, MODEL_ARTIFACT_SCHEMA_VERSION
 from piu_recommendations import (
     COMBINED_TIER_SCHEMA_VERSION,
     COOP_GOAL_GRADE_BY_DIFFICULTY,
     COOP_SCORE_PROJECTION_MODEL_NAME,
     PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-    PHOENIX2_RATING_SCORE_THRESHOLD,
     RECOMMENDATION_SCHEMA_VERSION,
-    SCORE_PROJECTION_MODEL_NAME,
-    SCORE_RESPONSE_MODEL_NAME,
-    TOP_PUMBILITY_COUNT,
-    TOP_RECOMMENDATION_COUNT,
-    ScoreProjectionResult,
-    ScoreResponseModel,
-    _PeerScoreCohort,
-    _ScoreSurface,
-    _apply_phoenix1_score_overrides,
-    _attach_contribution_weights,
     _ability_weight_from_distance,
-    _build_score_surface,
-    _clean_snapshot_frames,
     _clearers_by_chart,
     _coop_continuous_estimated_difficulties,
     _effective_sample_size,
     _coop_estimated_difficulties,
     _observation_weight,
-    _peer_cohort_key,
-    _player_mode_scoring_ratings,
-    _prepare_phoenix1_rating_frames,
-    _projected_gain_sort_key,
     _public_top_score_value,
     _rating_lookup,
     _recommendation_chart_rows,
     _retain_player_modes_with_minimum_scores,
-    _source_contributions,
+    _chart_contributions,
     _top50_marginal_gain,
     _weighted_residual_statistics,
     _what_if_residual_shift,
@@ -72,13 +48,7 @@ from piu_recommendations import (
     build_player_coop_mode,
     coop_master_goal_for_estimated_difficulty,
     build_recommendation_index,
-    fit_score_response_model,
-    fit_score_response_model_from_frames,
-    merge_source_contributions,
     public_player_key,
-    rebase_source_rows_to_catalog,
-    retain_catalog_source_rows,
-    retain_phoenix2_catalog_contributions,
     what_if_levels,
 )
 from recommendation_artifacts import (
@@ -94,7 +64,6 @@ from recommendation_artifacts import (
 from recommendation_refresh import (
     _find_shard_player,
     _merged_player_state,
-    _raw_scores_by_player,
     build_recommendation_model_artifacts,
     cached_player_is_fresh,
     player_refresh_enabled,
@@ -119,39 +88,8 @@ except ModuleNotFoundError as exc:
     get_recommendation_players = None
 
 
-SLAM_D24_CHART_ID = "f9cf82a5-d7ac-4ef8-85e4-92e7c7d88870"
-SOLVE_MY_HURT_SHORTCUT_D26_CHART_ID = "24228275-4be2-492c-827d-afd6e38f2d8e"
-
-
-def score_normalizations(
-    chart_id: str,
-    song_name: str,
-    source_notes: int,
-    target_notes: int,
-    *,
-    source_difficulty: str = "D24",
-    target_difficulty: str = "D24",
-) -> dict[str, object]:
-    return build_phoenix1_score_normalizations(
-        [{
-            "id": chart_id,
-            "songName": song_name,
-            "type": "Double",
-            "difficulty": source_difficulty,
-            "noteCount": source_notes,
-        }],
-        [{
-            "id": chart_id,
-            "songName": song_name,
-            "type": "Double",
-            "difficulty": target_difficulty,
-            "noteCount": target_notes,
-        }],
-    )
-
-
 class CombinedEvidenceTests(unittest.TestCase):
-    def test_consuming_combined_builder_preserves_exact_output(self) -> None:
+    def test_current_tiers_keep_clearing_scores_and_private_inputs_separate(self) -> None:
         charts = [
             {
                 "id": f"chart-{index:02d}",
@@ -190,29 +128,17 @@ class CombinedEvidenceTests(unittest.TestCase):
                 "scores": scores,
             }
 
-        phoenix1 = snapshot("phoenix1")
-        phoenix2 = snapshot("phoenix2")
-        expected = build_combined_chart_results(
-            deepcopy(phoenix1),
-            phoenix2,
-        )
-        consumed = deepcopy(phoenix1)
-
-        actual = build_combined_chart_results(
-            consumed,
-            phoenix2,
-            consume_phoenix1_snapshot=True,
-        )
-
-        self.assertEqual(actual, expected)
-        self.assertEqual(consumed, {})
+        phoenix2 = snapshot("Phoenix2")
+        original = deepcopy(phoenix2)
+        actual = build_combined_chart_results(phoenix2)
+        self.assertEqual(phoenix2, original)
         self.assertTrue(all("tierMetrics" in chart for chart in actual[0]))
         payload = build_combined_tier_payload(actual[0], actual[2])
         self.assertEqual(payload["summary"]["method"]["tierMetrics"]["version"], 11)
         self.assertEqual(payload["summary"]["method"]["tierMetrics"]["clearing"]["percentile"], 0.1)
         for chart in payload["singles"]:
             metrics = chart["tierMetrics"]
-            self.assertEqual(metrics["clearing"]["clearCount"], 12)
+            self.assertEqual(metrics["clearing"]["clearCount"], 6)
             for field in ("q10Skill",):
                 self.assertIn(field, metrics["clearing"])
             self.assertNotIn("q30Skill", metrics["clearing"])
@@ -225,24 +151,22 @@ class CombinedEvidenceTests(unittest.TestCase):
     def test_clear_membership_is_unique_nonbroken_and_mode_compatible(self) -> None:
         def score(player: str, chart: str, *, broken: bool = False, points: float = 100) -> dict:
             return {"playerId": player, "chartId": chart, "isBroken": broken, "pumbility": points}
-        phoenix1 = {
-            "charts": [{"id": "same", "type": "Single"}, {"id": "changed", "type": "Double"}, {"id": "removed", "type": "Single"}],
-            "scores": [score("both", "same"), score("both", "same"), score("failed-later", "same"), score("wrong-mode", "changed"), score("removed", "removed")],
-        }
         phoenix2 = {
             "charts": [{"id": "same", "type": "Single", "level": 20}, {"id": "changed", "type": "Single", "level": 20}],
             "scores": [score("both", "same"), score("failed-later", "same", broken=True), score("zero", "same", points=0), score("invalid", "same", points=float("nan"))],
         }
-        self.assertEqual(_clearers_by_chart(phoenix1, phoenix2), {"same": {"both", "failed-later", "zero"}})
+        phoenix2["scores"].extend([score("both", "same"), score("removed", "removed")])
+        self.assertEqual(_clearers_by_chart(phoenix2), {"same": {"both", "zero"}})
 
     def test_zero_point_clear_uses_below_sixteen_skill_and_no_scoring_minimum(self) -> None:
         charts = [{"id": f"c{index}", "songName": f"Chart {index}", "type": "Single", "level": 15 + index % 10, "difficulty": f"S{15 + index % 10}"} for index in range(150)]
         def score(player: str, chart: str, points: float, recorded: str = "2026-01-01T00:00:00Z") -> dict:
             return {"playerId": player, "chartId": chart, "pumbility": points, "score": 950_000, "plate": "FG", "isBroken": False, "recordedAt": recorded}
-        phoenix1 = {"charts": charts, "scores": [score("history", chart["id"], chart["level"] * 100 + index, f"2026-01-{1 + index % 28:02d}T00:00:00Z") for index, chart in enumerate(charts) if index != 5]}
+        history = [score("history", chart["id"], chart["level"] * 100 + index, f"2026-01-{1 + index % 28:02d}T00:00:00Z") for index, chart in enumerate(charts) if index != 5]
         low_charts = [{"id": f"low{index}", "songName": f"Low {index}", "type": "Single", "level": 15, "difficulty": "S15"} for index in range(48)]
         phoenix2 = {"charts": charts + low_charts, "scores": [entry for player in ("a", "b", "c") for entry in [score(player, "c0", 200), score(player, "c5", 0)] + [score(player, chart["id"], 0) for chart in low_charts]]}
-        records, _, _ = build_combined_chart_results(phoenix1, phoenix2)
+        phoenix2["scores"].extend(history)
+        records, _, _ = build_combined_chart_results(phoenix2)
         target = next(chart for chart in records if chart["chartId"] == "c5")
         clearing = target["tierMetrics"]["clearing"]
         self.assertEqual(target["nContributors"], 0)
@@ -257,103 +181,54 @@ class CombinedEvidenceTests(unittest.TestCase):
         self.assertTrue(outside)
         self.assertTrue(all(chart["tierMetrics"]["clearing"]["ratedClearCount"] == 1 for chart in outside))
 
+    def test_general_known_zero_history_replaces_displayed_skill_metrics(self) -> None:
+        charts = [{"id": f"{mode}-{index}", "songName": f"{mode} {index}", "type": mode,
+                   "level": 22, "difficulty": f"{'S' if mode == 'Single' else 'D'}22"}
+                  for mode, count in (("Single", 50), ("Double", 49)) for index in range(count)]
+        snapshot = {"charts": charts, "scores": [{"playerId": "player", "chartId": chart["id"],
+                    "pumbility": 0, "score": 0, "isBroken": False} for chart in charts]}
+        result = build_player_recommendation("player", snapshot, [])
+        self.assertTrue(result["modes"]["singles"]["eligible"])
+        self.assertEqual(result["modes"]["singles"]["modePumbility"], 0)
+        self.assertEqual(result["modes"]["doubles"]["validScoreCount"], 49)
+        self.assertFalse(result["modes"]["doubles"]["eligible"])
+        for mode in result["modes"].values():
+            self.assertNotIn("clearingRating", mode)
+            self.assertNotIn("clearingSkill", mode)
+        empty = build_player_recommendation("player", {"charts": charts, "scores": []}, [])
+        self.assertEqual(empty["modes"]["singles"]["validScoreCount"], 0)
 
+    def test_conflicting_mix_is_rejected_before_scoring(self) -> None:
+        snapshot = {
+            "charts": [{"id": "same", "songName": "same", "type": "Single", "level": 20}],
+            "scores": [{"playerId": "player", "chartId": "same", "isBroken": False, "pumbility": 100}],
+        }
+        for target in (snapshot, snapshot["charts"][0], snapshot["scores"][0]):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "Phoenix 2"):
+                target["mix"] = "other"
+                build_combined_chart_results(snapshot)
+            target.pop("mix")
 
-    def test_note_count_normalizations_are_derived_from_matching_catalogs(self) -> None:
-        phoenix1 = [
-            {
-                "id": "destination",
-                "songName": "Destination - SHORT CUT -",
-                "type": "Double",
-                "difficulty": "D21",
-                "noteCount": 1186,
-            },
-            {
-                "id": "same",
-                "songName": "Same",
-                "type": "Single",
-                "difficulty": "S20",
-                "noteCount": 900,
-            },
-            {
-                "id": "missing",
-                "songName": "Missing",
-                "type": "Single",
-                "difficulty": "S20",
-                "noteCount": 800,
-            },
-        ]
-        phoenix2 = [
-            {
-                "id": "destination",
-                "songName": "Destination - SHORT CUT -",
-                "type": "Double",
-                "difficulty": "D22",
-                "noteCount": 826,
-            },
-            {
-                "id": "same",
-                "songName": "Same",
-                "type": "Single",
-                "difficulty": "S20",
-                "noteCount": 900,
-            },
-            {
-                "id": "missing",
-                "songName": "Missing",
-                "type": "Single",
-                "difficulty": "S20",
-                "noteCount": None,
-            },
-        ]
-
-        normalizations = build_phoenix1_score_normalizations(phoenix1, phoenix2)
-
-        self.assertEqual(list(normalizations), ["destination"])
-        self.assertEqual(normalizations["destination"]["sourceNoteCount"], 1186)
-        self.assertEqual(normalizations["destination"]["targetNoteCount"], 826)
-        self.assertEqual(normalizations["destination"]["sourceDifficulty"], "D21")
-        self.assertEqual(normalizations["destination"]["targetDifficulty"], "D22")
-        self.assertAlmostEqual(
-            convert_phoenix1_score("destination", 950_000, normalizations),
-            928_208.2324455206,
-        )
-
-    def test_added_notes_reduce_the_normalized_score_deficit(self) -> None:
-        normalizations = score_normalizations(
-            "added-notes", "Added Notes", 1200, 1400
-        )
-
-        self.assertAlmostEqual(
-            convert_phoenix1_score("added-notes", 950_000, normalizations),
-            957_142.8571428572,
-        )
-
-    def test_source_and_ability_weights_decay_smoothly_from_the_midpoint(self) -> None:
+    def test_ability_weights_decay_smoothly_from_the_midpoint(self) -> None:
         np.testing.assert_allclose(
             _ability_weight_from_distance(
                 np.asarray([0.0, -0.5, 0.5, -1.0, 1.0, 2.0, 3.0, np.nan])
             ),
             np.asarray([1.0, 0.8, 0.8, 0.5, 0.5, 0.2, 0.1, 1.0]),
         )
-        self.assertEqual(_observation_weight("phoenix1", 20.5, 20), 1.0)
-        self.assertEqual(_observation_weight("phoenix1", 20.0, 20), 0.8)
-        self.assertEqual(_observation_weight("phoenix1", 19.5, 20), 0.5)
-        self.assertEqual(_observation_weight("phoenix1", 18.5, 20), 0.2)
-        self.assertEqual(_observation_weight("phoenix2", 17.5, 20), 0.1)
-        self.assertEqual(_observation_weight("phoenix2", None, 20), 1.0)
-        for ability in (None, 17.5, 19.5, 20.5, 22.5):
-            self.assertEqual(
-                _observation_weight("phoenix1", ability, 20),
-                _observation_weight("phoenix2", ability, 20),
-            )
+        self.assertEqual(_observation_weight(20.5, 20), 1.0)
+        self.assertEqual(_observation_weight(20.0, 20), 0.8)
+        self.assertEqual(_observation_weight(19.5, 20), 0.5)
+        self.assertEqual(_observation_weight(18.5, 20), 0.2)
+        self.assertEqual(_observation_weight(17.5, 20), 0.1)
+        self.assertEqual(_observation_weight(None, 20), 1.0)
 
-    def test_equal_source_chart_statistics_keep_full_effective_support(self) -> None:
+    def test_equal_weight_chart_statistics_keep_full_effective_support(self) -> None:
         statistics = _weighted_residual_statistics(
             np.asarray([0.0, 2.0]),
             np.asarray([
-                _observation_weight("phoenix1", 20.5, 20),
-                _observation_weight("phoenix2", 20.5, 20),
+                _observation_weight(20.5, 20),
+                _observation_weight(20.5, 20),
             ]),
         )
 
@@ -364,371 +239,6 @@ class CombinedEvidenceTests(unittest.TestCase):
             statistics["effectiveSupport"],
             _effective_sample_size(np.asarray([1.0, 1.0])),
         )
-
-    def test_attached_tier_contributions_use_equal_source_weights(self) -> None:
-        catalog = pd.DataFrame([{"chartId": "chart", "type": "Single"}])
-        rating_rows = pd.DataFrame(columns=["playerId", "chartId", "pumbility", "score"])
-        observations = pd.DataFrame([
-            {"source": source, "playerId": source, "chartType": "Single", "chartId": "chart", "chartLevel": 20}
-            for source in ("phoenix1", "phoenix2")
-        ])
-        weighted = _attach_contribution_weights(
-            observations, None, rating_rows, catalog,
-            phoenix1_rating_scores=rating_rows,
-        )
-        self.assertEqual(weighted["sourceWeight"].tolist(), [1.0, 1.0])
-        self.assertEqual(weighted["observationWeight"].tolist(), [1.0, 1.0])
-
-    def test_solve_my_hurt_shortcut_converts_only_phoenix1_score_rows(self) -> None:
-        chart_id = SOLVE_MY_HURT_SHORTCUT_D26_CHART_ID
-        normalizations = score_normalizations(
-            chart_id, "Solve My Hurt - SHORT CUT -", 1566, 1026,
-            source_difficulty="D26", target_difficulty="D26",
-        )
-        self.assertAlmostEqual(
-            convert_phoenix1_score(chart_id, 950_000, normalizations),
-            923_684.2105263158,
-        )
-        self.assertEqual(
-            convert_phoenix1_score(chart_id, 1_000_000, normalizations),
-            1_000_000,
-        )
-        self.assertEqual(
-            convert_phoenix1_score("another-chart", 950_000, normalizations),
-            950_000,
-        )
-
-        rows = pd.DataFrame([
-            {
-                "playerId": "p",
-                "chartId": chart_id,
-                "score": 983_532,
-                "pumbility": 1_927.2,
-            },
-            {
-                "playerId": "p",
-                "chartId": "another-chart",
-                "score": 983_532,
-                "pumbility": 1_927.2,
-            },
-        ])
-        adjusted = _apply_phoenix1_score_overrides(rows, normalizations)
-
-        special = adjusted[adjusted["chartId"] == chart_id].iloc[0]
-        ordinary = adjusted[adjusted["chartId"] == "another-chart"].iloc[0]
-        self.assertAlmostEqual(float(special["score"]), 974_864.6315789473)
-        self.assertAlmostEqual(float(special["pumbility"]), 1_752.0)
-        self.assertEqual(float(ordinary["score"]), 983_532)
-        self.assertEqual(float(ordinary["pumbility"]), 1_927.2)
-
-    def test_slam_d24_converts_and_rebands_phoenix1_score_rows(self) -> None:
-        normalizations = score_normalizations(
-            SLAM_D24_CHART_ID, "Slam", 1004, 704
-        )
-        self.assertAlmostEqual(
-            convert_phoenix1_score(
-                SLAM_D24_CHART_ID, 950_000, normalizations
-            ),
-            928_693.1818181818,
-        )
-        self.assertEqual(
-            convert_phoenix1_score(
-                SLAM_D24_CHART_ID, 1_000_000, normalizations
-            ),
-            1_000_000,
-        )
-        self.assertAlmostEqual(
-            convert_phoenix1_score(
-                SLAM_D24_CHART_ID, 909_322, normalizations
-            ),
-            870_680.8068181819,
-        )
-        self.assertEqual(
-            convert_phoenix1_pumbility(
-                SLAM_D24_CHART_ID, 909_322, 1_150, normalizations
-            ),
-            1_035,
-        )
-
-        rows = pd.DataFrame([
-            {
-                "playerId": "p",
-                "chartId": SLAM_D24_CHART_ID,
-                "score": 909_322,
-                "pumbility": 1_150,
-            },
-            {
-                "playerId": "p",
-                "chartId": "another-chart",
-                "score": 909_322,
-                "pumbility": 1_150,
-            },
-        ])
-        adjusted = _apply_phoenix1_score_overrides(rows, normalizations)
-
-        slam = adjusted[adjusted["chartId"] == SLAM_D24_CHART_ID].iloc[0]
-        ordinary = adjusted[adjusted["chartId"] == "another-chart"].iloc[0]
-        self.assertAlmostEqual(float(slam["score"]), 870_680.8068181819)
-        self.assertEqual(float(slam["pumbility"]), 1_035)
-        self.assertEqual(float(ordinary["score"]), 909_322)
-        self.assertEqual(float(ordinary["pumbility"]), 1_150)
-
-        metadata = phoenix1_score_overrides_metadata(normalizations)
-        self.assertEqual(
-            [item["chartId"] for item in metadata],
-            [SLAM_D24_CHART_ID],
-        )
-        self.assertEqual(
-            metadata[0]["formula"],
-            "1000000 - ((1000000 - score) * 1004 / 704)",
-        )
-
-    def test_phoenix1_ratings_recompute_pumbility_with_current_phoenix2_rules(self) -> None:
-        snapshot = {
-            "charts": [
-                {
-                    "id": "current",
-                    "songName": "Current",
-                    "type": "Single",
-                    "level": 18,
-                },
-                {
-                    "id": "missing-plate",
-                    "songName": "Missing Plate",
-                    "type": "Single",
-                    "level": 20,
-                },
-            ],
-            "scores": [
-                {
-                    "playerId": "p",
-                    "chartId": "current",
-                    "pumbility": 999,
-                    "score": 970_000,
-                    "plate": "Fair Game",
-                    "isBroken": False,
-                },
-                {
-                    "playerId": "p",
-                    "chartId": "missing-plate",
-                    "pumbility": 999,
-                    "score": 970_000,
-                    "plate": None,
-                    "isBroken": False,
-                },
-            ],
-        }
-        catalog = pd.DataFrame(
-            [
-                {"chartId": "current", "type": "Single", "level": 20},
-                {"chartId": "missing-plate", "type": "Single", "level": 20},
-            ]
-        )
-
-        _, scores = _prepare_phoenix1_rating_frames(snapshot, catalog)
-
-        self.assertEqual(scores["chartId"].tolist(), ["current"])
-        self.assertEqual(
-            scores.iloc[0]["pumbility"],
-            phoenix2_pumbility("Single", 20, "S", "Fair Game"),
-        )
-
-    def test_special_phoenix1_rating_uses_the_converted_score(self) -> None:
-        chart_id = SOLVE_MY_HURT_SHORTCUT_D26_CHART_ID
-        snapshot = {
-            "charts": [{
-                "id": chart_id,
-                "songName": "Solve My Hurt - SHORT CUT -",
-                "type": "Double",
-                "level": 26,
-                "difficulty": "D26",
-                "noteCount": 1566,
-            }],
-            "scores": [{
-                "playerId": "p",
-                "chartId": chart_id,
-                "pumbility": 1_927.2,
-                "score": 983_532,
-                "plate": "Talented Game",
-                "isBroken": False,
-            }],
-        }
-        catalog = pd.DataFrame([
-            {
-                "chartId": chart_id,
-                "songName": "Solve My Hurt - SHORT CUT -",
-                "type": "Double",
-                "level": 26,
-                "difficulty": "D26",
-                "noteCount": 1026,
-            }
-        ])
-
-        _, scores = _prepare_phoenix1_rating_frames(snapshot, catalog)
-
-        self.assertAlmostEqual(float(scores.iloc[0]["score"]), 974_864.6315789473)
-        self.assertEqual(
-            float(scores.iloc[0]["pumbility"]),
-            phoenix2_pumbility("Double", 26, "S", "Talented Game"),
-        )
-
-    def test_slam_phoenix1_rating_uses_the_converted_score(self) -> None:
-        snapshot = {
-            "charts": [{
-                "id": SLAM_D24_CHART_ID,
-                "songName": "Slam",
-                "type": "Double",
-                "level": 24,
-                "difficulty": "D24",
-                "noteCount": 1004,
-            }],
-            "scores": [{
-                "playerId": "p",
-                "chartId": SLAM_D24_CHART_ID,
-                "pumbility": 1_207.5,
-                "score": 925_641,
-                "plate": "Fair Game",
-                "isBroken": False,
-            }],
-        }
-        catalog = pd.DataFrame([{
-            "chartId": SLAM_D24_CHART_ID,
-            "songName": "Slam",
-            "type": "Double",
-            "level": 24,
-            "difficulty": "D24",
-            "noteCount": 704,
-        }])
-
-        _, scores = _prepare_phoenix1_rating_frames(snapshot, catalog)
-
-        self.assertAlmostEqual(float(scores.iloc[0]["score"]), 893_953.9261363638)
-        self.assertEqual(
-            float(scores.iloc[0]["pumbility"]),
-            phoenix2_pumbility("Double", 24, "A", "Fair Game"),
-        )
-
-    def test_phoenix1_scores_are_rebased_to_phoenix2_levels(self) -> None:
-        chart_id = "spooky-macaron-singles"
-        charts = pd.DataFrame(
-            [{"chartId": chart_id, "type": "Single", "level": 23}]
-        )
-        scores = pd.DataFrame(
-            [{"playerId": "p", "chartId": chart_id, "pumbility": 500.0}]
-        )
-        phoenix2_catalog = pd.DataFrame(
-            [{"chartId": chart_id, "type": "Single", "level": 22}]
-        )
-
-        rebased_charts, rebased_scores = rebase_source_rows_to_catalog(
-            charts,
-            scores,
-            phoenix2_catalog,
-            {"Single": 10.0},
-        )
-
-        self.assertEqual(rebased_charts.iloc[0]["level"], 22)
-        self.assertEqual(rebased_scores.iloc[0]["pumbility"], 490.0)
-
-    def test_any_phoenix2_score_suppresses_phoenix1_evidence(self) -> None:
-        phoenix1 = pd.DataFrame(
-            [
-                {
-                    "playerId": "p",
-                    "chartId": "overlap-not-selected-in-p2",
-                    "mode": "Singles",
-                    "source": "phoenix1",
-                    "normalizedResidual": 9.0,
-                },
-                {
-                    "playerId": "p",
-                    "chartId": "overlap-selected-in-p2",
-                    "mode": "Singles",
-                    "source": "phoenix1",
-                    "normalizedResidual": 8.0,
-                },
-                {
-                    "playerId": "p",
-                    "chartId": "phoenix1-only-score",
-                    "mode": "Singles",
-                    "source": "phoenix1",
-                    "normalizedResidual": 1.0,
-                },
-            ]
-        )
-        phoenix2 = pd.DataFrame(
-            [
-                {
-                    "playerId": "p",
-                    "chartId": "overlap-selected-in-p2",
-                    "mode": "Singles",
-                    "source": "phoenix2",
-                    "normalizedResidual": -2.0,
-                }
-            ]
-        )
-        authoritative = pd.DataFrame(
-            [
-                {
-                    "playerId": "p",
-                    "chartId": "overlap-not-selected-in-p2",
-                    "mode": "Singles",
-                },
-                {
-                    "playerId": "p",
-                    "chartId": "overlap-selected-in-p2",
-                    "mode": "Singles",
-                },
-            ]
-        )
-
-        merged = merge_source_contributions(
-            phoenix1,
-            phoenix2,
-            authoritative_phoenix2_keys=authoritative,
-        )
-
-        by_chart = {row["chartId"]: row for row in merged.to_dict(orient="records")}
-        self.assertNotIn("overlap-not-selected-in-p2", by_chart)
-        self.assertEqual(by_chart["overlap-selected-in-p2"]["source"], "phoenix2")
-        self.assertEqual(by_chart["overlap-selected-in-p2"]["normalizedResidual"], -2.0)
-        self.assertEqual(by_chart["phoenix1-only-score"]["source"], "phoenix1")
-
-    def test_charts_absent_from_phoenix2_catalog_are_removed(self) -> None:
-        contributions = pd.DataFrame(
-            [
-                {"chartId": "still-in-phoenix2", "source": "phoenix1"},
-                {"chartId": "removed-after-phoenix1", "source": "phoenix1"},
-            ]
-        )
-        phoenix2_catalog = pd.DataFrame([{"chartId": "still-in-phoenix2"}])
-
-        retained = retain_phoenix2_catalog_contributions(
-            contributions, phoenix2_catalog
-        )
-
-        self.assertEqual(retained["chartId"].tolist(), ["still-in-phoenix2"])
-
-    def test_allowlist_is_applied_before_baselines_and_calibration(self) -> None:
-        charts = pd.DataFrame(
-            [
-                {"chartId": "current", "type": "Single", "level": 20},
-                {"chartId": "removed", "type": "Single", "level": 25},
-            ]
-        )
-        scores = pd.DataFrame(
-            [
-                {"playerId": "p", "chartId": "current", "pumbility": 100},
-                {"playerId": "p", "chartId": "removed", "pumbility": 999},
-            ]
-        )
-
-        retained_charts, retained_scores = retain_catalog_source_rows(
-            charts, scores, {"current"}
-        )
-
-        self.assertEqual(retained_charts["chartId"].tolist(), ["current"])
-        self.assertEqual(retained_scores["chartId"].tolist(), ["current"])
 
     def test_combined_tier_uses_only_fifty_score_phoenix2_player_modes(self) -> None:
         charts = pd.DataFrame(
@@ -753,7 +263,6 @@ class CombinedEvidenceTests(unittest.TestCase):
                 for player_id, count in (
                     ("at-threshold", 50),
                     ("below-threshold", 49),
-                    ("phoenix1-minimum", 30),
                 )
                 for index, row in enumerate(charts.iloc[:count].to_dict("records"))
             ]
@@ -764,426 +273,12 @@ class CombinedEvidenceTests(unittest.TestCase):
             scores,
             PHOENIX2_MINIMUM_ANALYSIS_SCORES,
         )
-        phoenix2, _ = _source_contributions(
-            {},
-            "phoenix2",
-            prepared_frames=(charts, eligible_phoenix2),
-            minimum_score_count=PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-        )
-        phoenix1, _ = _source_contributions(
-            {},
-            "phoenix1",
-            prepared_frames=(charts, scores),
-        )
-
+        phoenix2, _ = _chart_contributions(charts, eligible_phoenix2)
         self.assertEqual(
             set(eligible_phoenix2["playerId"]),
             {"at-threshold"},
         )
         self.assertEqual(set(phoenix2["playerId"]), {"at-threshold"})
-        self.assertEqual(
-            set(phoenix1["playerId"]),
-            {"at-threshold", "below-threshold", "phoenix1-minimum"},
-        )
-
-    def test_chart_analysis_skill_is_preserved_separately_from_general_mode_history(self) -> None:
-        charts = [{"id": f"{mode}-{index}", "songName": f"{mode} {index}", "type": mode, "level": 15 + index % 8, "difficulty": f"{'S' if mode == 'Single' else 'D'}{15 + index % 8}", "noteCount": 1000} for mode in ("Single", "Double") for index in range(25)]
-        counts = {"complete": (25, 20), "fallback": (25, 19), "partial": (10, 3), "missing": (19, 0)}
-        snapshots = []
-        for source in range(2):
-            scores = []
-            for player, source_counts in counts.items():
-                for mode in ("Single", "Double"):
-                    for index in range(source_counts[source]):
-                        scores.append({"playerId": player, "chartId": f"{mode}-{index}", "pumbility": 300 + index * 10 + (100 if mode == "Double" else 0), "score": 950_000 + index * 100, "plate": "FG", "isBroken": False})
-            source_charts = deepcopy(charts)
-            if source == 0:
-                source_charts[0]["noteCount"] = 1200
-            snapshots.append({"charts": source_charts, "scores": scores})
-        phoenix1, phoenix2 = snapshots
-        prepared2 = _clean_snapshot_frames(phoenix2)
-        prepared1 = _prepare_phoenix1_rating_frames(phoenix1, prepared2[0])
-        bulk = _player_mode_scoring_ratings(*prepared1, *prepared2)
-        self.assertNotEqual(prepared1[1].loc[prepared1[1]["chartId"] == "Single-0", "score"].iloc[0], 950_000)
-        for player in counts:
-            result = build_player_recommendation(player, phoenix2, [], {}, prepared_phoenix1=prepared1, prepared_phoenix2=prepared2)
-            for chart_type, mode in (("Single", "singles"), ("Double", "doubles")):
-                if player == "missing":
-                    self.assertNotIn((player, chart_type), bulk)
-                    self.assertFalse(result["modes"][mode]["eligible"])
-                else:
-                    self.assertGreater(bulk[(player, chart_type)], 0)
-                    self.assertNotIn("scoringRating", result["modes"][mode])
-                    self.assertEqual(result["modes"][mode]["validScoreCount"], counts[player][1])
-                    self.assertFalse(result["modes"][mode]["eligible"])
-        self.assertNotEqual(bulk[("complete", "Single")], bulk[("complete", "Double")])
-
-
-
-    def test_general_known_zero_history_replaces_displayed_skill_metrics(self) -> None:
-        charts = [{"id": f"{mode}-{index}", "songName": f"{mode} {index}", "type": mode,
-                   "level": 22, "difficulty": f"{'S' if mode == 'Single' else 'D'}22"}
-                  for mode, count in (("Single", 50), ("Double", 49)) for index in range(count)]
-        snapshot = {"charts": charts, "scores": [{"playerId": "player", "chartId": chart["id"],
-                    "pumbility": 0, "score": 0, "isBroken": False} for chart in charts]}
-        result = build_player_recommendation("player", snapshot, [], {})
-        self.assertTrue(result["modes"]["singles"]["eligible"])
-        self.assertEqual(result["modes"]["singles"]["modePumbility"], 0)
-        self.assertEqual(result["modes"]["doubles"]["validScoreCount"], 49)
-        self.assertFalse(result["modes"]["doubles"]["eligible"])
-        for mode in result["modes"].values():
-            self.assertNotIn("clearingRating", mode)
-            self.assertNotIn("clearingSkill", mode)
-        historical = build_player_recommendation("player", {"charts": charts, "scores": []}, [], {},
-                                                 phoenix1_cleared_chart_ids={chart["id"] for chart in charts})
-        self.assertEqual(historical["modes"]["singles"]["validScoreCount"], 0)
-
-
-
-
-class ScoreProjectionFitTests(unittest.TestCase):
-    def test_joined_fit_uses_both_sources_and_phoenix2_wins_overlap(self) -> None:
-        charts = [
-            {
-                "id": f"joined-{index:02d}",
-                "songName": f"Joined {index:02d}",
-                "type": "Single",
-                "level": 20 + index % 3,
-            }
-            for index in range(31)
-        ]
-        phoenix1_scores = [
-            {
-                "playerId": f"player-{player_index:02d}",
-                "chartId": chart["id"],
-                "pumbility": 100.0 + 10.0 * chart["level"],
-                "score": 950_000,
-                "plate": "Fair Game",
-                "recordedAt": "2026-08-01T00:00:00Z",
-                "isBroken": False,
-            }
-            for player_index in range(10)
-            for chart in charts
-        ]
-        overlap = {
-            **phoenix1_scores[0],
-            "score": 975_000,
-            "recordedAt": "2026-08-08T00:00:00Z",
-        }
-        phoenix1 = {"players": [], "charts": charts, "scores": phoenix1_scores}
-        phoenix2 = {"players": [], "charts": charts, "scores": [overlap]}
-        combined = [
-            {
-                "chartId": chart["id"],
-                "type": "Single",
-                "estimatedDifficulty": float(chart["level"]) + 0.5,
-            }
-            for chart in charts
-        ]
-
-        model, coverage = fit_score_response_model(
-            phoenix1,
-            phoenix2,
-            combined,
-        )
-
-        self.assertEqual(coverage["model"], SCORE_PROJECTION_MODEL_NAME)
-        self.assertEqual(
-            coverage["populationFallbackModel"], SCORE_RESPONSE_MODEL_NAME
-        )
-        self.assertFalse(coverage["personalRawScoreInput"])
-        self.assertEqual(coverage["sourceWeights"], {"phoenix1": 1, "phoenix2": 2})
-        self.assertFalse(coverage["abilityDistanceWeighting"])
-        self.assertEqual(coverage["phoenix2OverlapRowsRemovedFromPhoenix1"], 1)
-        self.assertEqual(coverage["peerProjection"]["minimumUsablePeers"], 5)
-        self.assertEqual(
-            coverage["peerProjection"]["supportTargets"], [20, 10, 5]
-        )
-        self.assertEqual(coverage["peerProjection"]["initialRatingRadius"], 0.2)
-        self.assertEqual(coverage["peerProjection"]["maximumRatingRadius"], 0.5)
-        self.assertEqual(coverage["peerProjection"]["ratingRadiusStep"], 0.1)
-        self.assertEqual(
-            coverage["peerProjection"]["percentileWeighting"],
-            "Phoenix 1 = 1; Phoenix 2 = 2",
-        )
-        self.assertEqual(
-            coverage["modes"]["singles"]["sourceRows"],
-            {"phoenix1": 309, "phoenix2": 1},
-        )
-        self.assertEqual(
-            coverage["modes"]["singles"]["sourcePlayers"],
-            {"phoenix1": 10, "phoenix2": 1},
-        )
-        self.assertEqual(
-            len(model.peer_cohorts[_peer_cohort_key("singles", "joined-00")].scores),
-            10,
-        )
-        self.assertEqual(
-            sorted(
-                model.peer_cohorts[
-                    _peer_cohort_key("singles", "joined-00")
-                ].weights.tolist()
-            ),
-            [1.0] * 9 + [2.0],
-        )
-        self.assertIn("player-00", model.training_player_ids)
-
-    def test_peer_cohorts_use_all_joined_normalized_scores_regardless_of_rank(self) -> None:
-        charts = [
-            {
-                "id": f"ranked-{index:03d}",
-                "songName": f"Ranked {index:03d}",
-                "type": "Single",
-                "level": 20,
-            }
-            for index in range(301)
-        ]
-        scores = [
-            {
-                "playerId": f"peer-{player_index}",
-                "chartId": chart["id"],
-                "pumbility": 344.85 - chart_index * 0.001,
-                "score": 999_999 - 1_000 * chart_index,
-                "plate": "Fair Game",
-                "recordedAt": "2026-08-08T00:00:00Z",
-                "isBroken": False,
-            }
-            for player_index in range(6)
-            for chart_index, chart in enumerate(charts)
-        ]
-        snapshot = {"players": [], "charts": charts, "scores": scores}
-        combined = [
-            {
-                "chartId": chart["id"],
-                "type": "Single",
-                "estimatedDifficulty": 20.5,
-            }
-            for chart in charts
-        ]
-
-        model, _ = fit_score_response_model(None, snapshot, combined)
-        included = model.predict(
-            "new-player", "singles", 20.5, 20.5, "ranked-099"
-        )
-        expanded = model.predict(
-            "new-player", "singles", 20.5, 20.5, "ranked-100"
-        )
-        unrestricted = model.predict(
-            "new-player", "singles", 20.5, 20.5, "ranked-300"
-        )
-
-        self.assertEqual(included.source, "peer-all-q50")
-        self.assertEqual(included.support_count, 6)
-        self.assertEqual(expanded.source, "peer-all-q50")
-        self.assertEqual(expanded.support_count, 6)
-        self.assertEqual(unrestricted.source, "peer-all-q50")
-        self.assertEqual(unrestricted.support_count, 6)
-
-    def test_scores_without_a_normalizable_plate_are_excluded_from_all_peer_stages(self) -> None:
-        charts = [
-            {
-                "id": f"normalization-{index:02d}",
-                "songName": f"Normalization {index:02d}",
-                "type": "Single",
-                "level": 20,
-            }
-            for index in range(32)
-        ]
-        scores = [
-            {
-                "playerId": f"peer-{player_index}",
-                "chartId": chart["id"],
-                "pumbility": 344.85 - chart_index * 0.001,
-                "score": 990_000 - chart_index,
-                "plate": None if chart_index == 0 else "Fair Game",
-                "recordedAt": "2026-08-08T00:00:00Z",
-                "isBroken": False,
-            }
-            for player_index in range(6)
-            for chart_index, chart in enumerate(charts)
-        ]
-        snapshot = {"players": [], "charts": charts, "scores": scores}
-        combined = [
-            {
-                "chartId": chart["id"],
-                "type": "Single",
-                "estimatedDifficulty": 20.5,
-            }
-            for chart in charts
-        ]
-
-        model, _ = fit_score_response_model(None, snapshot, combined)
-        invalid = model.predict(
-            "new-player", "singles", 20.5, 20.5, "normalization-00"
-        )
-        valid = model.predict(
-            "new-player", "singles", 20.5, 20.5, "normalization-01"
-        )
-
-        self.assertEqual(invalid.source, "population-full")
-        self.assertEqual(valid.source, "peer-all-q50")
-
-
-class PopulationScoreResponseTests(unittest.TestCase):
-    def test_population_surface_applies_double_phoenix2_source_weight(self) -> None:
-        rows = pd.DataFrame(
-            [
-                {
-                    "playerId": f"p1-{index}",
-                    "chartId": f"p1-chart-{index}",
-                    "source": "phoenix1",
-                    "scoringRating": 20.0,
-                    "estimatedDifficulty": 20.0,
-                    "calibratedScore": 100_000.0,
-                }
-                for index in range(5)
-            ]
-            + [
-                {
-                    "playerId": "p2",
-                    "chartId": "p2-chart",
-                    "source": "phoenix2",
-                    "scoringRating": 20.0,
-                    "estimatedDifficulty": 20.0,
-                    "calibratedScore": 800_000.0,
-                }
-            ]
-        )
-
-        surface = _build_score_surface(rows)
-
-        self.assertIsNotNone(surface)
-        center = len(surface.rating_axis) // 2
-        self.assertAlmostEqual(surface.score_grid[center, center], 300_000.0)
-
-    @staticmethod
-    def _fixture() -> tuple[dict, list[dict]]:
-        difficulties = [17.0 + 0.5 * index for index in range(31)]
-        charts = [
-            {
-                "id": f"surface-chart-{index:02d}",
-                "songName": f"Surface Chart {index}",
-                "type": "Single",
-                "level": int(difficulty),
-            }
-            for index, difficulty in enumerate(difficulties)
-        ]
-        combined = [
-            {
-                "chartId": chart["id"],
-                "type": "Single",
-                "estimatedDifficulty": difficulty,
-            }
-            for chart, difficulty in zip(charts, difficulties, strict=True)
-        ]
-        scores: list[dict] = []
-        for player_index in range(40):
-            ability = 18.0 + 0.25 * (player_index % 33)
-            for chart, difficulty in zip(charts, difficulties, strict=True):
-                # This deliberately has a steeper local response near/above the
-                # player's frontier than on charts well below it.
-                frontier = max(0.0, difficulty - ability + 1.0)
-                deficit = 4_000.0 + 1_500.0 * (difficulty - 16.0) + 6_500.0 * frontier**2
-                scores.append(
-                    {
-                        "playerId": f"surface-player-{player_index:02d}",
-                        "chartId": chart["id"],
-                        "pumbility": (
-                            7.5 * (ability + 27.0)
-                            if ability <= 23.0
-                            else 375.0 + 15.0 * (ability - 23.0)
-                        )
-                        * 0.968,
-                        "score": int(max(0.0, min(1_000_000.0, 1_000_000.0 - deficit))),
-                        "recordedAt": "2026-08-08T00:00:00Z",
-                        "isBroken": False,
-                    }
-                )
-        snapshot = {
-            "players": [
-                {
-                    "playerId": f"surface-player-{index:02d}",
-                    "username": f"SURFACE {index:02d}",
-                }
-                for index in range(40)
-            ],
-            "charts": charts,
-            "scores": scores,
-        }
-        return snapshot, combined
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.snapshot, cls.combined = cls._fixture()
-        cls.model, cls.metadata = fit_score_response_model(
-            None,
-            cls.snapshot,
-            cls.combined,
-        )
-
-    def test_predictions_are_monotone_bounded_and_nonlinear(self) -> None:
-        player_id = "not-a-training-player"
-        easier_player = self.model.predict(player_id, "singles", 21.5, 22.0)
-        stronger_player = self.model.predict(player_id, "singles", 22.0, 22.0)
-        easy = self.model.predict(player_id, "singles", 22.0, 20.0)
-        easy_plus = self.model.predict(player_id, "singles", 22.0, 20.5)
-        hard = self.model.predict(player_id, "singles", 22.0, 22.5)
-        hard_plus = self.model.predict(player_id, "singles", 22.0, 23.0)
-
-        predictions = [easier_player, stronger_player, easy, easy_plus, hard, hard_plus]
-        self.assertTrue(all(result.score is not None for result in predictions))
-        self.assertTrue(all(0 <= int(result.score) <= 1_000_000 for result in predictions))
-        self.assertGreaterEqual(stronger_player.score, easier_player.score)
-        self.assertGreaterEqual(easy.score, easy_plus.score)
-        self.assertGreaterEqual(easy_plus.score, hard.score)
-        self.assertGreaterEqual(hard.score, hard_plus.score)
-        easy_drop = int(easy.score) - int(easy_plus.score)
-        hard_drop = int(hard.score) - int(hard_plus.score)
-        self.assertGreater(hard_drop, easy_drop)
-
-    def test_training_players_use_deterministic_crossfit_exclusion(self) -> None:
-        player_id = "surface-player-00"
-        before = self.model.predict(player_id, "singles", 22.0, 22.0)
-        changed_scores = [
-            {
-                **row,
-                "score": 100_000,
-            }
-            if row["playerId"] == player_id
-            else row
-            for row in self.snapshot["scores"]
-        ]
-        changed_model, _ = fit_score_response_model(
-            None,
-            {**self.snapshot, "scores": changed_scores},
-            self.combined,
-        )
-        after = changed_model.predict(player_id, "singles", 22.0, 22.0)
-
-        self.assertEqual(before.source, "population-crossfit")
-        self.assertEqual(after.source, "population-crossfit")
-        self.assertEqual(after, before)
-
-    def test_new_players_use_full_surface_and_out_of_support_is_unavailable(self) -> None:
-        supported = self.model.predict("new-player", "singles", 22.0, 22.0)
-        unsupported = self.model.predict("new-player", "singles", 99.0, 99.0)
-
-        self.assertEqual(supported.source, "population-full")
-        self.assertIsNotNone(supported.score)
-        self.assertGreaterEqual(supported.support_count, 5)
-        self.assertIn(supported.confidence, {"low", "medium", "high"})
-        self.assertIsNone(unsupported.score)
-        self.assertEqual(unsupported.support_count, 0)
-        self.assertEqual(unsupported.confidence, "unavailable")
-
-    def test_serialized_model_preserves_predictions(self) -> None:
-        restored = ScoreResponseModel.from_payload(self.model.to_payload())
-
-        for player_id in ("surface-player-00", "new-player"):
-            self.assertEqual(
-                restored.predict(player_id, "singles", 22.0, 22.0),
-                self.model.predict(player_id, "singles", 22.0, 22.0),
-            )
 
     def test_projection_rating_lookup_uses_ranks_eleven_to_thirty_and_promotes_rank_thirty_one(self) -> None:
         rows = pd.DataFrame(
@@ -1225,178 +320,6 @@ class PopulationScoreResponseTests(unittest.TestCase):
         self.assertTrue(all(value is None for value in leave_one_out.values()))
 
 
-class PeerScoreProjectionTests(unittest.TestCase):
-    @staticmethod
-    def _model(
-        ratings: list[float],
-        scores: list[float],
-        *,
-        player_ids: list[str] | None = None,
-        ranks: list[int] | None = None,
-        weights: list[float] | None = None,
-    ) -> ScoreResponseModel:
-        surface = _ScoreSurface(
-            np.asarray([19.0, 21.0]),
-            np.asarray([19.0, 21.0]),
-            np.full((2, 2), 990_000.0),
-            np.full((2, 2), 20.0),
-        )
-        ids = player_ids or [f"peer-{index}" for index in range(len(ratings))]
-        cohort = _PeerScoreCohort(
-            np.asarray([public_player_key(value) for value in ids], dtype=np.str_),
-            np.asarray(ratings, dtype=float),
-            np.asarray(scores, dtype=float),
-            np.asarray(ranks or [1] * len(ratings), dtype=np.int64),
-            np.asarray(weights, dtype=float) if weights is not None else None,
-        )
-        return ScoreResponseModel(
-            {"singles": surface},
-            {},
-            frozenset(),
-            {_peer_cohort_key("singles", "target-chart"): cohort},
-        )
-
-    def test_exactly_five_peers_enable_the_ordinary_median_projection(self) -> None:
-        model = self._model(
-            [20.0, 20.0, 20.0, 20.0, 20.0],
-            [900_000, 910_000, 920_000, 930_000, 940_000],
-            ranks=[301, 302, 303, 304, 305],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "peer-all-q50")
-        self.assertEqual(result.support_count, 5)
-        self.assertEqual(result.confidence, "low")
-        self.assertEqual(result.score, 920_000)
-
-    def test_one_to_four_peers_fall_back_to_population(self) -> None:
-        for support in range(1, 5):
-            with self.subTest(support=support):
-                model = self._model(
-                    [20.0 + 0.1 * index for index in range(support)],
-                    [900_000 + 10_000 * index for index in range(support)],
-                )
-
-                result = model.predict(
-                    "target-player", "singles", 20.0, 20.0, "target-chart"
-                )
-
-                self.assertEqual(result.source, "population-full")
-                self.assertEqual(result.score, 990_000)
-
-    def test_zero_peers_within_half_a_rating_falls_back_to_population(self) -> None:
-        model = self._model([20.5001], [900_000])
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "population-full")
-        self.assertEqual(result.score, 990_000)
-
-    def test_twenty_peer_pass_expands_from_point_two_to_point_five(self) -> None:
-        model = self._model(
-            [20.1] * 5 + [20.25] * 5 + [20.35] * 5 + [20.45] * 5,
-            [900_000 + 1_000 * index for index in range(20)],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "peer-all-q50")
-        self.assertEqual(result.support_count, 20)
-        self.assertEqual(result.confidence, "high")
-        self.assertEqual(result.score, 909_000)
-
-    def test_ten_peer_pass_restarts_at_the_narrowest_radius(self) -> None:
-        model = self._model(
-            [20.1] * 12 + [20.45] * 4,
-            [900_000 + 1_000 * index for index in range(12)]
-            + [990_000, 991_000, 992_000, 993_000],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "peer-all-q50")
-        self.assertEqual(result.support_count, 12)
-        self.assertEqual(result.confidence, "medium")
-        self.assertEqual(result.score, 905_000)
-
-    def test_five_peer_pass_restarts_at_the_narrowest_radius(self) -> None:
-        model = self._model(
-            [20.1] * 5 + [20.45] * 4,
-            [900_000 + 1_000 * index for index in range(5)]
-            + [990_000, 991_000, 992_000, 993_000],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "peer-all-q50")
-        self.assertEqual(result.support_count, 5)
-        self.assertEqual(result.confidence, "low")
-        self.assertEqual(result.score, 902_000)
-
-    def test_weighted_percentile_includes_the_half_rating_boundary(self) -> None:
-        model = self._model(
-            [20.0, 20.5, 20.5, 20.5, 20.5],
-            [100_000, 200_000, 300_000, 400_000, 1_000_000],
-            weights=[1, 1, 1, 2, 2],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.source, "peer-all-q50")
-        self.assertEqual(result.support_count, 5)
-        self.assertEqual(result.score, 400_000)
-
-    def test_peer_search_excludes_the_selected_player(self) -> None:
-        model = self._model(
-            [20.0, 20.1, 20.2, 20.3, 20.5, 20.0],
-            [900_000, 910_000, 920_000, 930_000, 940_000, 1_000_000],
-            player_ids=[
-                "peer-0",
-                "peer-1",
-                "peer-2",
-                "peer-3",
-                "peer-4",
-                "target-player",
-            ],
-        )
-
-        result = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-
-        self.assertEqual(result.support_count, 5)
-        self.assertEqual(result.score, 920_000)
-
-    def test_peer_median_replaces_a_higher_population_projection(self) -> None:
-        model = self._model(
-            [20.0, 20.0, 20.0, 20.0, 20.0],
-            [900_000, 910_000, 920_000, 930_000, 940_000],
-        )
-
-        peer = model.predict(
-            "target-player", "singles", 20.0, 20.0, "target-chart"
-        )
-        population = model.predict(
-            "target-player", "singles", 20.0, 20.0, "other-chart"
-        )
-
-        self.assertLess(peer.score, population.score)
-        self.assertEqual(peer.source, "peer-all-q50")
-
-
 class PlayerRecommendationTests(unittest.TestCase):
     def test_newer_daily_shard_preserves_discovered_chart_metadata(self) -> None:
         state = _merged_player_state(
@@ -1410,49 +333,6 @@ class PlayerRecommendationTests(unittest.TestCase):
         self.assertEqual(state["lastSyncedAtUtc"], "2026-08-10T06:00:00Z")
         self.assertEqual(state["catalog"][0]["chartId"], "new-chart")
         self.assertEqual(state["catalogSyncedAtUtc"], "2026-08-09T06:00:00Z")
-
-    @staticmethod
-    def _fixed_score_model(score: int = 970_000) -> Mock:
-        model = Mock()
-        model.predict.return_value = ScoreProjectionResult(
-            score,
-            "population-crossfit",
-            75,
-            "medium",
-        )
-        return model
-
-    def test_equal_projected_gains_prefer_easier_estimated_difficulty(self) -> None:
-        rows = [
-            {
-                "chartId": "harder",
-                "songName": "Harder",
-                "estimatedDifficulty": 22.4,
-                "projectedGain": 25.0,
-                "expectedPumbility": 400.0,
-            },
-            {
-                "chartId": "easier",
-                "songName": "Easier",
-                "estimatedDifficulty": 21.7,
-                "projectedGain": 25.0,
-                "expectedPumbility": 390.0,
-            },
-            {
-                "chartId": "largest-gain",
-                "songName": "Largest Gain",
-                "estimatedDifficulty": 23.0,
-                "projectedGain": 26.0,
-                "expectedPumbility": 410.0,
-            },
-        ]
-
-        ordered = sorted(rows, key=_projected_gain_sort_key)
-
-        self.assertEqual(
-            [row["chartId"] for row in ordered],
-            ["largest-gain", "easier", "harder"],
-        )
 
     def test_projected_gain_replaces_number_fifty_only_when_it_improves_top50(self) -> None:
         common = {
@@ -1561,8 +441,6 @@ class PlayerRecommendationTests(unittest.TestCase):
                     "difficultyCi95Low": estimate - 0.1,
                     "difficultyCi95High": estimate + 0.1,
                     "nContributors": 20,
-                    "phoenix1Contributors": 15,
-                    "phoenix2Contributors": 5,
                     "evidenceStatus": "Published",
                 }
             )
@@ -1584,121 +462,6 @@ class PlayerRecommendationTests(unittest.TestCase):
         }
         self.combined = combined
 
-    def test_compact_plate_scan_excludes_rating_rows_before_conversion(self) -> None:
-        snapshot = {
-            "scores": [
-                {"playerId": "one", "chartId": "a", "score": 900000},
-                {"playerId": "one", "chartId": "b", "score": 910000},
-                {"playerId": "one", "chartId": "c", "score": 920000},
-                {"playerId": "two", "chartId": "b", "score": 930000},
-            ]
-        }
-        with patch(
-            "recommendation_refresh.convert_phoenix1_score",
-            side_effect=lambda chart_id, score, _normalizations: (
-                chart_id,
-                score,
-            ),
-        ) as convert:
-            result = _raw_scores_by_player(
-                snapshot,
-                {"a", "b", "c"},
-                compact_plate=True,
-                excluded_score_keys={("one", "a")},
-            )
-
-        self.assertEqual(
-            [row["chartId"] for row in result["one"]],
-            ["b", "c"],
-        )
-        self.assertEqual(
-            [row["chartId"] for row in result["two"]],
-            ["b"],
-        )
-        self.assertEqual(
-            [call.args[:2] for call in convert.call_args_list],
-            [("b", 910000), ("c", 920000), ("b", 930000)],
-        )
-
-    def test_prepared_fitter_and_consuming_builder_preserve_exact_artifacts(self) -> None:
-        charts = _recommendation_chart_rows(self.combined)
-        old_model, old_metadata = fit_score_response_model(
-            self.snapshot, self.snapshot, charts
-        )
-        phoenix2_catalog, phoenix2_scores = _clean_snapshot_frames(self.snapshot)
-        _, phoenix1_scores = _prepare_phoenix1_rating_frames(
-            self.snapshot, phoenix2_catalog
-        )
-        prepared_model, prepared_metadata = fit_score_response_model_from_frames(
-            phoenix1_scores,
-            phoenix2_catalog,
-            phoenix2_scores,
-            charts,
-        )
-
-        self.assertEqual(prepared_metadata, old_metadata)
-        self.assertEqual(prepared_model.to_npz_bytes(), old_model.to_npz_bytes())
-
-        preserved_snapshot = json.loads(json.dumps(self.snapshot))
-        owned_snapshot = json.loads(json.dumps(self.snapshot))
-        expected = build_recommendation_model_artifacts(
-            preserved_snapshot,
-            self.snapshot,
-            combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
-            generation_key="prepared-parity",
-            generated_at_utc="2026-08-09T06:00:00Z",
-        )
-        actual = build_recommendation_model_artifacts(
-            owned_snapshot,
-            self.snapshot,
-            combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
-            generation_key="prepared-parity",
-            generated_at_utc="2026-08-09T06:00:00Z",
-            consume_phoenix1_snapshot=True,
-        )
-
-        self.assertEqual(preserved_snapshot, self.snapshot)
-        self.assertEqual(owned_snapshot, {})
-        self.assertEqual(actual, expected)
-
-    def test_shard_player_reader_supports_compact_and_legacy_scores(self) -> None:
-        expected = {
-            "playerId": "player",
-            "chartId": "chart",
-            "score": 990000,
-            "pumbility": 321.5,
-            "isBroken": False,
-        }
-        compact = {
-            "players": [
-                {
-                    "playerId": "player",
-                    "scoreColumns": [
-                        "chartId",
-                        "score",
-                        "pumbility",
-                        "isBroken",
-                    ],
-                    "scoreRows": [["chart", 990000, 321.5, False]],
-                    "plateScores": [],
-                }
-            ]
-        }
-        legacy = {
-            "players": [
-                {
-                    "playerId": "player",
-                    "scores": [expected],
-                    "plateScores": [],
-                }
-            ]
-        }
-
-        self.assertEqual(_find_shard_player(compact, "player")["scores"], [expected])
-        self.assertEqual(_find_shard_player(legacy, "player")["scores"], [expected])
-
     def test_sharded_index_keeps_full_players_out_of_the_dropdown_blob(self) -> None:
         players = [
             {"playerId": "player", "username": "PLAYER"},
@@ -1708,10 +471,8 @@ class PlayerRecommendationTests(unittest.TestCase):
         snapshot = {**self.snapshot, "players": players}
         shards: dict[int, dict] = {}
         index = build_recommendation_index(
-            self.snapshot,
             snapshot,
             combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
             generation_key="test-generation",
             shard_writer=lambda number, payload: shards.__setitem__(
                 number, dict(payload)
@@ -1732,15 +493,12 @@ class PlayerRecommendationTests(unittest.TestCase):
         self.assertEqual([len(shards[number]["players"]) for number in shards], [2, 1])
         self.assertIn("modes", shards[0]["players"][0])
 
-
     def test_player_only_refresh_publishes_full_filter_pool_and_top_fifty(self) -> None:
         generated = "2026-08-09T06:00:00Z"
-        index, model, score_model_bytes, phoenix1_shards, phoenix2_shards = (
+        index, model, score_model_bytes, phoenix2_shards = (
             build_recommendation_model_artifacts(
                 self.snapshot,
-                self.snapshot,
                 combined_charts=self.combined,
-                phoenix2_slopes={"singles": 10.0},
                 generation_key="daily-generation",
                 generated_at_utc=generated,
             )
@@ -1762,7 +520,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             index=index,
             model=model,
             score_model_bytes=score_model_bytes,
-            phoenix1_shards=phoenix1_shards,
             phoenix2_shards=phoenix2_shards,
             index_path="analysis/recommendations/latest.json",
         )
@@ -1834,18 +591,17 @@ class PlayerRecommendationTests(unittest.TestCase):
         )
         self.assertEqual(materialize_player_recommendation_cache(stored), response)
 
-
     def test_player_refresh_retains_new_chart_scores_without_changing_model(self) -> None:
-        index, model, binary, p1, p2 = build_recommendation_model_artifacts(
-            self.snapshot, self.snapshot, combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0}, generation_key="new-chart-refresh",
+        index, model, binary, p2 = build_recommendation_model_artifacts(
+            self.snapshot, combined_charts=self.combined,
+            generation_key="new-chart-refresh",
             generated_at_utc="2026-08-09T06:00:00Z",
         )
         original_model = deepcopy(model)
         store = MemoryBlobStore()
         publish_recommendation_model_artifacts(
             store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1, phoenix2_shards=p2, index_path="test-index",
+            phoenix2_shards=p2, index_path="test-index",
         )
         player_key = index["players"][0]["playerKey"]
         new_chart = {
@@ -1901,15 +657,15 @@ class PlayerRecommendationTests(unittest.TestCase):
     def test_catalog_failure_keeps_unknown_score_private_and_known_results_usable(self) -> None:
         from piu_misgrade_analyzer import ApiError
 
-        index, model, binary, p1, p2 = build_recommendation_model_artifacts(
-            self.snapshot, self.snapshot, combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0}, generation_key="catalog-failure-refresh",
+        index, model, binary, p2 = build_recommendation_model_artifacts(
+            self.snapshot, combined_charts=self.combined,
+            generation_key="catalog-failure-refresh",
             generated_at_utc="2026-08-09T06:00:00Z",
         )
         store = MemoryBlobStore()
         publish_recommendation_model_artifacts(
             store, index=index, model=model, score_model_bytes=binary,
-            phoenix1_shards=p1, phoenix2_shards=p2, index_path="test-index",
+            phoenix2_shards=p2, index_path="test-index",
         )
         player_key = index["players"][0]["playerKey"]
         unknown = {**self.snapshot["scores"][0], "chartId": "new-chart"}
@@ -1927,112 +683,10 @@ class PlayerRecommendationTests(unittest.TestCase):
         })
         self.assertEqual(response["player"]["modes"]["singles"]["validScoreCount"], 30)
 
-    def test_binary_score_model_round_trips_without_json_bloat(self) -> None:
-        model, _ = fit_score_response_model(
-            self.snapshot, self.snapshot, _recommendation_chart_rows(self.combined)
-        )
-        binary = model.to_npz_bytes()
-        restored = ScoreResponseModel.from_npz_bytes(binary)
-
-        self.assertEqual(restored.to_payload(), model.to_payload())
-        self.assertLess(len(binary), len(json.dumps(model.to_payload()).encode("utf-8")))
-
-    def test_legacy_binary_without_peer_weights_defaults_to_equal_weight(self) -> None:
-        snapshot = {
-            **self.snapshot,
-            "scores": [
-                {**row, "plate": "Fair Game"} for row in self.snapshot["scores"]
-            ],
-        }
-        model, _ = fit_score_response_model(
-            snapshot, snapshot, _recommendation_chart_rows(self.combined)
-        )
-        with np.load(io.BytesIO(model.to_npz_bytes()), allow_pickle=False) as arrays:
-            legacy_arrays = {
-                name: arrays[name]
-                for name in arrays.files
-                if name != "peer_weights"
-            }
-        buffer = io.BytesIO()
-        np.savez_compressed(buffer, **legacy_arrays)
-
-        restored = ScoreResponseModel.from_npz_bytes(buffer.getvalue())
-
-        self.assertTrue(restored.peer_cohorts)
-        self.assertTrue(
-            all(
-                np.allclose(cohort.weights, 1.0)
-                for cohort in restored.peer_cohorts.values()
-            )
-        )
-
-    def test_legacy_binary_without_peer_arrays_uses_population_fallback(self) -> None:
-        model, _ = fit_score_response_model(
-            self.snapshot, self.snapshot, _recommendation_chart_rows(self.combined)
-        )
-        with np.load(io.BytesIO(model.to_npz_bytes()), allow_pickle=False) as arrays:
-            legacy_arrays = {
-                name: arrays[name]
-                for name in arrays.files
-                if not name.startswith("peer_")
-            }
-        buffer = io.BytesIO()
-        np.savez_compressed(buffer, **legacy_arrays)
-
-        restored = ScoreResponseModel.from_npz_bytes(buffer.getvalue())
-        result = restored.predict(
-            "new-player", "singles", 20.0, 20.0, "chart-30"
-        )
-
-        self.assertEqual(restored.peer_cohorts, {})
-        self.assertEqual(result.source, "population-full")
-
-    def test_legacy_rankless_peer_binary_uses_population_fallback(self) -> None:
-        snapshot = {
-            **self.snapshot,
-            "scores": [
-                {**row, "plate": "Fair Game"} for row in self.snapshot["scores"]
-            ],
-        }
-        model, _ = fit_score_response_model(
-            snapshot, snapshot, _recommendation_chart_rows(self.combined)
-        )
-        self.assertTrue(model.peer_cohorts)
-        with np.load(io.BytesIO(model.to_npz_bytes()), allow_pickle=False) as arrays:
-            legacy_arrays = {
-                name: arrays[name]
-                for name in arrays.files
-                if name != "peer_ranks"
-            }
-        buffer = io.BytesIO()
-        np.savez_compressed(buffer, **legacy_arrays)
-
-        restored = ScoreResponseModel.from_npz_bytes(buffer.getvalue())
-        result = restored.predict(
-            "new-player", "singles", 20.0, 20.0, "chart-30"
-        )
-
-        self.assertEqual(restored.peer_cohorts, {})
-        self.assertEqual(result.source, "population-full")
-
     def test_player_artifacts_match_daily_algorithm_with_zero_pumbility_plate_rows(self) -> None:
-        phoenix1 = {
-            **self.snapshot,
-            "scores": [
-                *self.snapshot["scores"],
-                {
-                    "playerId": "player",
-                    "chartId": "chart-30",
-                    "pumbility": 0,
-                    "score": 985000,
-                    "plate": "WG",
-                    "recordedAt": "2026-08-08T00:00:00Z",
-                    "isBroken": False,
-                },
-            ],
-        }
         phoenix2 = {
             **self.snapshot,
+            "generatedAtUtc": "2026-08-09T06:00:00Z",
             "scores": [
                 *self.snapshot["scores"],
                 {
@@ -2048,21 +702,18 @@ class PlayerRecommendationTests(unittest.TestCase):
         }
         generation = "exact-parity-generation"
         artifacts = build_recommendation_model_artifacts(
-            phoenix1,
             phoenix2,
             combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
             generation_key=generation,
             generated_at_utc="2026-08-09T06:00:00Z",
         )
-        index, model, score_bytes, p1_shards, p2_shards = artifacts
+        index, model, score_bytes, p2_shards = artifacts
         store = MemoryBlobStore()
         publish_recommendation_model_artifacts(
             store,
             index=index,
             model=model,
             score_model_bytes=score_bytes,
-            phoenix1_shards=p1_shards,
             phoenix2_shards=p2_shards,
             index_path="analysis/recommendations/latest.json",
         )
@@ -2077,16 +728,12 @@ class PlayerRecommendationTests(unittest.TestCase):
             player_key=player_key,
         )
         direct_score_model = GeneralPumbilityModel.from_snapshot(phoenix2)
-        direct_score_model.source_timestamp = artifact_response["player"]["modes"]["singles"]["peerGenerationAtUtc"]
         direct_snapshot = {**phoenix2, "lastSyncedAtUtc": artifact_response["playerSyncedAtUtc"]}
         direct = build_player_recommendation(
             "player",
             direct_snapshot,
             self.combined,
-            {"singles": 10.0},
             direct_score_model,
-            phoenix1_snapshot=phoenix1,
-            plate_model=PlateProjectionModel(phoenix1, phoenix2),
             include_candidates=True,
         )
 
@@ -2099,25 +746,18 @@ class PlayerRecommendationTests(unittest.TestCase):
             COOP_SCORE_PROJECTION_MODEL_NAME,
         )
         self.assertIn(
-            "catalog additions do not rebalance folder goals",
+            "Fixed whole-number Co-op difficulty grade ladder",
             artifact_response["method"]["coopScoreProjection"],
         )
         self.assertEqual(
             artifact_response["method"]["coopGoalGradeByDifficulty"]["17"],
             "AAA",
         )
-        raw_stored_player = p1_shards[0]["players"][0]
-        self.assertNotIn("scores", raw_stored_player)
-        self.assertIn("scoreColumns", raw_stored_player)
-        self.assertIn("scoreRows", raw_stored_player)
-        stored_player = _find_shard_player(p1_shards[0], "player")
-        self.assertIsNotNone(stored_player)
-        self.assertTrue(
-            any(row["chartId"] == "chart-30" for row in stored_player["plateScores"])
-        )
-        self.assertFalse(
-            any(row["chartId"] == "chart-30" for row in stored_player["scores"])
-        )
+        stored = _find_shard_player(p2_shards[0], "player")
+        self.assertIsNotNone(stored)
+        self.assertNotIn("plateScores", stored)
+        self.assertNotIn("scoreColumns", stored)
+        self.assertNotIn("clearedChartIds", stored)
         self.assertTrue(
             any(
                 row["chartId"] == "chart-31"
@@ -2125,13 +765,10 @@ class PlayerRecommendationTests(unittest.TestCase):
             )
         )
 
-
     def test_player_refresh_switches_all_inputs_when_daily_model_changes(self) -> None:
         first = build_recommendation_model_artifacts(
             self.snapshot,
-            self.snapshot,
             combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
             generation_key="first-generation",
             generated_at_utc="2026-08-09T06:00:00Z",
         )
@@ -2146,10 +783,8 @@ class PlayerRecommendationTests(unittest.TestCase):
             "scores": [*self.snapshot["scores"], latest_score],
         }
         latest = build_recommendation_model_artifacts(
-            self.snapshot,
             latest_snapshot,
             combined_charts=self.combined,
-            phoenix2_slopes={"singles": 10.0},
             generation_key="latest-generation",
             generated_at_utc="2026-08-09T06:01:00Z",
         )
@@ -2159,8 +794,7 @@ class PlayerRecommendationTests(unittest.TestCase):
             index=first[0],
             model=first[1],
             score_model_bytes=first[2],
-            phoenix1_shards=first[3],
-            phoenix2_shards=first[4],
+            phoenix2_shards=first[3],
             index_path="analysis/recommendations/latest.json",
         )
         player_key = first[0]["players"][0]["playerKey"]
@@ -2172,8 +806,7 @@ class PlayerRecommendationTests(unittest.TestCase):
                     index=latest[0],
                     model=latest[1],
                     score_model_bytes=latest[2],
-                    phoenix1_shards=latest[3],
-                    phoenix2_shards=latest[4],
+                    phoenix2_shards=latest[3],
                     index_path="analysis/recommendations/latest.json",
                 )
                 return []
@@ -2190,6 +823,50 @@ class PlayerRecommendationTests(unittest.TestCase):
         self.assertEqual(len(state["scores"]), 31)
         self.assertEqual(response["player"]["modes"]["singles"]["validScoreCount"], 31)
 
+    def _ready_general_snapshot(self, peer_score: int = 992000) -> tuple[dict, list[dict]]:
+        charts = [{"id": f"base-{index:02d}", "songName": f"Base {index}", "type": "Single",
+                   "level": 10, "difficulty": "S10", "noteCount": 1000} for index in range(50)]
+        targets = [dict(self.snapshot["charts"][index]) for index in range(30, 35)]
+        charts.extend(targets)
+        charts.append({**targets[0], "id": "far-target", "level": 28, "difficulty": "S28"})
+        scores = [{"playerId": "player", "chartId": chart["id"], "pumbility": 100,
+                   "score": 990000, "plate": "FG", "isBroken": False} for chart in charts[:50]]
+        for index in range(10):
+            pid = f"peer-{index:02d}"
+            scores.extend({"playerId": pid, "chartId": chart["id"], "pumbility": 101,
+                           "score": 990000, "plate": "FG", "isBroken": False} for chart in charts[:50])
+            scores.extend({"playerId": pid, "chartId": chart["id"], "pumbility": 0,
+                           "score": peer_score, "plate": "FG", "isBroken": False} for chart in charts[50:])
+        return {"charts": charts, "scores": scores, "players": self.snapshot["players"]}, self.combined
+
+    def test_general_mode_pumbility_preserves_annotations_without_skill_bounds(self) -> None:
+        snapshot, annotations = self._ready_general_snapshot()
+        result = build_player_recommendation("player", snapshot, annotations)["modes"]["singles"]
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["modePumbility"], 5000)
+        self.assertEqual(result["scoreProjectionModel"], GENERAL_PUMBILITY_METHOD)
+        ids = {row["chartId"] for row in result["filterCandidates"]}
+        self.assertTrue({"chart-30", "chart-31", "chart-32", "chart-33", "far-target"}.issubset(ids))
+        self.assertNotIn("chart-34", ids)
+        self.assertNotIn("scoringRating", result)
+        self.assertNotIn("candidateRange", result)
+        target = next(row for row in result["filterCandidates"] if row["chartId"] == "chart-30")
+        self.assertEqual(target["estimatedDifficulty"], 20)
+        self.assertEqual(target["difficultyDelta"], -.5)
+        self.assertEqual((target["bpmMin"], target["bpmMax"]), (90, 180))
+        self.assertEqual(target["plateProjectionSource"], "piuscores-peer-median")
+        self.assertEqual(target["expectedPumbility"], phoenix2_pumbility("Single", 20, "SSS", "FG"))
+        self.assertEqual(target["projectedGain"], target["expectedPumbility"] - 100)
+
+
+    def test_current_pumbility_uses_the_authoritative_phoenix2_value_in_cents(self) -> None:
+        scores = [dict(row) for row in self.snapshot["scores"]]
+        scores[-1]["pumbility"] = 123.456
+        mode = build_player_recommendation("player", {**self.snapshot, "scores": scores}, self.combined)["modes"]["singles"]
+        historical = next(row for row in mode["topScores"] if row["chartId"] == "chart-29")
+        self.assertEqual(historical["pumbility"], 123.46)
+        self.assertEqual(mode["currentTop50Pumbility"], sum(pumbility_cents(row["pumbility"]) for row in scores) / 100)
+        self.assertFalse(mode["eligible"])
 
 
     def test_top_scores_are_ordered_allowlisted_and_optional_metadata_safe(self) -> None:
@@ -2203,8 +880,6 @@ class PlayerRecommendationTests(unittest.TestCase):
                 "difficultyCi95Low": None,
                 "difficultyCi95High": None,
                 "nContributors": None,
-                "phoenix1Contributors": None,
-                "phoenix2Contributors": None,
                 "evidenceStatus": None,
             }
         )
@@ -2213,8 +888,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             "player",
             {**self.snapshot, "scores": scores},
             combined,
-            {"singles": 10.0},
-            self._fixed_score_model(),
         )["modes"]["singles"]
         top_scores = mode["topScores"]
 
@@ -2246,8 +919,6 @@ class PlayerRecommendationTests(unittest.TestCase):
                 "difficultyCi95Low",
                 "difficultyCi95High",
                 "nContributors",
-                "phoenix1Contributors",
-                "phoenix2Contributors",
                 "evidenceStatus",
                 "score",
                 "pumbility",
@@ -2266,8 +937,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             "difficultyCi95Low",
             "difficultyCi95High",
             "nContributors",
-            "phoenix1Contributors",
-            "phoenix2Contributors",
             "evidenceStatus",
         ):
             self.assertIsNone(first[field])
@@ -2288,6 +957,38 @@ class PlayerRecommendationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "integer from 0 to 1000000"):
                     _public_top_score_value(value)
 
+    def test_current_catalog_focal_metadata_survives_top_scores_and_model_catalog(self) -> None:
+        from recommendation_refresh import _model_catalog_records
+
+        snapshot = deepcopy(self.snapshot)
+        snapshot["charts"][0].update(bpmMin=100, bpmMax=225, bpmFocal=169, songType="Arcade")
+        combined = [dict(row) for row in self.combined]
+        combined[0].update(bpmMin=90, bpmMax=180, bpmFocal=100, songType="Shortcut")
+        mode = build_player_recommendation(
+            "player", snapshot, combined,
+        )["modes"]["singles"]
+        first = mode["topScores"][0]
+        self.assertEqual(
+            {field: first[field] for field in ("bpmMin", "bpmMax", "bpmFocal", "songType")},
+            {"bpmMin": 100, "bpmMax": 225, "bpmFocal": 169, "songType": "Arcade"},
+        )
+        rows = _model_catalog_records(
+            {"charts": [
+                {"id": "coop-present", "type": "CoOp", "bpmFocal": 169, "songType": "Arcade"},
+                {"id": "coop-absent", "type": "CoOp"},
+            ]},
+            pd.DataFrame([
+                {"chartId": "present", "type": "Single", "bpmFocal": 169, "songType": "Arcade"},
+                {"chartId": "absent", "type": "Double", "bpmFocal": np.nan, "songType": None},
+            ]),
+        )
+        by_id = {row["chartId"]: row for row in rows}
+        for chart_id in ("present", "coop-present"):
+            self.assertEqual(by_id[chart_id]["bpmFocal"], 169)
+            self.assertEqual(by_id[chart_id]["songType"], "Arcade")
+        for chart_id in ("absent", "coop-absent"):
+            self.assertNotIn("bpmFocal", by_id[chart_id])
+            self.assertNotIn("songType", by_id[chart_id])
 
     def test_top_scores_cap_at_fifty_with_deterministic_tie_breaks(self) -> None:
         charts = []
@@ -2336,8 +1037,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             "player",
             snapshot,
             combined,
-            {"singles": 10.0},
-            self._fixed_score_model(),
         )["modes"]
         expected = sorted(
             scores,
@@ -2392,8 +1091,6 @@ class PlayerRecommendationTests(unittest.TestCase):
                 ],
             },
             combined,
-            {"singles": 10.0},
-            self._fixed_score_model(),
         )["modes"]
 
         expected = (30 * 34485 + pumbility_cents(123.456) + pumbility_cents(122.123)) / 100
@@ -2419,7 +1116,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             "chart-34",
             {row["chartId"] for row in modes["singles"]["topRecommendations"]},
         )
-
 
     def test_overall_uses_shared_single_and_double_top_fifty(self) -> None:
         double_charts = []
@@ -2464,8 +1160,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             "player",
             snapshot,
             [*self.combined, *double_combined],
-            {"singles": 10.0, "doubles": 10.0},
-            self._fixed_score_model(),
         )["modes"]
         overall = modes["overall"]
 
@@ -2529,10 +1223,9 @@ class PlayerRecommendationTests(unittest.TestCase):
             )
         )
 
-
     def test_overall_remains_available_when_only_one_mode_can_be_rated(self) -> None:
         snapshot, annotations = self._ready_general_snapshot()
-        modes = build_player_recommendation("player", snapshot, annotations, {})["modes"]
+        modes = build_player_recommendation("player", snapshot, annotations)["modes"]
         overall = modes["overall"]
         self.assertTrue(overall["eligible"])
         self.assertEqual(overall["sourceModeEligibility"], {"singles": True, "doubles": False})
@@ -2542,123 +1235,13 @@ class PlayerRecommendationTests(unittest.TestCase):
                          [row["chartId"] for row in modes["singles"]["topRecommendations"]])
 
 
-
-
-
-    def test_projected_score_is_not_floored_at_the_existing_raw_score(self) -> None:
-        snapshot, annotations = self._ready_general_snapshot(982000)
-        snapshot["scores"].append({"playerId": "player", "chartId": "chart-30", "score": 1000000,
-                                   "pumbility": 100, "plate": "PG", "isBroken": False})
-        mode = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
-        target = next(row for row in mode["filterCandidates"] if row["chartId"] == "chart-30")
-        self.assertEqual(target["projectedScore"], 980000)
-        self.assertEqual(target["rawPercentileScore"], 982000)
-        self.assertEqual(target["currentScore"], 1000000)
-
-
-
-
-
-
-
-
-
-
-    def test_public_player_key_is_stable_and_does_not_contain_id(self) -> None:
-        first = public_player_key("private-player-id")
-        self.assertEqual(first, public_player_key("private-player-id"))
-        self.assertNotIn("private-player-id", first)
-
-
-
-
-
-
-
-
-
-
-    def _ready_general_snapshot(self, peer_score: int = 992000) -> tuple[dict, list[dict]]:
-        charts = [{"id": f"base-{index:02d}", "songName": f"Base {index}", "type": "Single",
-                   "level": 10, "difficulty": "S10", "noteCount": 1000} for index in range(50)]
-        targets = [dict(self.snapshot["charts"][index]) for index in range(30, 35)]
-        charts.extend(targets)
-        charts.append({**targets[0], "id": "far-target", "level": 28, "difficulty": "S28"})
-        scores = [{"playerId": "player", "chartId": chart["id"], "pumbility": 100,
-                   "score": 990000, "plate": "FG", "isBroken": False} for chart in charts[:50]]
-        for index in range(10):
-            pid = f"peer-{index:02d}"
-            scores.extend({"playerId": pid, "chartId": chart["id"], "pumbility": 101,
-                           "score": 990000, "plate": "FG", "isBroken": False} for chart in charts[:50])
-            scores.extend({"playerId": pid, "chartId": chart["id"], "pumbility": 0,
-                           "score": peer_score, "plate": "FG", "isBroken": False} for chart in charts[50:])
-        return {"charts": charts, "scores": scores, "players": self.snapshot["players"]}, self.combined
-
-
-
-    def test_below_sixteen_results_inform_top_fifty_without_becoming_targets(self) -> None:
-        snapshot, annotations = self._ready_general_snapshot()
-        mode = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
-        self.assertTrue(mode["eligible"])
-        self.assertEqual(len(mode["topScores"]), 50)
-        self.assertTrue(all(row["level"] < 16 for row in mode["topScores"]))
-        self.assertTrue(all(row["level"] >= 16 for row in mode["filterCandidates"]))
-
-
-
-    def test_current_catalog_focal_metadata_survives_top_scores_and_model_catalog(self) -> None:
-        from recommendation_refresh import _model_catalog_records
-
-        snapshot = deepcopy(self.snapshot)
-        snapshot["charts"][0].update(bpmMin=100, bpmMax=225, bpmFocal=169, songType="Arcade")
-        combined = [dict(row) for row in self.combined]
-        combined[0].update(bpmMin=90, bpmMax=180, bpmFocal=100, songType="Shortcut")
-        mode = build_player_recommendation(
-            "player", snapshot, combined, {"singles": 10.0}, self._fixed_score_model()
-        )["modes"]["singles"]
-        first = mode["topScores"][0]
-        self.assertEqual(
-            {field: first[field] for field in ("bpmMin", "bpmMax", "bpmFocal", "songType")},
-            {"bpmMin": 100, "bpmMax": 225, "bpmFocal": 169, "songType": "Arcade"},
-        )
-        rows = _model_catalog_records(
-            {"charts": [
-                {"id": "coop-present", "type": "CoOp", "bpmFocal": 169, "songType": "Arcade"},
-                {"id": "coop-absent", "type": "CoOp"},
-            ]},
-            pd.DataFrame([
-                {"chartId": "present", "type": "Single", "bpmFocal": 169, "songType": "Arcade"},
-                {"chartId": "absent", "type": "Double", "bpmFocal": np.nan, "songType": None},
-            ]),
-        )
-        by_id = {row["chartId"]: row for row in rows}
-        for chart_id in ("present", "coop-present"):
-            self.assertEqual(by_id[chart_id]["bpmFocal"], 169)
-            self.assertEqual(by_id[chart_id]["songType"], "Arcade")
-        for chart_id in ("absent", "coop-absent"):
-            self.assertNotIn("bpmFocal", by_id[chart_id])
-            self.assertNotIn("songType", by_id[chart_id])
-
-
-
-    def test_current_pumbility_uses_the_authoritative_phoenix2_value_in_cents(self) -> None:
-        scores = [dict(row) for row in self.snapshot["scores"]]
-        scores[-1]["pumbility"] = 123.456
-        mode = build_player_recommendation("player", {**self.snapshot, "scores": scores}, self.combined, {})["modes"]["singles"]
-        historical = next(row for row in mode["topScores"] if row["chartId"] == "chart-29")
-        self.assertEqual(historical["pumbility"], 123.46)
-        self.assertEqual(mode["currentTop50Pumbility"], sum(pumbility_cents(row["pumbility"]) for row in scores) / 100)
-        self.assertFalse(mode["eligible"])
-
-
-
     def test_fifty_known_results_control_mode_readiness_without_difficulty_conversion(self) -> None:
         snapshot, annotations = self._ready_general_snapshot()
         for count in (1, 19, 20, 29, 30, 49, 50):
             with self.subTest(count=count):
                 scores = [row for row in snapshot["scores"] if row["playerId"] != "player"]
                 scores += [row for row in snapshot["scores"] if row["playerId"] == "player"][:count]
-                mode = build_player_recommendation("player", {**snapshot, "scores": scores}, annotations, {})["modes"]["singles"]
+                mode = build_player_recommendation("player", {**snapshot, "scores": scores}, annotations)["modes"]["singles"]
                 self.assertEqual(mode["validScoreCount"], count)
                 self.assertEqual(mode["requiredScoreCount"], 50)
                 self.assertEqual(mode["eligible"], count == 50)
@@ -2667,26 +1250,27 @@ class PlayerRecommendationTests(unittest.TestCase):
                 self.assertNotIn("projectionRating", mode)
 
 
-
-    def test_general_mode_pumbility_preserves_annotations_without_skill_bounds(self) -> None:
+    def test_subject_raw_scores_do_not_change_mode_pumbility_or_peer_targets(self) -> None:
         snapshot, annotations = self._ready_general_snapshot()
-        result = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
-        self.assertTrue(result["eligible"])
-        self.assertEqual(result["modePumbility"], 5000)
-        self.assertEqual(result["scoreProjectionModel"], GENERAL_PUMBILITY_METHOD)
-        ids = {row["chartId"] for row in result["filterCandidates"]}
-        self.assertTrue({"chart-30", "chart-31", "chart-32", "chart-33", "far-target"}.issubset(ids))
-        self.assertNotIn("chart-34", ids)
-        self.assertNotIn("scoringRating", result)
-        self.assertNotIn("candidateRange", result)
-        target = next(row for row in result["filterCandidates"] if row["chartId"] == "chart-30")
-        self.assertEqual(target["estimatedDifficulty"], 20)
-        self.assertEqual(target["difficultyDelta"], -.5)
-        self.assertEqual((target["bpmMin"], target["bpmMax"]), (90, 180))
-        self.assertEqual(target["plateProjectionSource"], "piuscores-peer-median")
-        self.assertEqual(target["expectedPumbility"], phoenix2_pumbility("Single", 20, "SSS", "FG"))
-        self.assertEqual(target["projectedGain"], target["expectedPumbility"] - 100)
+        original = build_player_recommendation("player", snapshot, annotations)["modes"]["singles"]
+        changed = deepcopy(snapshot)
+        for row in changed["scores"]:
+            if row["playerId"] == "player":
+                row["score"] = 1000000
+        altered = build_player_recommendation("player", changed, annotations)["modes"]["singles"]
+        self.assertEqual(original["modePumbility"], altered["modePumbility"])
+        self.assertEqual(original["topRecommendations"], altered["topRecommendations"])
 
+
+    def test_projected_score_is_not_floored_at_the_existing_raw_score(self) -> None:
+        snapshot, annotations = self._ready_general_snapshot(982000)
+        snapshot["scores"].append({"playerId": "player", "chartId": "chart-30", "score": 1000000,
+                                   "pumbility": 100, "plate": "PG", "isBroken": False})
+        mode = build_player_recommendation("player", snapshot, annotations)["modes"]["singles"]
+        target = next(row for row in mode["filterCandidates"] if row["chartId"] == "chart-30")
+        self.assertEqual(target["projectedScore"], 980000)
+        self.assertEqual(target["rawPercentileScore"], 982000)
+        self.assertEqual(target["currentScore"], 1000000)
 
 
     def test_peer_median_goals_use_actual_plate_independently_of_score_thresholds(self) -> None:
@@ -2695,41 +1279,44 @@ class PlayerRecommendationTests(unittest.TestCase):
                                            (1000000, 995000, "SSS+", "FG")):
             with self.subTest(raw=raw):
                 snapshot, annotations = self._ready_general_snapshot(raw)
-                mode = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
+                mode = build_player_recommendation("player", snapshot, annotations)["modes"]["singles"]
                 row = next(row for row in mode["filterCandidates"] if row["chartId"] == "chart-30")
                 self.assertEqual((row["projectedScore"], row["projectedGrade"], row["projectedPlateCode"]), (target, grade, plate))
 
 
+    def test_below_sixteen_results_inform_top_fifty_without_becoming_targets(self) -> None:
+        snapshot, annotations = self._ready_general_snapshot()
+        mode = build_player_recommendation("player", snapshot, annotations)["modes"]["singles"]
+        self.assertTrue(mode["eligible"])
+        self.assertEqual(len(mode["topScores"]), 50)
+        self.assertTrue(all(row["level"] < 16 for row in mode["topScores"]))
+        self.assertTrue(all(row["level"] >= 16 for row in mode["filterCandidates"]))
 
-    def test_phoenix1_history_cannot_fill_missing_phoenix2_mode_results(self) -> None:
+
+    def test_public_player_key_is_stable_and_does_not_contain_id(self) -> None:
+        first = public_player_key("private-player-id")
+        self.assertEqual(first, public_player_key("private-player-id"))
+        self.assertNotIn("private-player-id", first)
+
+
+    def test_incomplete_phoenix2_mode_results_remain_ineligible(self) -> None:
         snapshot, annotations = self._ready_general_snapshot()
         full_history = [row for row in snapshot["scores"] if row["playerId"] == "player"]
         for count in (0, 19, 20, 30, 49):
             with self.subTest(count=count):
                 partial = {**snapshot, "scores": [row for row in snapshot["scores"] if row["playerId"] != "player"] + full_history[:count]}
-                mode = build_player_recommendation("player", partial, annotations, {},
-                    phoenix1_snapshot={"charts": snapshot["charts"], "scores": full_history})["modes"]["singles"]
+                mode = build_player_recommendation("player", partial, annotations)["modes"]["singles"]
                 self.assertFalse(mode["eligible"])
                 self.assertEqual(mode["validScoreCount"], count)
                 self.assertEqual(mode["filterCandidates"], [])
 
 
-
-    def test_phoenix1_inputs_and_legacy_response_models_do_not_change_general_results(self) -> None:
-        snapshot, annotations = self._ready_general_snapshot()
-        original = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
-        phoenix1 = {"charts": snapshot["charts"], "scores": [{"playerId": "player", "chartId": "chart-30",
-                     "pumbility": 99999, "score": 1000000, "plate": "PG", "isBroken": False}]}
-        altered = build_player_recommendation("player", snapshot, annotations, {}, self._fixed_score_model(1000000),
-                                              phoenix1_snapshot=phoenix1)["modes"]["singles"]
-        self.assertEqual(original, altered)
-
-
-
     def test_player_refresh_requires_the_current_pumbility_recommendation_schema(self) -> None:
         index = {
             "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            "storageSchemaVersion": PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+            "method": {"mix": "Phoenix2"},
             "refreshSupported": True,
         }
 
@@ -2744,21 +1331,6 @@ class PlayerRecommendationTests(unittest.TestCase):
             )
 
 
-
-    def test_subject_raw_scores_do_not_change_mode_pumbility_or_peer_targets(self) -> None:
-        snapshot, annotations = self._ready_general_snapshot()
-        original = build_player_recommendation("player", snapshot, annotations, {})["modes"]["singles"]
-        changed = deepcopy(snapshot)
-        for row in changed["scores"]:
-            if row["playerId"] == "player":
-                row["score"] = 1000000
-        altered = build_player_recommendation("player", changed, annotations, {})["modes"]["singles"]
-        self.assertEqual(original["modePumbility"], altered["modePumbility"])
-        self.assertEqual(original["topRecommendations"], altered["topRecommendations"])
-
-
-
-
 class WhatIfDifficultyTests(unittest.TestCase):
     def test_levels_include_one_each_side_and_stop_at_sixteen(self) -> None:
         self.assertEqual(what_if_levels(19), [18, 20])
@@ -2768,7 +1340,6 @@ class WhatIfDifficultyTests(unittest.TestCase):
         self,
     ) -> None:
         observation = {
-            "source": "phoenix2",
             "chartType": "Single",
             "chartLevel": 23,
             "sourceSlope": 7.5,
@@ -2786,22 +1357,16 @@ class WhatIfDifficultyTests(unittest.TestCase):
         self.assertAlmostEqual(shift, 1.936)
         self.assertNotEqual(shift, 1.0)
 
-    def test_phoenix1_and_missing_plate_use_normalized_level_fallback(self) -> None:
-        phoenix1 = {
-            "source": "phoenix1",
+    def test_missing_plate_uses_normalized_level_fallback(self) -> None:
+        missing_plate = {
             "chartType": "Double",
             "chartLevel": 20,
             "sourceSlope": 12.0,
             "score": 970_000,
-            "plate": "Fair Game",
-        }
-        missing_plate = {
-            **phoenix1,
-            "source": "phoenix2",
             "plate": None,
         }
 
-        self.assertEqual(_what_if_residual_shift(phoenix1, 17), -3.0)
+        self.assertEqual(_what_if_residual_shift(missing_plate, 17), -3.0)
         self.assertEqual(_what_if_residual_shift(missing_plate, 23), 3.0)
 
     def test_estimate_uses_frozen_target_folder_model(self) -> None:
@@ -2827,7 +1392,6 @@ class WhatIfDifficultyTests(unittest.TestCase):
             [
                 {
                     "chartId": "subject",
-                    "source": "phoenix1",
                     "normalizedResidual": -0.25,
                     "chartLevel": 19,
                 }
@@ -2866,14 +1430,12 @@ class WhatIfDifficultyTests(unittest.TestCase):
             [
                 {
                     "chartId": "subject",
-                    "source": "phoenix1",
                     "normalizedResidual": -1.0,
                     "chartLevel": 19,
                     "playerAbility": 20.5,
                 },
                 {
                     "chartId": "subject",
-                    "source": "phoenix2",
                     "normalizedResidual": 1.0,
                     "chartLevel": 19,
                     "playerAbility": 19.4,
@@ -2884,10 +1446,9 @@ class WhatIfDifficultyTests(unittest.TestCase):
         estimates = build_chart_what_if_estimates(result, observations).iloc[0]
         target = next(item for item in estimates if item["level"] == 20)
 
-        # At D20 the P1 row is at the 20.5 midpoint. The P2 row is 1.1 levels
+        # At D20 the first row is at the 20.5 midpoint. The second row is 1.1 levels
         # away, so the shifted residuals [0, 2] and reliability use the smooth
-        # inverse-square weights [1, 1 / 2.21] against the hypothetical level;
-        # neither Phoenix source receives an extra multiplier.
+        # inverse-square weights [1, 1 / 2.21] against the hypothetical level.
         self.assertEqual(target["estimatedDifficulty"], 20.383655)
 
     def test_missing_target_model_and_no_observations_are_unavailable(self) -> None:
@@ -2913,7 +1474,6 @@ class WhatIfDifficultyTests(unittest.TestCase):
             [
                 {
                     "chartId": "observed",
-                    "source": "phoenix1",
                     "normalizedResidual": 0.0,
                     "chartLevel": 19,
                 }
@@ -2974,20 +1534,13 @@ class CoopRecommendationTests(unittest.TestCase):
             "hard": [600_000, 700_000, 800_000, 900_000],
             "other": [650_000, 750_000, 850_000, 950_000],
         }
-        phoenix1_scores = [
+        current_scores = [
             self._score(f"p{index}", chart_id, score)
             for chart_id, scores in desired.items()
             for index, score in enumerate(scores, start=1)
         ]
-        rows, _ = build_coop_chart_results(
-            {"charts": catalog, "scores": phoenix1_scores},
-            {
-                "charts": catalog,
-                "scores": [
-                    self._score("p1", "middle", 700_001, "Perfect Game")
-                ],
-            },
-        )
+        current_scores.append(self._score("p1", "middle", 700_001, "Perfect Game"))
+        rows, _ = build_coop_chart_results({"charts": catalog, "scores": current_scores})
         by_id = {row["chartId"]: row for row in rows}
 
         self.assertEqual({row["difficulty"] for row in rows}, {"2x", "3x", "4x", "5x"})
@@ -2995,8 +1548,7 @@ class CoopRecommendationTests(unittest.TestCase):
         self.assertEqual(by_id["middle"]["percentileGrade"], "A+")
         self.assertEqual(by_id["middle"]["percentilePlate"], "Fair Game")
         self.assertEqual(by_id["middle"]["percentileSupportCount"], 4)
-        self.assertEqual(by_id["middle"]["phoenix1Contributors"], 3)
-        self.assertEqual(by_id["middle"]["phoenix2Contributors"], 1)
+        self.assertEqual(by_id["middle"]["nContributors"], 4)
         self.assertEqual(by_id["easy"]["estimatedDifficulty"], 10)
         self.assertEqual(by_id["hard"]["estimatedDifficulty"], 24)
         self.assertEqual(by_id["easy"]["difficultyModelContinuous"], 10.0)
@@ -3085,7 +1637,6 @@ class CoopRecommendationTests(unittest.TestCase):
             ]
         )
         rows, metadata = build_coop_chart_results(
-            {},
             {"charts": [*singles, *coop], "scores": scores},
         )
         by_id = {row["chartId"]: row for row in rows}
@@ -3102,13 +1653,12 @@ class CoopRecommendationTests(unittest.TestCase):
         self.assertEqual(metadata["abilityMedianFallbackObservations"], 0)
         self.assertEqual(
             metadata["difficultyModel"],
-            "conditional-q75-player-source-adjusted-log-miss-v4",
+            "conditional-q75-player-adjusted-log-miss-v5",
         )
 
     def test_zero_history_is_eligible_and_current_rating_is_additive(self) -> None:
         catalog = [self._chart("two", 2), self._chart("three", 3)]
         analysis, _ = build_coop_chart_results(
-            {},
             {
                 "charts": catalog,
                 "scores": [
@@ -3160,7 +1710,7 @@ class CoopRecommendationTests(unittest.TestCase):
         self.assertEqual(candidate["plateProjectionSource"], "fixed-fair-game")
         self.assertEqual(
             current["scoreProjectionModel"],
-            "estimated-difficulty-master-grade-ladder-v5",
+            "estimated-difficulty-master-grade-ladder-v6",
         )
         self.assertEqual(len(current["topScores"]), 2)
         self.assertEqual(
@@ -3169,7 +1719,7 @@ class CoopRecommendationTests(unittest.TestCase):
         )
         self.assertTrue(all("pumbility" not in row for row in current["topScores"]))
 
-    def test_phoenix1_personal_best_can_supersede_coop_ladder_goal(self) -> None:
+    def test_coop_ladder_sets_the_goal_without_any_personal_scores(self) -> None:
         catalog = [self._chart("target", 3)]
         analysis = [
             {
@@ -3183,18 +1733,17 @@ class CoopRecommendationTests(unittest.TestCase):
             "player",
             {"charts": catalog, "scores": []},
             analysis,
-            phoenix1_goals={"target": (990_000, "SSS")},
         )
         target = mode["topRecommendations"][0]
 
-        self.assertEqual(target["projectedScore"], 990_000)
-        self.assertEqual(target["projectedGrade"], "SSS")
-        self.assertEqual(target["scoreProjectionSource"], "phoenix1-personal-best")
-        self.assertEqual(target["scoreProjectionSupportCount"], 1)
+        self.assertEqual(target["projectedScore"], 950_000)
+        self.assertEqual(target["projectedGrade"], "AAA")
+        self.assertEqual(target["scoreProjectionSource"], "estimated-difficulty-master-grade-ladder")
+        self.assertIsNone(target["scoreProjectionSupportCount"])
         self.assertEqual(target["projectedPlate"], "Fair Game")
         self.assertEqual(
             target["expectedCoopRating"],
-            phoenix2_coop_rating("SSS", "Fair Game"),
+            phoenix2_coop_rating("AAA", "Fair Game"),
         )
 
     def test_coop_goal_ladder_is_monotonic_and_provides_master_leeway(self) -> None:
@@ -3251,7 +1800,7 @@ class CoopRecommendationTests(unittest.TestCase):
 
 
 class CombinedTierPayloadTests(unittest.TestCase):
-    def test_payload_uses_combined_identity_and_filters_below_level_sixteen(self) -> None:
+    def test_payload_uses_phoenix2_identity_and_filters_below_level_sixteen(self) -> None:
         chart = {
             "mode": "Singles",
             "modeRank": 1,
@@ -3286,8 +1835,6 @@ class CombinedTierPayloadTests(unittest.TestCase):
             "pumbilityPerLevel": 1.0,
             "nContributors": 12,
             "nPlayersScored": 12,
-            "phoenix1Contributors": 10,
-            "phoenix2Contributors": 2,
             "evidenceStatus": "Published",
         }
         easier = {
@@ -3307,21 +1854,18 @@ class CombinedTierPayloadTests(unittest.TestCase):
             ],
             {
                 "sourceObservations": 12,
-                "phoenix1Observations": 10,
-                "phoenix2Observations": 2,
                 "modes": {"singles": {"eligiblePlayers": 12}},
             },
             generated_at_utc="2026-08-08T00:00:00Z",
         )
 
-        self.assertEqual(payload["mix"]["key"], "combined")
-        self.assertEqual(payload["schemaVersion"], COMBINED_TIER_SCHEMA_VERSION)
+        self.assertEqual(payload["mix"], TIER_MIX)
+        self.assertEqual(payload["tierContract"], TIER_CONTRACT)
         self.assertEqual(payload["schemaVersion"], COMBINED_TIER_SCHEMA_VERSION)
         self.assertEqual(
             [row["chartId"] for row in payload["singles"]],
             ["easier", "current"],
         )
-        self.assertEqual(payload["singles"][0]["phoenix1Contributors"], 10)
         self.assertEqual(
             payload["singles"][0]["whatIfEstimates"],
             [{"level": 17, "estimatedDifficulty": 17.123456}],
@@ -3345,13 +1889,12 @@ class CombinedTierPayloadTests(unittest.TestCase):
         )
         self.assertEqual(payload["summary"]["method"]["difficultyDeltaScale"], 0.4)
         self.assertEqual(
-            payload["summary"]["method"]["sourceMinimumScoresPerPlayer"],
-            {"phoenix1": 30, "phoenix2": 50},
+            payload["summary"]["method"]["minimumScoresPerPlayer"],
+            PHOENIX2_MINIMUM_ANALYSIS_SCORES,
         )
         self.assertEqual(
             payload["summary"]["method"]["observationWeighting"],
             {
-                "sourceWeights": {"phoenix1": 1, "phoenix2": 1},
                 "playerAbility": "per-mode S+FG-equivalent rating from Pumbility ranks 11-30, leave-one-chart-out",
                 "curve": "inverse-square distance decay",
                 "formula": "1 / (1 + (abs(playerAbility - midpoint) / halfWeightDistance)^2)",
@@ -3363,7 +1906,7 @@ class CombinedTierPayloadTests(unittest.TestCase):
         self.assertEqual(
             payload["summary"]["method"]["folderRangeNormalization"],
             {
-                "method": "disabled for the nearby-ability weighted combined estimator",
+                "method": "disabled for the nearby-ability weighted estimator",
                 "referenceMeasuredCharts": None,
                 "formula": "1.0",
                 "expandsFolders": False,
@@ -3450,6 +1993,21 @@ class RecommendationArtifactBoundaryTests(unittest.TestCase):
                 },
             },
         }
+
+    def test_overall_options_exclude_levels_with_only_mode_specific_gain(self) -> None:
+        payload = self._payload()
+        overall = payload["player"]["modes"]["overall"]
+        for field in ("filterCandidates", "topRecommendations"):
+            overall[field] = [r for r in overall[field] if r["chartId"] != "d16"]
+        for cache in (payload, compact_player_recommendation_cache(payload)):
+            response = materialize_player_recommendation_cache(cache, mode="overall")
+            self.assertEqual(response["player"]["modes"]["overall"]["difficultyOptions"],
+                             ["S18", "S22", "D20"])
+            with self.assertRaises(RecommendationArtifactQueryError):
+                materialize_player_recommendation_cache(cache, mode="overall", difficulty="D16")
+            doubles = materialize_player_recommendation_cache(cache, mode="doubles")
+            self.assertIn("d16", [row["chartId"] for row in
+                                  doubles["player"]["modes"]["doubles"]["filterCandidates"]])
 
     def test_compact_v3_and_legacy_caches_clip_to_the_same_public_payload(self) -> None:
         payload = self._payload()
@@ -3680,7 +2238,6 @@ class RecommendationPlayerListRouteTests(unittest.TestCase):
             },
         )
 
-
     def test_errors_are_not_cacheable(self) -> None:
         with patch("api.recommendations._read_index", return_value=None):
             missing = get_recommendation_players()
@@ -3701,7 +2258,9 @@ class RecommendationPlayerListRouteTests(unittest.TestCase):
         )
         index = {
             "schemaVersion": cached["schemaVersion"],
-            "storageSchemaVersion": 3,
+            "storageSchemaVersion": PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+            "method": {"mix": "Phoenix2"},
             "generationKey": "bounded-test",
             "generatedAtUtc": "2026-08-17T00:00:00Z",
             "players": [{"playerKey": "bounded-player"}],

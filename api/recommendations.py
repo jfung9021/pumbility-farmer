@@ -29,12 +29,12 @@ from pumbility_contract import (
     player_refresh_enabled,
     recommendation_index_path,
     recommendation_model_path,
-    recommendation_phoenix1_shard_path,
+    require_current_index,
+    PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
     recommendation_phoenix2_shard_path,
     recommendation_player_path,
     recommendation_score_model_path,
     recommendation_blob_path,
-    recommendation_shard_path,
     with_staleness,
 )
 from worker.constants import PLAYER_QUEUE_NAME
@@ -46,9 +46,10 @@ NO_STORE_CACHE_CONTROL = "no-store"
 
 
 def _read_index(*, canary_domain: str | None = None) -> dict | None:
-    return PrivateBlobStore(canary_domain=canary_domain).get_json(
-        recommendation_blob_path()
-    )
+    index = PrivateBlobStore(canary_domain=canary_domain).get_json(recommendation_blob_path())
+    if index is not None:
+        require_current_index(index)
+    return index
 
 
 def _player_eligibility(player: Mapping) -> dict[str, bool]:
@@ -107,33 +108,6 @@ def _player_score_progress(player: Mapping) -> dict[str, dict[str, int]]:
             "requiredScoreCount": required,
         }
     return result
-
-
-
-def _read_player(store: PrivateBlobStore, payload: dict, player_key: str) -> dict | None:
-    metadata = next(
-        (row for row in payload.get("players", []) if row.get("playerKey") == player_key),
-        None,
-    )
-    if metadata is None:
-        return None
-    if int(payload.get("storageSchemaVersion") or 0) < 2:
-        return metadata
-    generation_key = str(payload.get("generationKey") or "").strip()
-    shard = metadata.get("shard")
-    if not generation_key or not isinstance(shard, int):
-        raise ValueError("The recommendation shard index is invalid.")
-    shard_payload = store.get_json(recommendation_shard_path(generation_key, shard))
-    if shard_payload is None:
-        raise RuntimeError("The selected recommendation shard is unavailable.")
-    return next(
-        (
-            row
-            for row in shard_payload.get("players", [])
-            if row.get("playerKey") == player_key
-        ),
-        None,
-    )
 
 
 def _enqueue_player_refresh(job_id: str) -> None:
@@ -242,7 +216,7 @@ def get_player_recommendations(
                 content={"error": "Recommendations have not been generated yet."},
             )
         store = PrivateBlobStore(canary_domain="recommendation-player")
-        if int(payload.get("storageSchemaVersion") or 0) >= 3:
+        if int(payload.get("storageSchemaVersion") or 0) == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION:
             if find_player_metadata(payload, normalized_key) is None:
                 player = None
             else:
@@ -256,7 +230,7 @@ def get_player_recommendations(
                         },
                         headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
                     )
-                if int(cached.get("schemaVersion") or 0) < int(
+                if int(cached.get("schemaVersion") or 0) != int(
                     payload.get("schemaVersion") or 0
                 ):
                     return JSONResponse(
@@ -276,32 +250,7 @@ def get_player_recommendations(
                     content=select_bpm_payload(with_staleness(public_cache, payload), bpm_policy),
                     headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
                 )
-        else:
-            player = _read_player(store, payload, normalized_key)
-        if player is None:
-            return JSONResponse(
-                status_code=404,
-                content={"error": "The selected recommendation player was not found."},
-            )
-        generated = payload.get("generatedAtUtc")
-        response = {
-            "generatedAtUtc": generated,
-            "recommendationsGeneratedAtUtc": generated,
-            "modelGeneratedAtUtc": generated,
-            "playerSyncedAtUtc": generated,
-            "legacySnapshot": True,
-            "method": payload.get("method", {}),
-            "player": player,
-        }
-        response = materialize_player_recommendation_cache(
-            response,
-            mode=selected_mode,
-            difficulty=selected_difficulty,
-        )
-        return JSONResponse(
-            content=select_bpm_payload(response, bpm_policy),
-            headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
-        )
+        return JSONResponse(status_code=404, content={"error": "The selected recommendation player was not found."})
     except RecommendationArtifactQueryError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
     except (RuntimeError, json.JSONDecodeError):
@@ -361,6 +310,7 @@ def start_player_recommendation_refresh(
                 content={"error": "The player-refresh model is not available yet."},
                 headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
             )
+        require_current_index(index)
         if find_player_metadata(index, normalized_key) is None:
             return JSONResponse(
                 status_code=404,
@@ -535,41 +485,33 @@ def rollback_recommendation_generation(
                 content={"error": "The requested recommendation generation was not found."},
                 headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
             )
-        if target.get("schemaVersion") != RECOMMENDATION_SCHEMA_VERSION:
+        try:
+            require_current_index(target)
+        except ValueError:
             return JSONResponse(
                 status_code=409,
                 content={"error": "This generation requires its matching application version."},
                 headers={"Cache-Control": NO_STORE_CACHE_CONTROL},
             )
         storage_schema = int(target.get("storageSchemaVersion") or 0)
-        if storage_schema >= 3:
+        if storage_schema == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION:
             shard_count = int(target.get("inputShardCount") or 0)
             target_model = store.get_json(recommendation_model_path(generation))
             complete = (
                 isinstance(target_model, Mapping)
+                and target_model.get("generationKey") == generation
+                and target_model.get("method", {}).get("mix") == "Phoenix2"
                 and target_model.get("artifactSchemaVersion") == MODEL_ARTIFACT_SCHEMA_VERSION
                 and target_model.get("recommendationSchemaVersion") == RECOMMENDATION_SCHEMA_VERSION
                 and store.get_bytes(recommendation_score_model_path(generation)) is not None
                 and shard_count > 0
                 and all(
-                    store.get_json(recommendation_phoenix1_shard_path(generation, shard))
-                    is not None
-                    and store.get_json(recommendation_phoenix2_shard_path(generation, shard))
-                    is not None
+                    (store.get_json(recommendation_phoenix2_shard_path(generation, shard)) or {}).get("generationKey") == generation
                     for shard in range(shard_count)
                 )
             )
         else:
-            generation_players = target.get("players", [])
-            shards = {
-                int(row["shard"])
-                for row in generation_players
-                if isinstance(row, Mapping) and isinstance(row.get("shard"), int)
-            }
-            complete = all(
-                store.get_json(recommendation_shard_path(generation, shard)) is not None
-                for shard in shards
-            )
+            complete = False
         if not complete:
             return JSONResponse(
                 status_code=409,

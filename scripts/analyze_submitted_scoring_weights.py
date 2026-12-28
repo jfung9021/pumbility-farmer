@@ -228,15 +228,13 @@ def main() -> int:
     started = time.monotonic()
     from scripts.build_local_configurable_fits import PRIVATE, inputs
 
-    first, second, _, _, policy, _, prepared = inputs()
+    snapshot, _, _, prepared = inputs()
     catalog = prepared["catalog"]
     boards = {cid: board for cid, board in prepared["submitted"]["boards"].items()
               if catalog[cid]["type"] == "Double" and catalog[cid]["level"] >= 16}
-    source_boards = {source: {cid: board for cid, board in entries.items() if cid in boards}
-                     for source, entries in prepared["submitted"]["sourceBoards"].items()}
     cached = json.loads((PRIVATE / "sssplus/submitted-double-fit.json").read_text(encoding="utf-8"))
-    if cached["identity"]["boards"] != payload_sha256(boards) or cached["identity"]["sourceBoards"] != payload_sha256(source_boards):
-        raise ValueError("Source-corrected cached fit input identities do not match.")
+    if cached["identity"]["boards"] != payload_sha256(boards) or cached["identity"].get("mix") != "Phoenix2":
+        raise ValueError("Phoenix 2 cached fit input identities do not match.")
     if cached["identity"]["target"] != TARGET or cached["identity"]["seed"] != SEED:
         raise ValueError("Cached model target or deterministic split seed does not match.")
     data = _prepare(boards, TARGET)
@@ -251,7 +249,7 @@ def main() -> int:
     reference = np.asarray([prepared["submitted"]["charts"][cid].get("anchorEligible", False)
                             for cid in data["mainCharts"]]) & (counts >= 20) & (successes >= 5) & (counts - successes >= 5)
     identity = {"experimentVersion": EXPERIMENT_VERSION, "input": cached["identity"],
-        "sourcePolicySha256": policy.semantic_hash(), "catalogSha256": payload_sha256(catalog),
+        "catalogSha256": payload_sha256(catalog),
         "producerSha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "modelModuleSha256": hashlib.sha256((ROOT / "sss_scoring_model.py").read_bytes()).hexdigest(),
         "splitMaskSha256": hashlib.sha256(heldout.tobytes()).hexdigest()}
@@ -269,10 +267,9 @@ def main() -> int:
             "trainingRecords": int(np.sum(train)), "heldoutRecords": int(np.sum(heldout)),
             "components": data["componentSizes"],
             "sourceDates": prepared["sourceDates"],
-            "snapshotHashes": {"phoenix1": payload_sha256(first), "phoenix2": payload_sha256(second)}},
+            "snapshotHashes": {"phoenix2": payload_sha256(snapshot)}},
         "weights": {}, "candidates": [], "matchedPanels": {}}
-    for source, entries in {"combined-submitted-p2-precedence": boards, **source_boards}.items():
-        report["matchedPanels"][source] = matched_panels(entries, catalog)
+    report["matchedPanels"]["phoenix2"] = matched_panels(boards, catalog)
     fitted_effects = {}
     for weighting in WEIGHTINGS:
         full_weights = observation_weights(p, folders, player_count=pc, weighting=weighting)

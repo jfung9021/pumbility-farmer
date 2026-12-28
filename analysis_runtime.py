@@ -21,7 +21,6 @@ from phoenix2_sync import (
     analyzer_input,
     isoformat_utc,
     sanitize_snapshot,
-    synchronize_mix_snapshot,
     synchronize_phoenix2_snapshot,
     utc_now,
 )
@@ -38,16 +37,15 @@ from pumbility_contract import (
     RECOMMENDATION_SCHEMA_VERSION,
     SCRIPT_VERSION,
     combined_tier_blob_path,
-    phoenix1_snapshot_path,
     official_tier_snapshot_path,
     official_scoring_manifest_path,
     recommendation_blob_path,
     recommendation_generation_key,
     recommendation_index_path,
     recommendation_model_path,
-    recommendation_phoenix1_shard_path,
     recommendation_phoenix2_shard_path,
-    recommendation_shard_prefix,
+    require_current_index,
+    require_current_tiers,
     recommendation_score_model_path,
 )
 
@@ -181,13 +179,15 @@ def publish_recommendation_model_artifacts(
     index: Mapping[str, Any],
     model: Mapping[str, Any],
     score_model_bytes: bytes,
-    phoenix1_shards: Sequence[Mapping[str, Any]],
     phoenix2_shards: Sequence[Mapping[str, Any]],
     index_path: str,
     publish_index: bool = True,
     artifact_manifest: Mapping[str, Any] | None = None,
 ) -> None:
     """Publish one model generation with no more than two writes in flight."""
+    require_current_index(index)
+    if not _current_recommendation_model(model):
+        raise ValueError("A fresh Phoenix 2 recommendation model is required.")
     generation = str(index.get("generationKey") or "").strip()
     if not generation:
         raise ValueError("A recommendation model generation key is required.")
@@ -198,7 +198,6 @@ def publish_recommendation_model_artifacts(
             index=index,
             model=model,
             score_model_bytes=score_model_bytes,
-            phoenix1_shards=phoenix1_shards,
             phoenix2_shards=phoenix2_shards,
         )
     )
@@ -214,17 +213,13 @@ def publish_recommendation_model_artifacts(
         with ThreadPoolExecutor(max_workers=1) as executor:
             binary = executor.submit(store.put_bytes, recommendation_score_model_path(generation),
                                      score_model_bytes, content_type="application/x-npz")
-            for source, path_builder in (
-                (phoenix1_shards, recommendation_phoenix1_shard_path),
-                (phoenix2_shards, recommendation_phoenix2_shard_path),
-            ):
-                for shard in range(len(source)):
-                    batch[path_builder(generation, shard)] = source[shard]
-                    if isinstance(source, list):
-                        source[shard] = None  # type: ignore[list-item]
-                    if len(batch) >= 8:
-                        batch_writer(batch)
-                        batch.clear()
+            for shard, payload in enumerate(phoenix2_shards):
+                batch[recommendation_phoenix2_shard_path(generation, shard)] = payload
+                if isinstance(phoenix2_shards, list):
+                    phoenix2_shards[shard] = None  # type: ignore[list-item]
+                if len(batch) >= 8:
+                    batch_writer(batch)
+                    batch.clear()
             if batch:
                 batch_writer(batch)
                 batch.clear()
@@ -266,17 +261,11 @@ def publish_recommendation_model_artifacts(
             score_model_bytes,
             content_type="application/x-npz",
         )
-        for source, path_builder in (
-            (phoenix1_shards, recommendation_phoenix1_shard_path),
-            (phoenix2_shards, recommendation_phoenix2_shard_path),
-        ):
-            for shard in range(len(source)):
-                payload = source[shard]
-                submit(executor, store.put_json, path_builder(generation, shard), payload)
-                # The builder transfers ownership of mutable shard lists to publication.
-                # Drop submitted entries so completed writes release their payloads.
-                if isinstance(source, list):
-                    source[shard] = None  # type: ignore[list-item]
+        for shard, payload in enumerate(phoenix2_shards):
+            submit(executor, store.put_json, recommendation_phoenix2_shard_path(generation, shard), payload)
+            # The builder transfers ownership of mutable shards to publication.
+            if isinstance(phoenix2_shards, list):
+                phoenix2_shards[shard] = None  # type: ignore[list-item]
         while pending:
             await_one()
 
@@ -376,8 +365,7 @@ FRESHNESS = timedelta(0)
 FAILED_RETRY_DELAY = timedelta(minutes=5)
 ACTIVE_JOB_STALE_AFTER = timedelta(minutes=5)
 STAGING_MAX_AGE = timedelta(hours=24)
-TYPED_CHECKPOINT_SCHEMA_VERSION = 5
-LEGACY_TYPED_CHECKPOINT_SCHEMA_VERSION = 4
+TYPED_CHECKPOINT_SCHEMA_VERSION = 6
 MAX_DATABASE_TIMEOUT_RETRIES = 2
 TYPED_CHECKPOINT_SHARD_SCHEMA_VERSION = 1
 TYPED_CHECKPOINT_COMBINED_SCHEMA_VERSION = 3
@@ -931,9 +919,8 @@ def deterministic_hourly_job_id(
     attempt: int = 0,
     mix: str | MixSpec = DEFAULT_MIX_KEY,
 ) -> str:
-    spec = resolve_mix(mix)
-    prefix = "analysis" if spec.key == DEFAULT_MIX_KEY else f"analysis-{spec.slug}"
-    base = now.astimezone(timezone.utc).strftime(f"{prefix}-%Y%m%dT%H")
+    resolve_mix(mix)
+    base = now.astimezone(timezone.utc).strftime("analysis-%Y%m%dT%H")
     return base if attempt <= 0 else f"{base}-r{attempt}"
 
 
@@ -944,9 +931,8 @@ def deterministic_deployment_job_id(
     normalized = re.sub(r"[^A-Za-z0-9_-]", "-", deployment_id.strip())[:80]
     if not normalized:
         raise ValueError("A deployment refresh requires a deployment ID.")
-    spec = resolve_mix(mix)
-    suffix = "" if spec.key == DEFAULT_MIX_KEY else f"-{spec.slug}"
-    return f"analysis-deploy-{normalized}{suffix}"
+    resolve_mix(mix)
+    return f"analysis-deploy-{normalized}"
 
 
 def _fresh_result(payload: Mapping[str, Any] | None, now: datetime) -> tuple[str, str] | None:
@@ -968,28 +954,16 @@ def read_latest_payload(
     blobs: JsonBlobStore,
     mix: str | MixSpec = DEFAULT_MIX_KEY,
 ) -> dict[str, Any] | None:
-    """Read a mix-scoped aggregate, with a read-only legacy fallback for Phoenix 2."""
     spec = resolve_mix(mix)
     payload = blobs.get_json(latest_blob_path(spec))
-    if payload is None and spec.key == DEFAULT_MIX_KEY:
-        payload = blobs.get_json(LEGACY_LATEST_BLOB_PATH)
     if payload is None:
         return None
-    payload_mix = payload.get("mix")
-    if isinstance(payload_mix, Mapping):
-        actual = resolve_mix(payload_mix.get("key") or payload_mix.get("apiValue"))
-        if actual.key != spec.key:
-            raise ValueError(
-                f"Stored aggregate mix {actual.label} does not match requested mix {spec.label}."
-            )
-    elif payload_mix is not None:
+    summary = payload.get("summary")
+    if payload.get("mix") != spec.as_payload() or (
+        isinstance(summary, Mapping) and "mix" in summary and summary["mix"] != spec.as_payload()
+    ):
         raise ValueError("Stored aggregate mix metadata is invalid.")
-    normalized = dict(payload)
-    normalized["mix"] = spec.as_payload()
-    summary = normalized.get("summary")
-    if isinstance(summary, Mapping):
-        normalized["summary"] = {**summary, "mix": spec.as_payload()}
-    return normalized
+    return payload
 
 
 Enqueue = Callable[[str], None]
@@ -1013,12 +987,6 @@ def request_refresh(
     if full_sync and (reanalyze_only or recommendations_only):
         raise ValueError("A refresh cannot be both a full sync and a stored-input rebuild.")
     mix_spec = resolve_mix(mix)
-    if mix_spec.archived:
-        return 409, {
-            "outcome": "archived",
-            "error": f"{mix_spec.label} is an archived snapshot and cannot be refreshed.",
-            "archiveUrl": mix_spec.archive_url,
-        }
     effective_now = now or utc_now()
     admission = getattr(jobs, "captured_recovery_admission", None)
     if callable(admission) and (blocked := admission()) is not None:
@@ -1070,17 +1038,8 @@ def request_refresh(
                     active_id = None
                     active = None
     if active and active.get("status") in {"queued", "running"}:
-        active_mix = resolve_mix(active.get("mix")).key
-        if active_mix == mix_spec.key:
-            return 202, {"outcome": "existing", "job": active}
-        return 409, {
-            "outcome": "busy",
-            "activeMix": active_mix,
-            "error": (
-                f"{resolve_mix(active_mix).label} is currently refreshing. "
-                f"Retry {mix_spec.label} after it finishes."
-            ),
-        }
+        resolve_mix(active.get("mix"))
+        return 202, {"outcome": "existing", "job": active}
     if active_id:
         jobs.set_active_job_id(None)
 
@@ -1205,8 +1164,7 @@ def request_refresh(
     # Only new requests opt in. Never insert a source mutation into a historical
     # generation that may already have pinned its official evidence.
     job["refreshOfficialSources"] = (
-        mix_spec.key == DEFAULT_MIX_KEY
-        and not recommendations_only
+        not recommendations_only
         and os.getenv("PIU_OFFICIAL_CROSS_LEVEL_SCORING", "") == "1"
     )
     jobs.save(job)
@@ -1457,12 +1415,16 @@ def publish_success(
 ) -> int:
     """Promote derived pointers atomically; optionally defer noncritical cleanup."""
     mix_spec = resolve_mix(mix)
-    if mix_spec.archived:
-        raise ValueError(f"{mix_spec.label} is archived and cannot be published.")
     preflight_started = time.perf_counter()
     typed_publication = analysis_run_id is not None or model_generation_id is not None
     generation_key = ""
     try:
+        if payload.get("mix") != mix_spec.as_payload():
+            raise ValueError("Expected Phoenix 2 analysis metadata.")
+        if combined_tier is not None:
+            require_current_tiers(combined_tier)
+        if recommendations is not None:
+            require_current_index(recommendations)
         if typed_publication:
             generation_key = _validate_typed_publication(
                 job_id=job_id,
@@ -1609,29 +1571,11 @@ def _post_publish_cleanup(
         generation_key = str(recommendations.get("generationKey") or "").strip()
         storage_schema = int(recommendations.get("storageSchemaVersion") or 0)
         operations: list[Callable[[], None]] = []
-        if storage_schema >= 3 and generation_key:
+        if storage_schema == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION and generation_key:
             operations.extend(
                 (
                     lambda: _cleanup_recommendation_generations(blobs, generation_key),
                     lambda: _cleanup_revoked_player_artifacts(blobs, recommendations),
-                )
-            )
-        if (
-            generation_key
-            and os.getenv("PLAYER_RECOMMENDATION_PRUNE_LEGACY", "").strip().lower()
-            in {"1", "true", "yes", "on"}
-        ):
-            operations.append(
-                lambda: _delete_cleanup_batches(
-                    blobs,
-                    [
-                        item.pathname
-                        for item in blobs.list(recommendation_shard_prefix())
-                        if storage_schema >= 3
-                        or not item.pathname.startswith(
-                            recommendation_shard_prefix(generation_key)
-                        )
-                    ],
                 )
             )
         for operation in operations:
@@ -1675,7 +1619,7 @@ def _cleanup_recommendation_generations(
         reverse=True,
     )
     keep = {current_generation}
-    v3_indexes: list[BlobObject] = []
+    current_indexes: list[BlobObject] = []
     for item in indexes:
         generation = Path(item.pathname).stem
         try:
@@ -1685,18 +1629,18 @@ def _cleanup_recommendation_generations(
             # never block promotion of a fully validated current generation.
             keep.add(generation)
             continue
-        if int((stored_index or {}).get("storageSchemaVersion") or 0) >= 3:
-            v3_indexes.append(item)
+        if int((stored_index or {}).get("storageSchemaVersion") or 0) == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION:
+            current_indexes.append(item)
         else:
-            # Legacy schema-2 generations remain rollback-safe until explicit pruning.
+            # Superseded generations are retired separately after cutover.
             keep.add(generation)
     keep.update(
         Path(item.pathname).stem
-        for item in v3_indexes[:RECOMMENDATION_GENERATION_MIN_RETENTION]
+        for item in current_indexes[:RECOMMENDATION_GENERATION_MIN_RETENTION]
     )
     keep.update(
         Path(item.pathname).stem
-        for item in v3_indexes
+        for item in current_indexes
         if item.uploaded_at is not None
         and effective_now - item.uploaded_at <= RECOMMENDATION_GENERATION_MAX_AGE
     )
@@ -1725,8 +1669,8 @@ def _cleanup_revoked_player_artifacts(
     }
     stale: list[str] = []
     for prefix in (
-        "analysis/private/recommendation-player-state/",
-        "analysis/recommendations/players/",
+        "analysis/private/recommendation-player-state/phoenix2/",
+        "analysis/recommendations/players/phoenix2/",
     ):
         for item in blobs.list(prefix):
             if Path(item.pathname).stem not in allowed:
@@ -1794,18 +1738,11 @@ def _recommendation_artifact_manifest(
     index: Mapping[str, Any],
     model: Mapping[str, Any],
     score_model_bytes: bytes,
-    phoenix1_shards: Sequence[Mapping[str, Any]],
     phoenix2_shards: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     generation = str(index.get("generationKey") or "").strip()
     if not generation:
         raise ValueError("A recommendation model generation key is required.")
-    phoenix1_items = [
-        _json_artifact_descriptor(
-            recommendation_phoenix1_shard_path(generation, shard), payload
-        )
-        for shard, payload in enumerate(phoenix1_shards)
-    ]
     phoenix2_items = [
         _json_artifact_descriptor(
             recommendation_phoenix2_shard_path(generation, shard), payload
@@ -1825,13 +1762,12 @@ def _recommendation_artifact_manifest(
             recommendation_model_path(generation), model
         ),
         "scoreModel": score_descriptor,
-        "phoenix1Shards": _artifact_group(phoenix1_items),
         "phoenix2Shards": _artifact_group(phoenix2_items),
     }
-    artifact_count = 3 + len(phoenix1_items) + len(phoenix2_items)
+    artifact_count = 3 + len(phoenix2_items)
     byte_size = sum(
         int(sections[name]["byteSize"])
-        for name in ("index", "model", "scoreModel", "phoenix1Shards", "phoenix2Shards")
+        for name in ("index", "model", "scoreModel", "phoenix2Shards")
     )
     return {
         "schemaVersion": 1,
@@ -2122,20 +2058,26 @@ class IncompatibleRecommendationCheckpointError(ValueError):
 
 
 def _current_recommendation_index(index: Mapping[str, Any]) -> bool:
-    return (
-        index.get("schemaVersion") == RECOMMENDATION_SCHEMA_VERSION
-        and index.get("modelArtifactSchemaVersion") == MODEL_ARTIFACT_SCHEMA_VERSION
-    )
+    try:
+        require_current_index(index)
+    except ValueError:
+        return False
+    return True
 
 
 def _current_recommendation_model(model: Mapping[str, Any]) -> bool:
     return (
-        model.get("artifactSchemaVersion") == MODEL_ARTIFACT_SCHEMA_VERSION
+        model.get("method", {}).get("mix") == "Phoenix2"
+        and model.get("artifactSchemaVersion") == MODEL_ARTIFACT_SCHEMA_VERSION
         and model.get("recommendationSchemaVersion") == RECOMMENDATION_SCHEMA_VERSION
     )
 
 
 def _validate_checkpoint_combined_tier(payload: Mapping[str, Any], blob_store: Any = None) -> None:
+    try:
+        require_current_tiers(payload)
+    except ValueError as exc:
+        raise IncompatibleCombinedTierCheckpointError(str(exc)) from exc
     if os.getenv("PIU_SOURCE_AWARE_TIERS", "") == "1":
         from production_tiers import validate_public_tiers
         try:
@@ -2216,7 +2158,7 @@ def _validate_checkpoint_combined_tier(payload: Mapping[str, Any], blob_store: A
                 or any(clearing_method.get(key) != value for key, value in identity.items())
                 or clearing_method.get("baseScoringSchemaVersion") != scoring_schema
                 or set(clearing_method.get("calibration", {})) != {"Single", "Double"}
-                or set(clearing_method.get("inputHashes", {})) != {"phoenix1", "phoenix2", "currentCatalog"}
+                or set(clearing_method.get("inputHashes", {})) != {"phoenix2", "currentCatalog"}
                 or any(not re.fullmatch(r"[0-9a-f]{64}", str(value)) for value in clearing_method.get("inputHashes", {}).values())):
             raise IncompatibleCombinedTierCheckpointError("The cross-level Clearing checkpoint method or input identity is incompatible.")
     elif clearing_method is not None:
@@ -2234,7 +2176,7 @@ def _validate_checkpoint_combined_tier(payload: Mapping[str, Any], blob_store: A
         if (not isinstance(cross_method, Mapping)
                 or any(cross_method.get(key) != value for key, value in expected_cross.items())
                 or not re.fullmatch(r"[0-9a-f]{64}", str(cross_method.get("manifestSha256") or ""))
-                or set(cross_method.get("sourceDates", {})) != {"Phoenix", "Phoenix2"}
+                or set(cross_method.get("sourceDates", {})) != {"Phoenix2"}
                 or set(cross_method.get("calibration", {})) != {"Single", "Double"}):
             raise IncompatibleCombinedTierCheckpointError("The cross-level scoring checkpoint source or method is incompatible.")
         if blob_store is not None:
@@ -2329,7 +2271,6 @@ def _write_typed_checkpoint_combined(
     generated_at_utc: str,
     combined_tier: Mapping[str, Any],
     model_charts: Sequence[Mapping[str, Any]],
-    phoenix2_slopes: Mapping[str, float],
     source_hashes: Mapping[str, str],
     snapshot_hashes: Mapping[str, str],
     input_sha256: str,
@@ -2342,9 +2283,6 @@ def _write_typed_checkpoint_combined(
         "generatedAtUtc": generated_at_utc,
         "combinedTier": dict(combined_tier),
         "modelCharts": [dict(row) for row in model_charts],
-        "phoenix2Slopes": {
-            str(mode): float(slope) for mode, slope in phoenix2_slopes.items()
-        },
         "sourceHashes": dict(source_hashes),
         "snapshotHashes": dict(snapshot_hashes),
         "inputSha256": input_sha256,
@@ -2395,7 +2333,6 @@ def _load_typed_checkpoint_combined(
     digest, byte_size = _canonical_json_metadata(value)
     combined_tier = value.get("combinedTier")
     model_charts = value.get("modelCharts")
-    slopes = value.get("phoenix2Slopes")
     source_hashes = value.get("sourceHashes")
     snapshot_hashes = value.get("snapshotHashes")
     if (
@@ -2413,15 +2350,13 @@ def _load_typed_checkpoint_combined(
         or not isinstance(combined_tier, Mapping)
         or not isinstance(model_charts, list)
         or not all(isinstance(row, Mapping) for row in model_charts)
-        or not isinstance(slopes, Mapping)
         or not isinstance(source_hashes, Mapping)
-        or set(source_hashes) != {"phoenix1", "phoenix2"}
+        or set(source_hashes) != {"phoenix2"}
         or not isinstance(snapshot_hashes, Mapping)
-        or set(snapshot_hashes) != {"phoenix1", "phoenix2"}
+        or set(snapshot_hashes) != {"phoenix2"}
         or not all(
-            re.fullmatch(r"[0-9a-f]{64}", str(raw_hashes.get(mix) or ""))
+            re.fullmatch(r"[0-9a-f]{64}", str(raw_hashes["phoenix2"] or ""))
             for raw_hashes in (source_hashes, snapshot_hashes)
-            for mix in ("phoenix1", "phoenix2")
         )
         or not re.fullmatch(r"[0-9a-f]{64}", str(value.get("inputSha256") or ""))
     ):
@@ -2432,8 +2367,7 @@ def _load_typed_checkpoint_combined(
     # Source-aware Clearing hashes describe filtered performance records; the
     # publication contract separately pins the unfiltered recommendation inputs.
     tier_inputs = publication["inputs"] if publication else clearing_method["inputHashes"] if clearing_method else None
-    if tier_inputs and any(tier_inputs[mix] != snapshot_hashes[mix]
-                               for mix in ("phoenix1", "phoenix2")):
+    if tier_inputs and tier_inputs.get("phoenix2") != snapshot_hashes["phoenix2"]:
         raise IncompatibleCombinedTierCheckpointError("The cross-level Clearing inputs do not match the pinned checkpoint snapshots.")
     return value
 
@@ -2640,38 +2574,24 @@ def _committed_model_shard_paths(
     blobs: JsonBlobStore,
     *,
     generation: str,
-    phoenix1_count: int,
     phoenix2_count: int,
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     """Validate a committed generation without downloading its private shards."""
-    expected_phoenix1_paths = {
-        recommendation_phoenix1_shard_path(generation, shard)
-        for shard in range(phoenix1_count)
-    }
     expected_phoenix2_paths = {
         recommendation_phoenix2_shard_path(generation, shard)
         for shard in range(phoenix2_count)
     }
-    phoenix1_prefix = recommendation_phoenix1_shard_path(generation, 0).rsplit(
-        "/", 1
-    )[0] + "/"
     phoenix2_prefix = recommendation_phoenix2_shard_path(generation, 0).rsplit(
         "/", 1
     )[0] + "/"
-    actual_phoenix1_paths = {
-        item.pathname for item in blobs.list(phoenix1_prefix)
-    }
     actual_phoenix2_paths = {
         item.pathname for item in blobs.list(phoenix2_prefix)
     }
-    if (
-        actual_phoenix1_paths != expected_phoenix1_paths
-        or actual_phoenix2_paths != expected_phoenix2_paths
-    ):
+    if actual_phoenix2_paths != expected_phoenix2_paths:
         raise RuntimeError(
             "A typed analysis checkpoint model input generation is incomplete."
         )
-    return sorted(actual_phoenix1_paths), sorted(actual_phoenix2_paths)
+    return sorted(actual_phoenix2_paths)
 
 
 def _recover_published_model_checkpoint(
@@ -2713,34 +2633,25 @@ def _recover_published_model_checkpoint(
     ):
         raise RuntimeError("The durable recommendation model generation is incomplete.")
 
-    phoenix1_paths, phoenix2_paths = _committed_model_shard_paths(
+    phoenix2_paths = _committed_model_shard_paths(
         blobs,
         generation=generation,
-        phoenix1_count=raw_shard_count,
         phoenix2_count=raw_shard_count,
     )
 
     if combined_inputs is None:
-        frozen_phoenix1 = blobs.get_json(phoenix1_snapshot_path())
-        if frozen_phoenix1 is None:
-            raise RuntimeError(
-                "The Phoenix 1 snapshot for the durable recommendation model is unavailable."
-            )
-        phoenix1_snapshot = sanitize_snapshot(frozen_phoenix1, mix="phoenix1")
         combined_charts, _, combined_metadata = build_combined_chart_results(
-            phoenix1_snapshot, snapshot
+            snapshot
         )
         combined_tier = build_combined_tier_payload(
             combined_charts,
             combined_metadata,
-            phoenix1_snapshot,
             snapshot,
             generated_at_utc=generated_at,
             **_official_tier_arguments(blobs),
         )
         source_hashes, snapshot_hashes, input_sha256 = (
             _recommendation_source_identity(
-                phoenix1_snapshot,
                 snapshot,
                 phoenix2_source_sha256=None,
             )
@@ -2767,7 +2678,6 @@ def _recover_published_model_checkpoint(
         "sha256": hashlib.sha256(score_model).hexdigest(),
         "byteSize": len(score_model),
     }
-    phoenix1_items = [{"pathname": pathname} for pathname in phoenix1_paths]
     phoenix2_items = [{"pathname": pathname} for pathname in phoenix2_paths]
     sections = {
         "index": index_descriptor,
@@ -2776,10 +2686,6 @@ def _recover_published_model_checkpoint(
         # A recovery checkpoint can prove the exact committed path set without
         # downloading every private shard. The typed store revalidates the
         # database-owned digest and size for each path during registration.
-        "phoenix1Shards": {
-            "count": len(phoenix1_items),
-            "items": phoenix1_items,
-        },
         "phoenix2Shards": {
             "count": len(phoenix2_items),
             "items": phoenix2_items,
@@ -2788,7 +2694,7 @@ def _recover_published_model_checkpoint(
     artifact_manifest = {
         "schemaVersion": 0,
         "generationKey": generation,
-        "artifactCount": 3 + len(phoenix1_items) + len(phoenix2_items),
+        "artifactCount": 3 + len(phoenix2_items),
         "byteSize": (
             int(index_descriptor["byteSize"])
             + int(model_descriptor["byteSize"])
@@ -2801,7 +2707,6 @@ def _recover_published_model_checkpoint(
         "generationKey": generation,
         "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
         "playerCount": len(index.get("players", [])),
-        "phoenix1ShardCount": raw_shard_count,
         "phoenix2ShardCount": raw_shard_count,
         "sourceHashes": source_hashes,
         "snapshotHashes": snapshot_hashes,
@@ -2816,7 +2721,6 @@ def _recover_published_model_checkpoint(
         "indexSha256": index_descriptor["sha256"],
         "modelSha256": model_descriptor["sha256"],
         "scoreModelSha256": score_descriptor["sha256"],
-        "phoenix1ShardsSha256": _canonical_json_sha256(phoenix1_paths),
         "phoenix2ShardsSha256": _canonical_json_sha256(phoenix2_paths),
         "artifactManifest": artifact_manifest,
     }
@@ -2832,16 +2736,14 @@ def _load_checkpoint_model_artifacts(
         dict[str, Any],
         bytes,
         int,
-        int,
     ]
     | None,
 ]:
     if metadata is None:
         return None, None
     generation = str(metadata.get("generationKey") or "").strip()
-    phoenix1_count = int(metadata.get("phoenix1ShardCount") or 0)
     phoenix2_count = int(metadata.get("phoenix2ShardCount") or 0)
-    if not generation or phoenix1_count < 0 or phoenix2_count < 0:
+    if not generation or phoenix2_count < 0:
         raise ValueError("The typed analysis checkpoint has invalid model metadata.")
     index = blobs.get_json(recommendation_index_path(generation))
     model = blobs.get_json(recommendation_model_path(generation))
@@ -2859,8 +2761,7 @@ def _load_checkpoint_model_artifacts(
         )
     raw_index_shard_count = index.get("inputShardCount")
     if (
-        raw_index_shard_count != phoenix1_count
-        or raw_index_shard_count != phoenix2_count
+        raw_index_shard_count != phoenix2_count
     ):
         raise RuntimeError(
             "A typed analysis checkpoint model input generation is incomplete."
@@ -2868,7 +2769,6 @@ def _load_checkpoint_model_artifacts(
     _committed_model_shard_paths(
         blobs,
         generation=generation,
-        phoenix1_count=phoenix1_count,
         phoenix2_count=phoenix2_count,
     )
     if (
@@ -2876,9 +2776,6 @@ def _load_checkpoint_model_artifacts(
         or metadata.get("modelSha256") != _canonical_json_sha256(model)
         or metadata.get("scoreModelSha256")
         != hashlib.sha256(score_model).hexdigest()
-        or not re.fullmatch(
-            r"[0-9a-f]{64}", str(metadata.get("phoenix1ShardsSha256") or "")
-        )
         or not re.fullmatch(
             r"[0-9a-f]{64}", str(metadata.get("phoenix2ShardsSha256") or "")
         )
@@ -2888,7 +2785,6 @@ def _load_checkpoint_model_artifacts(
         dict(index),
         dict(model),
         score_model,
-        phoenix1_count,
         phoenix2_count,
     )
 
@@ -2900,9 +2796,8 @@ def _load_checkpoint_recommendation_index(
     if metadata is None:
         return None
     generation = str(metadata.get("generationKey") or "").strip()
-    phoenix1_count = int(metadata.get("phoenix1ShardCount") or 0)
     phoenix2_count = int(metadata.get("phoenix2ShardCount") or 0)
-    if not generation or phoenix1_count < 0 or phoenix2_count < 0:
+    if not generation or phoenix2_count < 0:
         raise ValueError("The typed analysis checkpoint has invalid model metadata.")
     index = blobs.get_json(recommendation_index_path(generation))
     if index is None:
@@ -2914,7 +2809,6 @@ def _load_checkpoint_recommendation_index(
         )
     if (
         index.get("generationKey") != generation
-        or index.get("inputShardCount") != phoenix1_count
         or index.get("inputShardCount") != phoenix2_count
         or metadata.get("indexSha256") != _canonical_json_sha256(index)
     ):
@@ -2930,20 +2824,15 @@ def _load_checkpoint_model_registration(
         return None, None
     value = dict(metadata)
     generation = str(value.get("generationKey") or "").strip()
-    phoenix1_count = int(value.get("phoenix1ShardCount") or 0)
     phoenix2_count = int(value.get("phoenix2ShardCount") or 0)
     source_hashes = value.get("sourceHashes")
     manifest = value.get("artifactManifest")
     if (
         not generation
-        or phoenix1_count < 0
         or phoenix2_count < 0
         or not isinstance(source_hashes, Mapping)
-        or set(source_hashes) != {"phoenix1", "phoenix2"}
-        or not all(
-            re.fullmatch(r"[0-9a-f]{64}", str(source_hashes.get(mix) or ""))
-            for mix in ("phoenix1", "phoenix2")
-        )
+        or set(source_hashes) != {"phoenix2"}
+        or not re.fullmatch(r"[0-9a-f]{64}", str(source_hashes["phoenix2"] or ""))
         or not re.fullmatch(r"[0-9a-f]{64}", str(value.get("inputSha256") or ""))
         or not re.fullmatch(r"[0-9a-f]{64}", str(value.get("outputSha256") or ""))
         or not isinstance(manifest, Mapping)
@@ -2955,6 +2844,7 @@ def _load_checkpoint_model_registration(
         manifest.get("generationKey") != generation
         or manifest_schema not in {0, 1}
         or not isinstance(sections, Mapping)
+        or set(sections) != {"index", "model", "scoreModel", "phoenix2Shards"}
         or manifest.get("sha256") != _canonical_json_sha256(sections)
     ):
         raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
@@ -2975,54 +2865,49 @@ def _load_checkpoint_model_registration(
             or int(descriptor["byteSize"]) < 0
         ):
             raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
-    for name, count, path_builder in (
-        ("phoenix1Shards", phoenix1_count, recommendation_phoenix1_shard_path),
-        ("phoenix2Shards", phoenix2_count, recommendation_phoenix2_shard_path),
+    group = sections.get("phoenix2Shards")
+    items = group.get("items") if isinstance(group, Mapping) else None
+    if (
+        not isinstance(group, Mapping)
+        or int(group.get("count") or 0) != phoenix2_count
+        or not isinstance(items, list)
+        or len(items) != phoenix2_count
     ):
-        group = sections.get(name)
-        items = group.get("items") if isinstance(group, Mapping) else None
+        raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
+    group_descriptors: list[dict[str, Any]] = []
+    for shard, descriptor in enumerate(items):
         if (
-            not isinstance(group, Mapping)
-            or int(group.get("count") or 0) != count
-            or not isinstance(items, list)
-            or len(items) != count
+            not isinstance(descriptor, Mapping)
+            or descriptor.get("pathname") != recommendation_phoenix2_shard_path(generation, shard)
         ):
-            raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
-        group_descriptors: list[dict[str, Any]] = []
-        for shard, descriptor in enumerate(items):
-            if (
-                not isinstance(descriptor, Mapping)
-                or descriptor.get("pathname") != path_builder(generation, shard)
-            ):
-                raise ValueError(
-                    "The typed analysis checkpoint artifact manifest is invalid."
-                )
-            descriptor_value = dict(descriptor)
-            if manifest_schema >= 1 and (
-                not re.fullmatch(
-                    r"[0-9a-f]{64}", str(descriptor_value.get("sha256") or "")
-                )
-                or not isinstance(descriptor_value.get("byteSize"), int)
-                or int(descriptor_value["byteSize"]) < 0
-            ):
-                raise ValueError(
-                    "The typed analysis checkpoint artifact manifest is invalid."
-                )
-            group_descriptors.append(descriptor_value)
+            raise ValueError(
+                "The typed analysis checkpoint artifact manifest is invalid."
+            )
+        descriptor_value = dict(descriptor)
         if manifest_schema >= 1 and (
-            group.get("sha256") != _canonical_json_sha256(group_descriptors)
-            or int(group.get("byteSize") or 0)
-            != sum(int(item["byteSize"]) for item in group_descriptors)
+            not re.fullmatch(
+                r"[0-9a-f]{64}", str(descriptor_value.get("sha256") or "")
+            )
+            or not isinstance(descriptor_value.get("byteSize"), int)
+            or int(descriptor_value["byteSize"]) < 0
         ):
-            raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
-    expected_artifact_count = 3 + phoenix1_count + phoenix2_count
+            raise ValueError(
+                "The typed analysis checkpoint artifact manifest is invalid."
+            )
+        group_descriptors.append(descriptor_value)
+    if manifest_schema >= 1 and (
+        group.get("sha256") != _canonical_json_sha256(group_descriptors)
+        or int(group.get("byteSize") or 0)
+        != sum(int(item["byteSize"]) for item in group_descriptors)
+    ):
+        raise ValueError("The typed analysis checkpoint artifact manifest is invalid.")
+    expected_artifact_count = 3 + phoenix2_count
     known_byte_size = sum(
         int(sections[name]["byteSize"])
         for name in ("index", "model", "scoreModel")
     ) + sum(
         int(item.get("byteSize") or 0)
-        for name in ("phoenix1Shards", "phoenix2Shards")
-        for item in sections[name]["items"]
+        for item in items
     )
     if (
         int(manifest.get("artifactCount") or 0) != expected_artifact_count
@@ -3035,7 +2920,6 @@ def _load_checkpoint_model_registration(
     _committed_model_shard_paths(
         blobs,
         generation=generation,
-        phoenix1_count=phoenix1_count,
         phoenix2_count=phoenix2_count,
     )
     index = _load_checkpoint_recommendation_index(blobs, value)
@@ -3043,12 +2927,10 @@ def _load_checkpoint_model_registration(
 
 
 def _recommendation_source_identity(
-    phoenix1_snapshot: Mapping[str, Any],
     phoenix2_snapshot: Mapping[str, Any],
     *,
     phoenix2_source_sha256: str | None,
 ) -> tuple[dict[str, str], dict[str, str], str]:
-    phoenix1_snapshot_sha256 = _canonical_json_sha256(phoenix1_snapshot)
     actual_phoenix2_source_sha256 = _canonical_json_sha256(phoenix2_snapshot)
     if (
         phoenix2_source_sha256 is not None
@@ -3056,17 +2938,12 @@ def _recommendation_source_identity(
     ):
         raise ValueError("The typed recommendation source snapshot changed during modeling.")
     snapshot_hashes = {
-        "phoenix1": phoenix1_snapshot_sha256,
         "phoenix2": actual_phoenix2_source_sha256,
     }
     source_inputs = {
-        "phoenix1": {**phoenix1_snapshot, "generatedAtUtc": ""},
         "phoenix2": {**phoenix2_snapshot, "generatedAtUtc": ""},
     }
-    source_hashes = {
-        mix: _canonical_json_sha256(source_inputs[mix])
-        for mix in ("phoenix1", "phoenix2")
-    }
+    source_hashes = {"phoenix2": _canonical_json_sha256(source_inputs["phoenix2"])}
     input_sha256 = _canonical_json_sha256(source_inputs)
     del source_inputs
     return source_hashes, snapshot_hashes, input_sha256
@@ -3085,16 +2962,14 @@ def _combined_preparation_guard(blob_store: JsonBlobStore) -> dict[str, Any]:
     if callable(reader):
         revisions = reader()
         sources = {key: value for key, value in revisions.items()
-                   if key == "analysis/private/source-revisions/phoenix1.json"
-                   or key.startswith("analysis/private/official/scoring/")}
+                   if key.startswith("analysis/private/official/scoring/phoenix2/")}
         # Legacy high-level official input is outside the scoring manifest prefix.
         revision = getattr(blob_store, "artifact_revision", None)
         if flags["PIU_OFFICIAL_HIGH_LEVEL_TIERS"] == "1" and callable(revision):
             sources[official_tier_snapshot_path()] = revision(official_tier_snapshot_path())
     else:
         arguments = _official_tier_arguments(blob_store)
-        sources = {"phoenix1": _canonical_json_sha256(blob_store.get_json(phoenix1_snapshot_path())),
-                   "official": _canonical_json_sha256({key: value for key, value in arguments.items()
+        sources = {"official": _canonical_json_sha256({key: value for key, value in arguments.items()
                                                        if key != "source_aware_store"})}
     return {"code": computation_code_identity(), "flags": flags, "sources": sources}
 
@@ -3104,14 +2979,14 @@ def _combined_preparation_path(job_id: str, mix_spec: MixSpec) -> str:
 
 
 def _save_combined_preparation(blob_store, *, job_id, mix_spec, payload, snapshot_reference,
-                               model_charts, slopes, source_hashes, snapshot_hashes,
+                               model_charts, source_hashes, snapshot_hashes,
                                input_sha256, source_guard):
     revision = getattr(blob_store, "artifact_revision", None)
     value = {"version": 1, "jobId": job_id, "mix": mix_spec.key,
              "generatedAtUtc": payload["generatedAtUtc"], "sourceGuard": source_guard,
              "snapshotReference": dict(snapshot_reference),
              "snapshotRevision": revision(snapshot_reference["pathname"]) if callable(revision) else None,
-             "modelCharts": model_charts, "phoenix2Slopes": dict(slopes),
+             "modelCharts": model_charts,
              "sourceHashes": dict(source_hashes), "snapshotHashes": dict(snapshot_hashes),
              "inputSha256": input_sha256}
     path = _combined_preparation_path(job_id, mix_spec)
@@ -3167,7 +3042,7 @@ def _resume_combined_preparation(checkpoint, *, blob_store, job_store, job_id, m
         raise ValueError("The resumed tier generation did not report committed progress.")
     combined = _write_typed_checkpoint_combined(blob_store, job_id=job_id, mix_spec=mix_spec,
         generated_at_utc=prepared["generatedAtUtc"], combined_tier=tiers,
-        model_charts=prepared["modelCharts"], phoenix2_slopes=prepared["phoenix2Slopes"],
+        model_charts=prepared["modelCharts"],
         source_hashes=prepared["sourceHashes"], snapshot_hashes=prepared["snapshotHashes"],
         input_sha256=prepared["inputSha256"])
     blob_store.put_json(checkpoint_path, {**current, "phase": TYPED_CHECKPOINT_COMBINED_PHASE,
@@ -3195,11 +3070,6 @@ def _build_combined_analysis_checkpoint(
 ) -> dict[str, Any] | None:
     """Build and persist compact combined inputs without fitting the model."""
     source_guard = _combined_preparation_guard(blob_store) if on_prepared is not None else None
-    frozen_phoenix1 = blob_store.get_json(phoenix1_snapshot_path())
-    if frozen_phoenix1 is None:
-        if on_tier_progress is not None:
-            on_tier_progress(None)
-        return None
     update_job(
         job_store,
         job_id,
@@ -3209,36 +3079,28 @@ def _build_combined_analysis_checkpoint(
             "current": eligible_player_count,
             "total": eligible_player_count,
             "percent": 100,
-            "message": "Combining Phoenix 1 and Phoenix 2 recommendation evidence.",
+            "message": "Preparing Phoenix 2 tier and recommendation inputs.",
         },
     )
-    phoenix1_snapshot = sanitize_snapshot(frozen_phoenix1, mix="phoenix1")
-    del frozen_phoenix1
     source_hashes, snapshot_hashes, input_sha256 = _recommendation_source_identity(
-        phoenix1_snapshot,
         snapshot,
         phoenix2_source_sha256=phoenix2_source_sha256,
     )
-    combined_charts, combined_slopes, combined_metadata = (
-        build_combined_chart_results(
-            phoenix1_snapshot,
-            snapshot,
-        )
-    )
+    combined_charts, _, combined_metadata = build_combined_chart_results(snapshot)
     tier_arguments = _official_tier_arguments(blob_store)
     if on_prepared is not None and tier_arguments.get("source_aware_store") is not None:
         if _combined_preparation_guard(blob_store) != source_guard:
             raise ValueError("The combined preparation sources changed while being pinned.")
         prepared = _save_combined_preparation(blob_store, job_id=job_id, mix_spec=mix_spec,
             payload=payload, snapshot_reference=snapshot_reference,
-            model_charts=recommendation_model_chart_rows(combined_charts), slopes=combined_slopes,
+            model_charts=recommendation_model_chart_rows(combined_charts),
             source_hashes=source_hashes, snapshot_hashes=snapshot_hashes,
             input_sha256=input_sha256, source_guard=source_guard)
         on_prepared(prepared)
     if on_tier_progress is not None and tier_arguments.get("source_aware_store") is None:
         on_tier_progress(None)
     combined_tier = build_combined_tier_payload(
-        combined_charts, combined_metadata, phoenix1_snapshot, snapshot,
+        combined_charts, combined_metadata, snapshot,
         generated_at_utc=payload.get("generatedAtUtc"),
         on_tier_progress=on_tier_progress,
         **tier_arguments,
@@ -3250,12 +3112,11 @@ def _build_combined_analysis_checkpoint(
         generated_at_utc=str(payload.get("generatedAtUtc") or ""),
         combined_tier=combined_tier,
         model_charts=recommendation_model_chart_rows(combined_charts),
-        phoenix2_slopes=combined_slopes,
         source_hashes=source_hashes,
         snapshot_hashes=snapshot_hashes,
         input_sha256=input_sha256,
     )
-    del combined_charts, combined_tier, combined_metadata, phoenix1_snapshot
+    del combined_charts, combined_tier, combined_metadata
     gc.collect()
     _pulse_job_lease(lease_heartbeat)
     return reference
@@ -3281,14 +3142,6 @@ def _build_analysis_model_artifacts(
     recommendation_payload: dict[str, Any] | None = None
     combined_tier_payload: dict[str, Any] | None = None
     recommendation_model_metadata: dict[str, Any] | None = None
-    frozen_phoenix1 = blob_store.get_json(phoenix1_snapshot_path())
-    if frozen_phoenix1 is None:
-        return (
-            combined_tier_payload,
-            recommendation_payload,
-            recommendation_model_metadata,
-        )
-
     update_job(
         job_store,
         job_id,
@@ -3298,22 +3151,19 @@ def _build_analysis_model_artifacts(
             "current": eligible_player_count,
             "total": eligible_player_count,
             "percent": 100,
-            "message": "Combining Phoenix 1 and Phoenix 2 recommendation evidence.",
+            "message": "Preparing Phoenix 2 tier and recommendation inputs.",
         },
     )
-    phoenix1_snapshot = sanitize_snapshot(frozen_phoenix1, mix="phoenix1")
-    del frozen_phoenix1
     source_hashes, snapshot_hashes, input_sha256 = _recommendation_source_identity(
-        phoenix1_snapshot,
         snapshot,
         phoenix2_source_sha256=phoenix2_source_sha256,
     )
     if combined_inputs is None:
-        combined_charts, combined_slopes, combined_metadata = (
-            build_combined_chart_results(phoenix1_snapshot, snapshot)
+        combined_charts, _, combined_metadata = (
+            build_combined_chart_results(snapshot)
         )
         combined_tier_payload = build_combined_tier_payload(
-            combined_charts, combined_metadata, phoenix1_snapshot, snapshot,
+            combined_charts, combined_metadata, snapshot,
             generated_at_utc=payload.get("generatedAtUtc"),
             **_official_tier_arguments(blob_store),
         )
@@ -3329,27 +3179,17 @@ def _build_analysis_model_artifacts(
         combined_charts = _checkpoint_records(
             combined_inputs.get("modelCharts"), field="combined model charts"
         )
-        raw_slopes = combined_inputs.get("phoenix2Slopes")
-        if not isinstance(raw_slopes, Mapping):
-            raise ValueError("The typed combined checkpoint slopes are invalid.")
-        combined_slopes = {
-            str(mode): float(slope) for mode, slope in raw_slopes.items()
-        }
     recommendation_generation = recommendation_generation_key(job_id)
     (
         recommendation_payload,
         recommendation_model,
         recommendation_score_model,
-        recommendation_phoenix1_shards,
         recommendation_phoenix2_shards,
     ) = build_recommendation_model_artifacts(
-        phoenix1_snapshot,
         snapshot,
         generated_at_utc=payload.get("generatedAtUtc"),
         combined_charts=combined_charts,
-        phoenix2_slopes=combined_slopes,
         generation_key=recommendation_generation,
-        consume_phoenix1_snapshot=True,
         score_model_artifact=score_model_artifact,
         component_store=blob_store,
     )
@@ -3366,7 +3206,6 @@ def _build_analysis_model_artifacts(
         index=recommendation_payload,
         model=recommendation_model,
         score_model_bytes=recommendation_score_model,
-        phoenix1_shards=recommendation_phoenix1_shards,
         phoenix2_shards=recommendation_phoenix2_shards,
     )
     artifact_sections = artifact_manifest["sections"]
@@ -3374,7 +3213,6 @@ def _build_analysis_model_artifacts(
         "generationKey": recommendation_generation,
         "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
         "playerCount": len(recommendation_payload.get("players", [])),
-        "phoenix1ShardCount": len(recommendation_phoenix1_shards),
         "phoenix2ShardCount": len(recommendation_phoenix2_shards),
         "sourceHashes": source_hashes,
         "snapshotHashes": snapshot_hashes,
@@ -3383,7 +3221,6 @@ def _build_analysis_model_artifacts(
         "indexSha256": artifact_sections["index"]["sha256"],
         "modelSha256": artifact_sections["model"]["sha256"],
         "scoreModelSha256": artifact_sections["scoreModel"]["sha256"],
-        "phoenix1ShardsSha256": artifact_sections["phoenix1Shards"]["sha256"],
         "phoenix2ShardsSha256": artifact_sections["phoenix2Shards"]["sha256"],
         "artifactManifest": artifact_manifest,
     }
@@ -3392,7 +3229,6 @@ def _build_analysis_model_artifacts(
         index=recommendation_payload,
         model=recommendation_model,
         score_model_bytes=recommendation_score_model,
-        phoenix1_shards=recommendation_phoenix1_shards,
         phoenix2_shards=recommendation_phoenix2_shards,
         index_path=recommendation_blob_path(),
         publish_index=False,
@@ -3401,7 +3237,6 @@ def _build_analysis_model_artifacts(
     del (
         recommendation_model,
         recommendation_score_model,
-        recommendation_phoenix1_shards,
         recommendation_phoenix2_shards,
     )
     _pulse_job_lease(lease_heartbeat)
@@ -3428,13 +3263,7 @@ def _build_analysis_model_mode_artifact(
     chart_type = {"singles": "Single", "doubles": "Double"}.get(mode)
     if chart_type is None:
         raise ValueError("A recommendation model mode is invalid.")
-    frozen_phoenix1 = blob_store.get_json(phoenix1_snapshot_path())
-    if frozen_phoenix1 is None:
-        raise RuntimeError("The Phoenix 1 recommendation source is unavailable.")
-    phoenix1_snapshot = sanitize_snapshot(frozen_phoenix1, mix="phoenix1")
-    del frozen_phoenix1
     source_hashes, snapshot_hashes, input_sha256 = _recommendation_source_identity(
-        phoenix1_snapshot,
         snapshot,
         phoenix2_source_sha256=phoenix2_source_sha256,
     )
@@ -3457,7 +3286,6 @@ def _build_analysis_model_mode_artifact(
         },
     )
     score_bytes, metadata = build_recommendation_score_mode_artifact(
-        phoenix1_snapshot,
         snapshot,
         combined_charts=_checkpoint_records(
             combined_inputs.get("modelCharts"), field="combined model charts"
@@ -3561,8 +3389,7 @@ def _database_timeout_continuation(
     if (not isinstance(checkpoint, Mapping)
             or checkpoint.get("jobId") != job_id
             or resolve_mix(checkpoint.get("mix")).key != resolve_mix(job.get("mix")).key
-            or checkpoint.get("schemaVersion") not in {
-                LEGACY_TYPED_CHECKPOINT_SCHEMA_VERSION, TYPED_CHECKPOINT_SCHEMA_VERSION}
+            or checkpoint.get("schemaVersion") != TYPED_CHECKPOINT_SCHEMA_VERSION
             or checkpoint.get("phase") not in safe_phases):
         return None, "no-safe-checkpoint"
     token = _database_cursor_token(checkpoint)
@@ -3623,11 +3450,7 @@ def _resume_typed_analysis_checkpoint(
     from piu_misgrade_analyzer import AnalysisConfig
 
     if (
-        int(checkpoint.get("schemaVersion") or 0)
-        not in {
-            LEGACY_TYPED_CHECKPOINT_SCHEMA_VERSION,
-            TYPED_CHECKPOINT_SCHEMA_VERSION,
-        }
+        int(checkpoint.get("schemaVersion") or 0) != TYPED_CHECKPOINT_SCHEMA_VERSION
         or str(checkpoint.get("jobId") or "") != job_id
         or resolve_mix(checkpoint.get("mix")).key != mix_spec.key
     ):
@@ -3814,11 +3637,7 @@ def _resume_typed_analysis_checkpoint(
         )
         if not progress_audited:
             record_tier_progress(None)
-        next_phase = (
-            TYPED_CHECKPOINT_COMBINED_PHASE
-            if combined_reference is not None
-            else TYPED_CHECKPOINT_MODEL_PHASE
-        )
+        next_phase = TYPED_CHECKPOINT_COMBINED_PHASE
         checkpoint = {
             **checkpoint,
             "phase": next_phase,
@@ -3832,21 +3651,9 @@ def _resume_typed_analysis_checkpoint(
             return _checkpoint_continuation(
                 job_store=job_store,
                 job_id=job_id,
-                continuation=(
-                    "model-prepare"
-                    if combined_reference is not None
-                    else "snapshot"
-                ),
-                stage=(
-                    "analyzing"
-                    if combined_reference is not None
-                    else "publishing"
-                ),
-                message=(
-                    "Combined recommendation inputs checkpointed; queued for model fitting."
-                    if combined_reference is not None
-                    else "No Phoenix 1 model source is available; queued for snapshot persistence."
-                ),
+                continuation="model-prepare",
+                stage="analyzing",
+                message="Phoenix 2 inputs checkpointed. Queued for model fitting.",
                 lease_heartbeat=lease_heartbeat,
             )
 
@@ -4527,7 +4334,7 @@ def _advance_job_official_sources(
         counts = result.get("capturedBoards")
         target = result.get("targetCharts")
         if (not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity)
-                or not isinstance(counts, Mapping) or not set(counts) <= {"Phoenix", "Phoenix2"}
+                or not isinstance(counts, Mapping) or set(counts) != {"Phoenix2"}
                 or type(target) is not int or target <= 0
                 or any(type(n) is not int or not 0 <= n <= target for n in counts.values())):
             raise ValueError("Official source capture progress is invalid.")
@@ -4537,13 +4344,15 @@ def _advance_job_official_sources(
         marker = {"status": "capturing", "progressIdentity": identity,
                   "observations": observations, "capturedBoards": dict(counts), "targetCharts": target}
         update_job(job_store, job_id, officialSourceCapture=marker)
-        completed, total = sum(counts.values()), 2 * target
+        completed, total = counts["Phoenix2"], target
         return _checkpoint_continuation(job_store=job_store, job_id=job_id,
             continuation="official-sources", sequence=identity[:16] + "-" + str(observations),
             stage="syncing", message=f"Official leaderboard capture: {completed} of {total} chart states saved.",
             lease_heartbeat=lease_heartbeat, phase_progress={"current": completed, "total": total})
     manifest_hash = result.get("manifestSha256")
-    if not isinstance(manifest_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_hash):
+    if (not isinstance(manifest_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_hash)
+            or set(result.get("sourceDates", {})) != {"Phoenix2"}
+            or set(result.get("boardCounts", {})) != {"Phoenix2"}):
         raise ValueError("Official source capture did not promote a complete manifest.")
     update_job(job_store, job_id, officialSourceCapture={"status": "completed",
         "manifestSha256": manifest_hash, "sourceDates": result["sourceDates"],
@@ -4598,24 +4407,13 @@ def execute_analysis_job(
     admission = getattr(job_store, "captured_recovery_admission", None)
     if callable(admission) and admission(job_id) is not None:
         return existing
-    mix_spec = resolve_mix(existing.get("mix"))
-    if mix_spec.archived:
-        archived = update_job(
-            job_store,
-            job_id,
-            status="failed",
-            error=f"{mix_spec.label} is archived and cannot be refreshed.",
-            retryAllowedAtUtc=None,
-            progress={
-                "current": 0,
-                "total": 0,
-                "percent": 0,
-                "message": "Archived snapshots cannot be refreshed.",
-            },
-        )
+    try:
+        mix_spec = resolve_mix(existing.get("mix"))
+    except ValueError as exc:
+        failed = update_job(job_store, job_id, now=now(), status="failed", error=str(exc))
         if job_store.active_job_id() == job_id:
             job_store.set_active_job_id(None)
-        return archived
+        return failed
 
     active_id = job_store.active_job_id()
     if active_id and active_id != job_id:
@@ -4723,7 +4521,7 @@ def execute_analysis_job(
             job=job_store.get(job_id) or existing, client=client, lease_heartbeat=lease_heartbeat)
         if source_continuation is not None:
             return source_continuation
-        current = blob_store.get_json(current_snapshot_path(mix_spec))
+        current = None if existing.get("fullSync") else blob_store.get_json(current_snapshot_path(mix_spec))
         reanalyze_only = bool(existing.get("reanalyzeOnly"))
         resume = None if reanalyze_only else blob_store.get_json(staging_path)
         raw_dir_setting = os.getenv(
@@ -4777,14 +4575,7 @@ def execute_analysis_job(
                     },
                 )
 
-            synchronize = (
-                synchronize_phoenix2_snapshot
-                if mix_spec.key == DEFAULT_MIX_KEY
-                else synchronize_mix_snapshot
-            )
             sync_kwargs: dict[str, Any] = {}
-            if mix_spec.key != DEFAULT_MIX_KEY:
-                sync_kwargs["mix"] = mix_spec
             player_checkpoint_writer = getattr(
                 blob_store, "put_sync_checkpoint_players", None
             )
@@ -4792,9 +4583,9 @@ def execute_analysis_job(
                 sync_kwargs["checkpoint_players"] = lambda value: player_checkpoint_writer(
                     staging_path, value
                 )
-            snapshot, _ = synchronize(
+            snapshot, _ = synchronize_phoenix2_snapshot(
                 effective_client,
-                None if existing.get("fullSync") else current,
+                current,
                 job_id=job_id,
                 resume_staging=resume,
                 workers=6,

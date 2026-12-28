@@ -1,0 +1,5218 @@
+{
+  "schemaVersion": 2,
+  "manifestVersion": "2026-12-28.1",
+  "eventId": "phoenix2-current-v2",
+  "cutoffJapanDate": "2026-12-13",
+  "cutoffTimezone": "Asia/Tokyo",
+  "previewOnly": true,
+  "description": "Phoenix 2 local scoring preview for the selected chart IDs, excluding RISE families and current Premium songs.",
+  "scope": {
+    "modes": {
+      "Single": {
+        "minimumLevel": 10,
+        "maximumLevel": 24
+      },
+      "Double": {
+        "minimumLevel": 10,
+        "maximumLevel": 26
+      }
+    },
+    "scoreSources": {
+      "belowLevel20": "PIUScores-Phoenix2-only",
+      "level20AndAbove": "official-Phoenix2-leaderboards-only"
+    },
+    "currentChartCatalogMix": "Phoenix2",
+    "riseExclusion": "song-family-including-Full-Song-and-Short-Cut-arrangements",
+    "premiumExclusion": "currently-Premium-in-Phoenix2-only"
+  },
+  "decisions": {
+    "allowedValues": [
+      "include",
+      "provisional-include",
+      "excluded"
+    ],
+    "defaultUnknownDecision": "excluded",
+    "allowProvisionalRequiresExplicitPreviewFlag": true,
+    "confirmedIncludeCount": 0,
+    "provisionalIncludeCount": 80,
+    "excludedCount": 144
+  },
+  "eligibilityPolicy": [
+    "Only exact current song/variant and scoped chart UUIDs in songs may enter the event.",
+    "Exclude every song family present in the captured RISE catalog, including its Full Song and Short Cut arrangements.",
+    "Deny the five CURRENT Phoenix 2 Premium song names, aliases, variants and chart UUIDs independently of eligibility decision.",
+    "Reject chart UUIDs whose current canonical song name or song type differs from the manifest.",
+    "Do not infer non-Premium status from missing video-description wording; provisional rows require explicit local preview opt-in."
+  ],
+  "premiumBlocklist": [
+    "::POINT_NEMO::",
+    "L (PIU Edit)",
+    "Legendary Dominion",
+    "PHYSALIS",
+    "QUATTUORUX"
+  ],
+  "premiumBlocklistEntries": [
+    {
+      "canonicalSongName": "::POINT_NEMO::",
+      "aliases": [
+        "::POINT_NEMO::",
+        "POINT_NEMO",
+        "POINT NEMO",
+        "::POINT NEMO::",
+        "::포인트_니모::",
+        "포인트_니모"
+      ],
+      "normalizedAliases": [
+        "pointnemo",
+        "포인트니모"
+      ],
+      "matchAllSongVariants": true,
+      "scopedChartIds": [
+        "3e4e4487-e8b1-4a5b-977b-05ff0a8b8f77",
+        "8bb76e8a-b19e-4206-a2f7-35e963b8b580",
+        "ac607b7b-67af-4276-8fa0-6a5cf4a8a484",
+        "b1c46c34-c299-45d1-b372-00537e682f8b",
+        "d6439226-6ca2-4acc-ba38-c7b54c2afc39",
+        "e639d748-be18-4740-9b60-67ddb78872c7",
+        "f16b16dc-322f-48d5-8a9b-f86c37e7489d"
+      ],
+      "allChartIds": [
+        "3e4e4487-e8b1-4a5b-977b-05ff0a8b8f77",
+        "8bb76e8a-b19e-4206-a2f7-35e963b8b580",
+        "ac607b7b-67af-4276-8fa0-6a5cf4a8a484",
+        "b1c46c34-c299-45d1-b372-00537e682f8b",
+        "d6439226-6ca2-4acc-ba38-c7b54c2afc39",
+        "e639d748-be18-4740-9b60-67ddb78872c7",
+        "f16b16dc-322f-48d5-8a9b-f86c37e7489d"
+      ],
+      "reason": "Known Premium song; blocked independently of eligibility decision.",
+      "sourceUrls": [
+        "https://en.wikipedia.org/wiki/List_of_Pump_It_Up_songs#Phoenix_2_(2026)"
+      ]
+    },
+    {
+      "canonicalSongName": "L (PIU Edit)",
+      "aliases": [
+        "L (PIU Edit)",
+        "L (PIU Edit.)",
+        "L(PIU Edit)",
+        "L - PIU Edit"
+      ],
+      "normalizedAliases": [
+        "lpiuedit"
+      ],
+      "matchAllSongVariants": true,
+      "scopedChartIds": [
+        "076cb51b-ac87-4538-b112-fa5f0b318c22",
+        "22d0d279-a3c0-40b5-b2ad-245a600e4d78",
+        "5ff0a5c1-0512-4d70-9f49-c54833e766e6",
+        "77a8d3bb-37f9-402f-b38b-83a5050f5897",
+        "9296f229-cc23-45e8-8cb9-114ea4cf3326",
+        "fbd42145-b953-4b17-8e33-6daec77903b1"
+      ],
+      "allChartIds": [
+        "076cb51b-ac87-4538-b112-fa5f0b318c22",
+        "0d5797e3-c319-4edc-be3f-02a9ff33f15f",
+        "22d0d279-a3c0-40b5-b2ad-245a600e4d78",
+        "5ff0a5c1-0512-4d70-9f49-c54833e766e6",
+        "77a8d3bb-37f9-402f-b38b-83a5050f5897",
+        "9296f229-cc23-45e8-8cb9-114ea4cf3326",
+        "fbd42145-b953-4b17-8e33-6daec77903b1"
+      ],
+      "reason": "Known Premium song; blocked independently of eligibility decision.",
+      "sourceUrls": [
+        "https://wikiwiki.jp/piujpn/L%20%28PIU%20Edit%29"
+      ]
+    },
+    {
+      "canonicalSongName": "Legendary Dominion",
+      "aliases": [
+        "Legendary Dominion",
+        "LEGENDARY DOMINION",
+        "레전더리 도미니언"
+      ],
+      "normalizedAliases": [
+        "legendarydominion",
+        "레전더리도미니언"
+      ],
+      "matchAllSongVariants": true,
+      "scopedChartIds": [
+        "0eb1693e-b67e-4bf0-9a8c-1a841084688c",
+        "16278b5b-c8e9-498b-ad78-41e32a8a32f8",
+        "4e8ee4f3-f701-45f9-80c5-f7cc0b968041",
+        "c19d6f93-9793-459e-987c-15c9b1ff79a9",
+        "eaef46d4-df34-41ea-b201-4c2374256e8f"
+      ],
+      "allChartIds": [
+        "0eb1693e-b67e-4bf0-9a8c-1a841084688c",
+        "16278b5b-c8e9-498b-ad78-41e32a8a32f8",
+        "36e6f26f-e2a8-403b-b368-8a8e4194fdd0",
+        "4e8ee4f3-f701-45f9-80c5-f7cc0b968041",
+        "61ce82ae-2687-478a-8474-9b38c28f5c43",
+        "c19d6f93-9793-459e-987c-15c9b1ff79a9",
+        "eaef46d4-df34-41ea-b201-4c2374256e8f"
+      ],
+      "reason": "Known Premium song; blocked independently of eligibility decision.",
+      "sourceUrls": [
+        "https://wikiwiki.jp/piujpn/Legendary%20Dominion"
+      ]
+    },
+    {
+      "canonicalSongName": "PHYSALIS",
+      "aliases": [
+        "PHYSALIS",
+        "Physalis",
+        "피살리스"
+      ],
+      "normalizedAliases": [
+        "physalis",
+        "피살리스"
+      ],
+      "matchAllSongVariants": true,
+      "scopedChartIds": [
+        "2d01a823-0255-5623-a64b-d0feaf44800e",
+        "3408743c-0383-5acb-846c-4500461b5bec",
+        "41a6303a-75ef-5da6-9e45-2950f3281dac",
+        "5b825642-2cf6-53c8-8fa5-5867dc0b9319",
+        "a035db81-abf8-53b4-b89a-dd5364fa6fa5",
+        "a71256e5-02ad-56a3-b0fc-2e76195e2b39",
+        "abdbb322-647b-592a-a26a-be9ac925abeb",
+        "ec367d2b-494b-503a-a01b-387d51eac5ce"
+      ],
+      "allChartIds": [
+        "2d01a823-0255-5623-a64b-d0feaf44800e",
+        "3408743c-0383-5acb-846c-4500461b5bec",
+        "41a6303a-75ef-5da6-9e45-2950f3281dac",
+        "5b825642-2cf6-53c8-8fa5-5867dc0b9319",
+        "a035db81-abf8-53b4-b89a-dd5364fa6fa5",
+        "a71256e5-02ad-56a3-b0fc-2e76195e2b39",
+        "abdbb322-647b-592a-a26a-be9ac925abeb",
+        "ec367d2b-494b-503a-a01b-387d51eac5ce"
+      ],
+      "reason": "Known Premium song; blocked independently of eligibility decision.",
+      "sourceUrls": [
+        "https://en.wikipedia.org/wiki/List_of_Pump_It_Up_songs#Phoenix_2_(2026)"
+      ]
+    },
+    {
+      "canonicalSongName": "QUATTUORUX",
+      "aliases": [
+        "QUATTUORUX",
+        "Quattuorux",
+        "콰투오룩스"
+      ],
+      "normalizedAliases": [
+        "quattuorux",
+        "콰투오룩스"
+      ],
+      "matchAllSongVariants": true,
+      "scopedChartIds": [
+        "2a1f293e-990b-404a-9542-f033cdb3aed0",
+        "3292fca9-7fd9-4968-b2cf-6321e328fb32",
+        "45148ec9-67aa-4e58-96b7-2c2ce9e6ca3d",
+        "523887e1-71cf-4ff4-8f1c-de4664c97115",
+        "a8f2a31f-b783-45f8-90c0-39ea8ce6b7e3",
+        "bf65ef1e-e0ca-4283-9d78-db2804db693d",
+        "d83fe7b7-b344-4f64-8df6-7b8b6259e5c6",
+        "f750fb9b-6202-44e8-9168-5902d73ba045"
+      ],
+      "allChartIds": [
+        "2a1f293e-990b-404a-9542-f033cdb3aed0",
+        "3292fca9-7fd9-4968-b2cf-6321e328fb32",
+        "45148ec9-67aa-4e58-96b7-2c2ce9e6ca3d",
+        "523887e1-71cf-4ff4-8f1c-de4664c97115",
+        "a8f2a31f-b783-45f8-90c0-39ea8ce6b7e3",
+        "bf65ef1e-e0ca-4283-9d78-db2804db693d",
+        "d83fe7b7-b344-4f64-8df6-7b8b6259e5c6",
+        "f750fb9b-6202-44e8-9168-5902d73ba045"
+      ],
+      "reason": "Known Premium song; blocked independently of eligibility decision.",
+      "sourceUrls": [
+        "https://wikiwiki.jp/piujpn/QUATTUORUX"
+      ]
+    }
+  ],
+  "unresolvedGates": [
+    "Confirm current non-Premium status of all provisional songs against a current authoritative catalog or machine.",
+    "Confirm completeness of current official RISE catalog and aliases at the event cutoff."
+  ],
+  "songs": [
+    {
+      "songName": "404 (New Era)",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "485caee7-1737-4d4a-ae88-3072bcea6a8e",
+        "74964050-4665-46a8-b5a3-08e35d69087b",
+        "9043b34a-e614-4e0f-9953-9ca5c704ebf1",
+        "b85bbe18-8c5a-4d9b-9d53-e500a77ce20a",
+        "d3757251-7677-41f3-82b5-a61a8346eb7c",
+        "fb779a59-9e3a-4228-8d8d-0d918b9374d9"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "404 (New Era)"
+      ]
+    },
+    {
+      "songName": "::POINT_NEMO::",
+      "decision": "excluded",
+      "reasons": [
+        "supplemental-premium-song"
+      ],
+      "riseStatus": "not-yet-confirmed-absent-at-cutoff",
+      "premiumStatus": "premium-supplemental",
+      "scopedChartIds": [
+        "3e4e4487-e8b1-4a5b-977b-05ff0a8b8f77",
+        "8bb76e8a-b19e-4206-a2f7-35e963b8b580",
+        "ac607b7b-67af-4276-8fa0-6a5cf4a8a484",
+        "b1c46c34-c299-45d1-b372-00537e682f8b",
+        "d6439226-6ca2-4acc-ba38-c7b54c2afc39",
+        "e639d748-be18-4740-9b60-67ddb78872c7",
+        "f16b16dc-322f-48d5-8a9b-f86c37e7489d"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "::POINT_NEMO::",
+        "POINT_NEMO",
+        "POINT NEMO",
+        "::POINT NEMO::",
+        "::포인트_니모::",
+        "포인트_니모"
+      ]
+    },
+    {
+      "songName": "Antique Serenade",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1754995a-5459-49c4-bfc4-9d7f3035cce9",
+        "25cd10af-3147-463d-b8c1-2dc76c11a174",
+        "288aa6cd-a264-42ae-9c1b-fe86a86237b8",
+        "41866aea-091e-44e7-897f-484f8f7898af",
+        "a02988c5-5b99-4613-8743-24933516f80b",
+        "a1b24653-3a6b-4d05-8636-4ea898fce6fb",
+        "e10bb030-3d7b-4384-bc1d-02d7c01697c5"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Antique Serenade"
+      ]
+    },
+    {
+      "songName": "Assault TAXI",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0cda53a8-12e6-56b5-84a2-2270b58de4bf",
+        "2fa5bb6f-17a2-5655-a525-883438abed45",
+        "a2bf968c-2185-5c8b-bc33-e0491f88fb1c",
+        "b4932165-f436-58a7-995f-0bbd5ba77da9",
+        "bbcbd918-fa11-5372-b595-d12934c59e51",
+        "bc346b2f-f204-5886-9446-8974adc77f51",
+        "cbdd2918-facb-5b2b-ae7c-fcf5582ccea0"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Assault TAXI"
+      ]
+    },
+    {
+      "songName": "B3",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "3d27f0bf-ea34-403f-aa7f-98ff7ed308a0",
+        "7a52c0d4-b824-41af-b379-0507250f559b",
+        "7fb064f8-b646-47c9-98cb-088d1ab1b02e",
+        "9fc85ec9-7276-4ce4-b2f7-a0258c5ee89f",
+        "a27ce112-f3c3-423d-8157-8c18bd513480",
+        "ac3b40e1-076e-4d2d-a7b5-9eae8e8dc497",
+        "d0fc0e62-37b8-41ff-878a-b0a1b1df7db9"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "B3"
+      ]
+    },
+    {
+      "songName": "Bamboo",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2e0c185d-56c9-560d-a55c-969ffc5436cc",
+        "5f862061-fa82-5a14-862b-682c427e02a7",
+        "65db6472-2e7d-51d2-8793-abdc68f54cbc",
+        "6d5ac64a-686e-5183-81c5-2c6ab1d7eefe",
+        "7c53f1eb-1af3-5409-ac26-6b6fb1a3b9d8",
+        "84a9d03f-4244-5d31-a1a4-f7b9dd03d5ec",
+        "f1a24602-df61-5431-a02a-5292aaff16f0"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Bamboo"
+      ]
+    },
+    {
+      "songName": "BANG BANG",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0acfe3d1-9511-46f3-b9b6-ef70553eecbf",
+        "1b10e19b-38c2-4c9a-a3c6-4eb8fe22f6a7",
+        "3497f159-726b-49bd-9085-d54f0d7e951e",
+        "453a9810-7ef9-45bd-8def-30bc99680423",
+        "5d3cfc67-0a4a-4338-9fd9-12d96463823e",
+        "8087a349-f24a-4b44-8e75-0943c590d00e",
+        "b916e958-c9fb-4c4f-99ed-99520b7bbd12",
+        "f4915494-3137-4e65-be54-270730bf6444"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "BANG BANG"
+      ]
+    },
+    {
+      "songName": "BLAZOR",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1071b24a-ffe4-4aa8-a59c-e87abe7a3581",
+        "3d833c27-280c-47dd-9d35-7ff8a201bf8e",
+        "60172ce1-df71-4adc-ae25-c75c1b09b0b3",
+        "770fd943-1b06-4f65-a2ed-cf6cc1cb4c24",
+        "db10fefa-bb94-47cf-b67a-06975ef96cfa",
+        "e3dbba66-585e-40cb-b50b-955cc2773c57",
+        "f164813b-80e6-4581-82f0-402fb4e73675",
+        "fe8ce0aa-5b76-468d-a9e3-716a1cc32014",
+        "ff3e14b6-d2e6-48c1-9aaa-8a99a168ba39"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "BLAZOR"
+      ]
+    },
+    {
+      "songName": "Burning SuperNova feat. neur6sia",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0058202e-c5b6-5991-bf4f-0e93c9c8f114",
+        "1580ebab-e3c7-5855-b970-8582509c3092",
+        "a4d4a2a1-8069-5918-9440-386885ce9159",
+        "a70f8129-19db-5e48-ba2a-23ba24952d8d",
+        "bacee6ec-72fd-55be-a94e-06d4c85aecdd",
+        "be0ba1c2-8eec-5cbb-b161-e2b10019338e",
+        "caf2e555-bfd8-51eb-a69c-39f19980d157",
+        "fb8927b3-07c0-52a6-92a3-5a69681ec1ba"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Burning SuperNova feat. neur6sia"
+      ]
+    },
+    {
+      "songName": "CALL ME BACK",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0a57bc18-9ace-45cf-9062-cd10e66f8e65",
+        "564bfd1c-1230-466a-897a-87557b9d7dca",
+        "7c947bcb-631c-4565-a712-5abe045c122f",
+        "dda3374b-b8de-4130-b3d8-a4d7f0e54baa",
+        "e856fff6-46d9-4198-af28-ba995ad3cc70",
+        "fdbf4a21-423c-42aa-87dd-2d547340bd9a"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "CALL ME BACK"
+      ]
+    },
+    {
+      "songName": "Can I friend you on Bassbook? lol",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "407776ab-4079-4a26-a3c9-b167dc9a0713",
+        "523f4d23-299d-47a2-9a19-1e24c7399cef",
+        "70bf6ca2-2d5b-4704-97bb-f435cd8f4d2e",
+        "864c5497-0f8f-4013-9bd4-b23697d5c814",
+        "a4c36f25-6ab9-4100-ae43-24178d4c7a5d",
+        "b1c78863-e5b0-496e-9d05-ead0d786f12a",
+        "c85206cd-b586-4eae-af62-f2a0fec097cb"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Can I friend you on Bassbook? lol"
+      ]
+    },
+    {
+      "songName": "Chess and Chase",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "21f99cbc-a55c-50f6-8e1f-943afd6600ae",
+        "248356b3-9776-58b3-94be-a93114cb809f",
+        "2f9e011a-1c3d-5824-8e49-b61c25ecc0b1",
+        "6fac4981-e63d-5290-b9c6-09a3c99ffa80",
+        "8304262f-1dbe-5d57-950e-433ba0b53c0d",
+        "baf9d98f-774e-534e-ab09-6a4a0905a3c0",
+        "bfa35ea8-0be1-5fc0-a342-ef15968de94f",
+        "cff204f8-71e7-53ab-891c-099b60eccc2e"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Chess and Chase"
+      ]
+    },
+    {
+      "songName": "Crash-Landing Rendezvous",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "35841ef6-436d-44d6-9937-8f0c18cbbb1d",
+        "39ac658a-2395-4298-a669-2b64fa97317a",
+        "5b5cdfdd-7a93-49cf-8184-ccce8ae90cd7",
+        "8324867e-9d6a-4f57-bf8d-a5734d655576",
+        "dfc7456c-770e-4af5-accc-591a8bb8baf7",
+        "e69fe40f-6445-4b7a-b7dd-0acbaabbe7e7",
+        "f24335e1-bdd3-423d-a37b-ef155b20d490"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Crash-Landing Rendezvous"
+      ]
+    },
+    {
+      "songName": "Cynical",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "014faa8e-bc09-4aa1-82bf-cad792ddcf68",
+        "01dc35a9-fa9e-4b27-97f6-e9a375252ae7",
+        "3a5b5e3d-d69a-440d-b6e0-706e818e93eb",
+        "534c472c-3228-4551-8f31-a5c6d7f207fa",
+        "5f54d310-cb9b-43c4-946f-3e3fdb6226ac",
+        "67ce80c9-38cb-4934-ab30-169e9f9c877c",
+        "c521a18b-ccd3-4c0c-b55b-332613263173"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Cynical"
+      ]
+    },
+    {
+      "songName": "DIE ANOTHER DAY",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "354c5097-59d5-419f-a99a-240922fb4773",
+        "5d13fb7d-fd15-4373-b845-94992611cb8e",
+        "7117e6bd-2799-4ad7-8641-168028c409f4",
+        "8f87a211-b909-4a82-a77d-4cea62fc187b",
+        "c4892216-9ff2-46eb-9443-801368608c0f",
+        "f2cc3d98-3eee-433c-b869-e746df820f43",
+        "f601676f-f79c-412c-abdd-9512332a9655"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "DIE ANOTHER DAY"
+      ]
+    },
+    {
+      "songName": "Digitalis",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "31d11f89-c3fa-4464-99e6-06ba8bc687a4",
+        "35928ddb-e3b1-470b-af20-6922b4746913",
+        "4ece7395-3027-4fa3-8632-84e4602da80a",
+        "5eceff79-d404-42c6-854d-056da802e060",
+        "d5b9cdfd-2b68-4655-8f81-f6343f0db40c",
+        "d94857e4-bb6d-40d7-a449-05cc310ee8ef",
+        "df21f946-3d72-475e-bdb8-527ee07cf0fc"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Digitalis"
+      ]
+    },
+    {
+      "songName": "Dizzy Dance, Street Light",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0e7635b6-8219-4824-98f9-a138d5766e00",
+        "2efc72a2-b96e-42cf-b84e-e999b2e0376b",
+        "5718fb5f-4287-43c0-84ce-583a3a549544",
+        "5d9ce368-1c5a-4f09-a549-7fb8b0f07e7f",
+        "68b7398b-f842-4547-b81e-d5eca3c1a7e7",
+        "9f099671-abe3-4641-9a4c-4581e1e5715a"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Dizzy Dance, Street Light"
+      ]
+    },
+    {
+      "songName": "Do the Dance",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2132f012-e1a4-4e31-98e7-367eee5625b4",
+        "27a6fd2e-e9b2-48a5-b95a-995edfe200b0",
+        "31fb5c2d-daaf-42a7-b184-c71343f13ede",
+        "77bdf7f9-e89f-42c1-b105-291b989181d5",
+        "79cd362c-6735-4a66-81e9-c0cf1d7a51d4",
+        "892ec25f-4cfe-4a74-bca6-f2936ee909a8"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Do the Dance"
+      ]
+    },
+    {
+      "songName": "Dreamchasers",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "02db6f77-1fd1-485a-aedb-474102ff50b1",
+        "4029030e-6376-4d76-a07f-d89dcf1409fc",
+        "4f9c06eb-454b-4cdd-b1d8-38e20187e966",
+        "793ebf83-6ef8-4b5e-a19f-b430676b1ad2",
+        "a47e2f7e-b01d-4ed1-b3b3-7aebc3ecf4e8",
+        "e5bd31d7-13ff-4c80-a26d-10e23824ce40",
+        "fb69e8c4-9c58-42c9-8af3-35e6397aa6ad"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Dreamchasers"
+      ]
+    },
+    {
+      "songName": "DROP FRONT!ER",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "36bd0a04-46ec-50da-bb44-13caabb527d3",
+        "3d34b670-742b-5dab-83fb-776b23cace1e",
+        "4033753b-f644-5fc9-86b2-545821ea60b7",
+        "9815ac5b-4342-52c5-b45b-ce985c754a0e",
+        "b6513c67-fb22-5376-9611-4e803e82fad5"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "DROP FRONT!ER"
+      ]
+    },
+    {
+      "songName": "Eagle Strike",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "519ccf06-abec-506b-a53d-23a57f67a21b",
+        "64af5935-28b1-50a8-b02b-660171034570",
+        "6f371271-d3a7-5334-9416-44a7ac974da2",
+        "82fde980-f117-5f45-91c0-71a4eaa1adfc",
+        "a8d9cfe2-5ae3-58c2-aeef-def8119ea784",
+        "b65230dd-006f-598f-a53b-0f515308aa9c",
+        "c1d2580b-cb05-5e83-8605-6d51630bafe5",
+        "ce4f2e22-cbf1-5e28-bd87-4c4cf930ae03"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Eagle Strike"
+      ]
+    },
+    {
+      "songName": "ELEVATE",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2e8cd3be-06b6-5f45-9943-156fbae76d2c",
+        "2e90fe50-2bdc-5fda-9593-13fa1748f8a9",
+        "38eaf782-5f88-5353-844b-6e38986632db",
+        "3940765e-71ba-5e07-867e-c017888d2c68",
+        "97e0180a-26dc-5662-8195-8a8dbb1a2cfb",
+        "a94554ee-6e1e-5063-b230-2f1fc70a2150",
+        "c85a06ad-3d42-59ce-80b6-63050ce48b73",
+        "ff0cb4a5-7bc8-5938-94d1-9a77705fb459"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "ELEVATE"
+      ]
+    },
+    {
+      "songName": "Enjoy The Show",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "261553ae-d5ea-4681-a0e0-34334c65eaf1",
+        "56ecb70a-e5b4-4f62-ac3c-977f376856a3",
+        "76fee43e-e5ee-46cd-be8b-6cf86647033b",
+        "80b02920-5d82-46a8-8294-d3242fedc11c",
+        "8dad33a9-f221-47e6-bd42-2e203f5ff7b4",
+        "a04fcc23-fac1-4545-9387-aac998d71775",
+        "eea77c63-e968-4cbb-84cc-4bd35e22e975"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Enjoy The Show"
+      ]
+    },
+    {
+      "songName": "Ercitite",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1e50ea28-e0a2-48d1-9344-b3d00661e286",
+        "7c7991b2-473b-42ea-bf1c-54c11dd30ede",
+        "8af1eef2-0f10-42cd-a65c-8234f84af974",
+        "9ac7298a-519c-464e-b7db-b56a22269f8c",
+        "bd322fc5-c08d-40c7-9116-fac2ee696879",
+        "dce4e540-1177-483b-86b7-46553ee8a134",
+        "dd4b1fa0-0db1-423d-8072-edf786a2c3e4",
+        "de69d132-4925-4175-b3fe-1acdf67dc4b0"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Ercitite"
+      ]
+    },
+    {
+      "songName": "Falling Stars",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "04f81029-742b-4d22-a6c9-3ac8c9cc4bd7",
+        "06e5d804-c159-4018-a337-8d21f3134374",
+        "4c1165f8-d177-47de-8c24-0c372e781081",
+        "76f4310e-3fda-4552-8333-1b5a25ef8e67",
+        "d631b32c-728d-49bb-9333-5ff8815a5310",
+        "ec70ed62-225f-4e0d-b027-8566c0b73bf5",
+        "f7772105-2352-4a2d-9bba-15b2b37aa0a8"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Falling Stars"
+      ]
+    },
+    {
+      "songName": "Freedom Dive",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2c918104-9041-4ea4-8251-3ef3e32aea98",
+        "959d05f1-c6ec-4d60-b09d-03213a51d12c",
+        "9e59770f-0c4d-4b51-92bc-6aae6c10d6a0",
+        "e374f674-29bc-4195-b797-63b54d8a6c7e",
+        "f4635dbd-7281-43bd-b81a-292ae0187fc3"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Freedom Dive"
+      ]
+    },
+    {
+      "songName": "Galactic Metronome",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "3aac8ae9-0530-5a5e-9da6-f0ccd9eee4e6",
+        "43ad696f-7ce9-588b-9ce9-8f5164f2d128",
+        "4d10f8c6-7420-5d7a-a31e-f0dcfe3f8964",
+        "780d5db0-c527-5b55-ae4e-a62b4dfc6bc1",
+        "80931ce9-0c3d-53cc-a50a-84b5f50367b0",
+        "90452d7a-4f09-5363-80ea-b782b95fa1c6",
+        "e51e23d1-2fd4-5195-91a0-583a4acf77e7",
+        "edb2d58e-2a74-5b0c-8a12-0256b76e0125",
+        "f4e36d0a-6786-5f79-a6b1-f2b7ad4d6082"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Galactic Metronome"
+      ]
+    },
+    {
+      "songName": "Galactic Terminus",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "031f9967-de09-5baa-8dfa-028729bcbf92",
+        "1d61f93e-a9c2-5718-9859-f9379915d3e0",
+        "39dc4739-5ccf-529f-b6b7-1b7f04f030c9",
+        "5e82b3b3-903e-5bf8-864f-268bebccf715",
+        "6bbcbfbf-567b-5a8d-a831-f27d051e7db5",
+        "6c2e3eda-ced9-5953-9be3-048da82c656a",
+        "b82a128e-5151-5d50-987d-ee0ff43cb799"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Galactic Terminus"
+      ]
+    },
+    {
+      "songName": "Ghost Bloody Train",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "119a346d-2737-4e68-899e-8fd22c12f928",
+        "17910c9f-41f7-4892-9f0c-8fa72768511b",
+        "2d5e9904-bbcc-4a7e-89ec-04ad7c468d66",
+        "30e993bc-5269-4c74-82a9-81093f2fc9a8",
+        "4a706ace-17bc-49cc-ba64-8db9f22b530b",
+        "57309f6d-020c-42bf-bcfb-654c0f955ecd",
+        "74f37ee7-71e0-404e-943c-a2fc71c4217e",
+        "76d89fcb-1867-49a9-838d-b875c68788a4",
+        "baed3f7d-6d55-462a-b8bb-73dc6e76b495"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Ghost Bloody Train"
+      ]
+    },
+    {
+      "songName": "I DONT CARE",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "04a2630b-3929-48ba-ad5b-de7080c5f545",
+        "29567a74-92db-4d77-b27e-1d780e8bee64",
+        "76879ed8-8374-4343-8175-dae769fd0a99",
+        "95ad89ff-552a-4689-b823-2b1236214730",
+        "aa828f27-3bea-4489-ac96-e882f00c5201",
+        "b615de54-8aca-4e65-bbce-e55fa09e8003",
+        "d39983ba-c350-4943-a7ac-483d5f68b1d4"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "I DONT CARE"
+      ]
+    },
+    {
+      "songName": "INFiNiTE ENERZY -Overdoze-",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0b98a7d4-9d92-4dd3-afb3-c95deba961fc",
+        "1e27a37a-737a-4030-b003-927480d53925",
+        "442f1275-154d-460e-92ae-418002cc1435",
+        "4f14c3a9-89d0-46b6-bda8-4676b664463a",
+        "65e675fc-727a-4b3d-b1ec-9c0a1a20612b",
+        "75f7af52-9a9c-42e6-8802-b02d45e28964",
+        "a00bfef5-7a6a-4b61-95f5-cd67d4d2d1f2",
+        "af3545d5-7668-4705-bbfc-18b2371858ad"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "INFiNiTE ENERZY -Overdoze-"
+      ]
+    },
+    {
+      "songName": "King’s Tomb",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "111b9f62-9c3e-4652-9b7e-2d7dcdd6d3b7",
+        "5e5af637-2c94-4628-8b2f-41c2c8816f38",
+        "7873c032-1465-4222-ab52-2a7fe52fe831",
+        "7d39a6a0-d7d1-45a5-9dd2-c917921c992e",
+        "91de53d0-392b-4d97-904c-332e27c30ade",
+        "9dfeee5d-ee2b-4f00-ae44-338fb0960e81",
+        "b7bca02a-249a-4691-a628-3749c9909040",
+        "c1cd1043-fc8f-42b1-bd8a-28f47cf3c68b",
+        "d2319242-e3e5-41cd-8682-bd2f692c143b"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "King’s Tomb"
+      ]
+    },
+    {
+      "songName": "L (PIU Edit)",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE",
+        "supplemental-premium-song"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "premium-supplemental",
+      "scopedChartIds": [
+        "076cb51b-ac87-4538-b112-fa5f0b318c22",
+        "22d0d279-a3c0-40b5-b2ad-245a600e4d78",
+        "5ff0a5c1-0512-4d70-9f49-c54833e766e6",
+        "77a8d3bb-37f9-402f-b38b-83a5050f5897",
+        "9296f229-cc23-45e8-8cb9-114ea4cf3326",
+        "fbd42145-b953-4b17-8e33-6daec77903b1"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "L (PIU Edit)",
+        "L (PIU Edit.)",
+        "L(PIU Edit)",
+        "L - PIU Edit"
+      ]
+    },
+    {
+      "songName": "Legendary Dominion",
+      "decision": "excluded",
+      "reasons": [
+        "supplemental-premium-song"
+      ],
+      "riseStatus": "not-yet-confirmed-absent-at-cutoff",
+      "premiumStatus": "premium-supplemental",
+      "scopedChartIds": [
+        "0eb1693e-b67e-4bf0-9a8c-1a841084688c",
+        "16278b5b-c8e9-498b-ad78-41e32a8a32f8",
+        "4e8ee4f3-f701-45f9-80c5-f7cc0b968041",
+        "c19d6f93-9793-459e-987c-15c9b1ff79a9",
+        "eaef46d4-df34-41ea-b201-4c2374256e8f"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Legendary Dominion",
+        "LEGENDARY DOMINION",
+        "레전더리 도미니언"
+      ]
+    },
+    {
+      "songName": "Love Witch",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "03a1f6aa-5ad2-5b01-8bc0-b7e6039fdaa6",
+        "366602ba-159e-51f7-bf07-cb6e9d942a18",
+        "567fa967-6e31-550e-bcb0-c23c1b1f448e",
+        "660844d5-cc5c-5684-9014-be2c17b9d3af",
+        "9cff58e4-c4c4-5b15-9cf1-cbdb31573d3a",
+        "bf37c636-9557-598a-b1e4-64e2f28cb440",
+        "c5e7ce21-a806-587d-8a29-9d37daa47ee7",
+        "da362b67-5ead-5435-b42e-95b26117b96e"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Love Witch"
+      ]
+    },
+    {
+      "songName": "Lucky Star",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1662ac3b-5a43-41cb-b0cf-b190ea667138",
+        "2ca45a7c-db4b-43fa-890a-6a39f3b892a7",
+        "31348d74-68de-4ae2-a767-8545d01f3707",
+        "33117904-cfdc-4575-9603-136c1cc692e0",
+        "690604bf-74df-46e5-8979-8e2120665088",
+        "899efdc4-7325-4348-92d7-e89ae21a336f",
+        "8fe797d2-5c6d-46ef-88e8-31c024cccddd",
+        "cd0c4cbb-15a2-4a55-8cdd-b8c5250e88a1"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Lucky Star"
+      ]
+    },
+    {
+      "songName": "Mephitz",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "081ad542-50b2-476e-ae9c-7a74e91c2c83",
+        "16c79c9c-7e49-4a59-a488-3045105bb07d",
+        "1d89aff3-c6f9-4853-9f56-b3ecd136d3d9",
+        "27fdd816-d2b5-45de-ba81-3993891c0e25",
+        "4250f122-1372-47f3-b7d7-7abaadcce91e",
+        "4f1c088b-3888-4dc4-b28f-812ff125e70e",
+        "5915c036-a972-4d43-a97e-64a895d4eb1d",
+        "a2d6e439-c858-4aeb-96ae-3dbf8a34dded",
+        "d9fef657-6799-44f0-b253-4e97fd8dbf86"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Mephitz"
+      ]
+    },
+    {
+      "songName": "Morrighan",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "15c464ce-2d1c-5409-ad3a-94e446f4f74a",
+        "1c0399a2-81c5-551d-aed7-d88b86e86bd8",
+        "321426df-acb4-545d-9b69-b420126b2c36",
+        "759beb1c-a3c0-56f9-b8a5-8eeef9808324",
+        "7a2acaec-4cf2-5f8a-8d85-2710d651baf2",
+        "8e7e0a11-094a-5868-a357-6a80e8f08708",
+        "b8ead167-7406-5412-bc49-aab1c75ed115"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Morrighan"
+      ]
+    },
+    {
+      "songName": "NEMONEMO",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1aa33f62-b287-4377-943b-8ba2f82455e9",
+        "3735813e-fb4b-4c25-87ba-c18da21276dd",
+        "717681b1-d798-40e9-adc7-36af413fe050",
+        "92cec498-6290-42a4-bbf8-47d6c4ac0762",
+        "a6963dd3-a514-4cc7-b11c-b7fbdbbb71c0",
+        "c8b33624-0e40-488d-80fd-54f3b1a4ae37",
+        "d971975f-decf-45b8-b35d-b071033401df",
+        "f6fa6188-47af-41a4-93c6-f5bb87eb4c18"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "NEMONEMO"
+      ]
+    },
+    {
+      "songName": "NightTheater",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2852bf33-74bb-4a3f-afae-2bb0c48c01e7",
+        "334169eb-9e71-468a-bbb0-ad7730f516a0",
+        "511a0c9b-9ba7-4f9f-a662-596cffc64377",
+        "d8ca3b35-c90c-42ad-b0ea-c480904b6905",
+        "d8ff8c21-97bb-4efb-8eff-8ad7b3c62a2d",
+        "daae737d-dbf4-4b97-8209-42ba04877092",
+        "eae805c5-a22c-43cb-b05f-7ef2f68a33fd"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "NightTheater"
+      ]
+    },
+    {
+      "songName": "OVERNIGHT FLOWER",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "190b5fc8-cc2b-4487-8181-69389e71af1b",
+        "523c6e1f-b88f-4847-abca-d1158e3685f7",
+        "642d7158-37bc-4d18-ab51-6813f0f11fe3",
+        "702c6e05-75cb-4e09-8c22-988160972a91",
+        "79a9c72a-445c-4173-b802-141bece0b7ce",
+        "b8345b63-9573-4cbe-9c31-082515c99eb2",
+        "d656b846-32bf-4436-8ce3-46fdf0a7bd38",
+        "ef3c474e-c9a1-47eb-accf-5c577519a72a",
+        "f7e576e2-aca7-405f-ae54-b5c090247738"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "OVERNIGHT FLOWER"
+      ]
+    },
+    {
+      "songName": "Passacaglia II",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0c5fa986-daf8-4f1d-856b-752a290b1aa8",
+        "3afc9c35-be95-4d7e-9fb5-7620c1953417",
+        "59a17b97-bbba-4ab3-ae56-629f5091bbac",
+        "e6de6f76-567b-4c42-a898-ffe91160bdc7",
+        "f0439947-7890-4f49-b87c-4cd30541bfc9",
+        "f293c66c-16c7-4a09-9190-59568afe7476",
+        "fd71f78b-654b-4e3a-ab38-4919258716b7"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Passacaglia II"
+      ]
+    },
+    {
+      "songName": "Pastry mix",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "4e922dfe-7e2d-5e02-b748-f2eefb6fc036",
+        "7df4e95b-6401-5ef7-a923-2466ddd97f6b",
+        "85112a36-6c31-5394-a1c6-78a03d4c88d9",
+        "d30df332-8e8e-5867-9386-04a3eb56ff06",
+        "db921c7d-7294-50b2-88a8-2a58819a2c8d",
+        "f07ad40f-d3c5-5da0-9821-6f5e14da5648",
+        "f98318c2-ca55-5189-b0ef-05ca0395519a"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Pastry mix"
+      ]
+    },
+    {
+      "songName": "PHYSALIS",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE",
+        "supplemental-premium-song"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "premium-supplemental",
+      "scopedChartIds": [
+        "2d01a823-0255-5623-a64b-d0feaf44800e",
+        "3408743c-0383-5acb-846c-4500461b5bec",
+        "41a6303a-75ef-5da6-9e45-2950f3281dac",
+        "5b825642-2cf6-53c8-8fa5-5867dc0b9319",
+        "a035db81-abf8-53b4-b89a-dd5364fa6fa5",
+        "a71256e5-02ad-56a3-b0fc-2e76195e2b39",
+        "abdbb322-647b-592a-a26a-be9ac925abeb",
+        "ec367d2b-494b-503a-a01b-387d51eac5ce"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "PHYSALIS",
+        "Physalis",
+        "피살리스"
+      ]
+    },
+    {
+      "songName": "Pull me up (Feat. Monya)",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0b1fd408-277f-40eb-ad06-1c5d1620f9bd",
+        "0c866eb9-8c27-4972-bf5e-cf4888187bcc",
+        "52894133-2822-418b-8026-473a71572881",
+        "93cfeee8-d085-4bf8-931a-be20a8eb9b3d",
+        "9fdbcd7d-6cf4-402b-9f0d-5f2e9ef8e9be",
+        "c294e354-5cf5-4bd6-99bc-520d600ace06"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Pull me up (Feat. Monya)"
+      ]
+    },
+    {
+      "songName": "Punishment Restaurant",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "40d7e39f-d28e-41de-a739-744035b6494f",
+        "48dd30a0-a1ec-473e-99e2-1ac3bd5039fd",
+        "6eda514e-fde1-4a79-94fc-85c441e1d508",
+        "79f1411e-c3c9-4da1-a3f8-1f76e0eb0ce0",
+        "7fc05a97-54e1-4f6f-acf1-bec8cc5e5acd",
+        "b57fdf0a-92b7-43e3-96ba-2a570b7b7095"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Punishment Restaurant"
+      ]
+    },
+    {
+      "songName": "QUATTUORUX",
+      "decision": "excluded",
+      "reasons": [
+        "supplemental-premium-song",
+        "supplemental-RISE-present"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "premium-supplemental",
+      "scopedChartIds": [
+        "2a1f293e-990b-404a-9542-f033cdb3aed0",
+        "3292fca9-7fd9-4968-b2cf-6321e328fb32",
+        "45148ec9-67aa-4e58-96b7-2c2ce9e6ca3d",
+        "523887e1-71cf-4ff4-8f1c-de4664c97115",
+        "a8f2a31f-b783-45f8-90c0-39ea8ce6b7e3",
+        "bf65ef1e-e0ca-4283-9d78-db2804db693d",
+        "d83fe7b7-b344-4f64-8df6-7b8b6259e5c6",
+        "f750fb9b-6202-44e8-9168-5902d73ba045"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "QUATTUORUX",
+        "Quattuorux",
+        "콰투오룩스"
+      ]
+    },
+    {
+      "songName": "Reincarnate in “A”",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1fe588b2-53c7-5d0e-8882-64ac349248a2",
+        "721fb7ca-6172-5f42-8d04-11de4552d43c",
+        "7e8b80d3-bc33-57c6-a5f9-64364a0e646b",
+        "a34e6b6f-cc98-5c02-89a1-57cff1cc1d9e",
+        "ac734232-66db-54a8-b442-c06508fe877c"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Reincarnate in “A”"
+      ]
+    },
+    {
+      "songName": "Rise Up (feat. Miori Celesta)",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "7b8070b3-a1a9-4dfd-be10-5740bd5a674d",
+        "89a014cb-fed2-4dd3-b767-5584cf892f15",
+        "a5b717ed-a6f6-41aa-915b-cdb0d99bc34b",
+        "a84dc87a-ad95-482a-9515-2f35e0d399f1",
+        "b7028eae-2ed8-4c51-8c13-f233bc9c4c57",
+        "c069487e-8507-4046-a75f-aa57b829e255",
+        "c2dfd6b2-27ed-461a-8932-2a2c577b17ac",
+        "edc20f67-6ad6-4b4a-8e70-48336eae8ce1"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Rise Up (feat. Miori Celesta)"
+      ]
+    },
+    {
+      "songName": "Skybound",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "179aa4bc-0e31-58c1-86c8-068c686b994a",
+        "37b0c0da-439c-52d2-b114-682f622b70e0",
+        "5da09fb7-8872-57ac-acec-906e1cdd540f",
+        "766c3233-fd52-58b3-86ab-1e7265c9266b",
+        "7bd5c876-2e0e-556a-8b16-fd6124c95934",
+        "b2a52729-63e2-54ad-a6eb-a348634d765d",
+        "ec386c51-0b27-5661-9f34-420ff9d46c61"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Skybound"
+      ]
+    },
+    {
+      "songName": "Storm Chaser",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0f680588-ff3e-452f-9b41-4753ce53e029",
+        "37b8e2ee-3a8a-4c83-b995-4bfe23f3a8a0",
+        "42b855d2-2229-4f13-b13c-3edb441306e0",
+        "50a63ba5-1f73-431b-aee8-2d63e11d941c",
+        "97e5e41c-73ce-40ec-a29f-3f269206d73e",
+        "d5ffac04-9229-40b9-8f18-da2a7755efcc",
+        "da5d8825-86b9-45fe-8964-683795a95f89",
+        "ed9fa637-20dd-45b9-9271-a3a8a3778652"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Storm Chaser"
+      ]
+    },
+    {
+      "songName": "SUPER☆HARAGURO☆POP",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2641e5f0-af7c-4f87-9382-7176d01d8737",
+        "277b4418-6fda-49c8-a47c-a6e8a2d766f7",
+        "2daf1c60-6caf-48fd-a636-9a554223f5eb",
+        "37546539-e70c-4668-8540-784a635a3096",
+        "59c05bf7-f573-4e44-9117-9246b0dc9799",
+        "998a5ced-a1d6-4e8d-9a6d-c5f3a426142c",
+        "a0656b4d-73e0-41a1-b479-e35a4d51cc48",
+        "cfa8b480-4bb7-4979-9cd6-d978cf0ae287",
+        "f525128f-97be-45bc-881d-c6534ffd97be",
+        "f53d2a92-875b-411c-b94f-81c3cde618ee"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "SUPER☆HARAGURO☆POP"
+      ]
+    },
+    {
+      "songName": "Sylaphz",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "0ace4bd4-06fc-51f2-887f-011cda4a7bb8",
+        "25a8d3e8-83d7-53f4-9ef8-8a33b18e810b",
+        "3adaab38-bcf7-5894-b988-13b86523c78e",
+        "4cead5e0-dcfd-5c9c-9c79-24148a5e4f6d",
+        "931fa158-c186-5050-a8bf-cecbb85a8fd6",
+        "aeb74e95-b0b3-51fa-92aa-d3bcac2e943e",
+        "d4c21bdc-0e3f-52ba-8f8a-36c0e68e54e4",
+        "e7b644ac-b3b4-5351-b97a-068ea2d6f045"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Sylaphz"
+      ]
+    },
+    {
+      "songName": "T.B.H",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1e0940fc-f084-4736-bde7-eabf783335d6",
+        "228dc85a-594f-42ca-a0d8-f96bdb22357a",
+        "3f558baf-ae8f-4b31-b145-ee6e79c80da8",
+        "6ef8651d-8552-4aae-8445-830aefd058bf",
+        "e8205005-00fc-4ae6-ae0b-d745c56e4460",
+        "f76b18d2-4653-4e71-9179-d158ab17c3bb",
+        "fce34a1e-3ce4-4662-95d2-6ca616d5c90c"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "T.B.H"
+      ]
+    },
+    {
+      "songName": "The Deconstruction",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "012d134c-17ea-5142-a45b-feda94f641dd",
+        "08b8c246-12d4-5f81-a564-e012f955e020",
+        "1888e55c-fd2c-509b-a595-0ae5bdc63109",
+        "203e3d7f-6c2c-5c44-b799-24e55d404e05",
+        "dbba19a6-d363-54dc-b167-76ad7125b8ba",
+        "ede9a2a8-d8b2-5692-8df4-423901ca1208",
+        "fc41ed46-8037-5188-926f-e7093a2aa701"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "The Deconstruction"
+      ]
+    },
+    {
+      "songName": "The Last Rebellion",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "05cc9832-c7e2-4020-9f65-6730de3c3be1",
+        "23ece272-369e-4f20-91cc-bea2cd8ee11d",
+        "69d63ea4-dfe3-4513-8a79-315a64ce7c84",
+        "6d79be7b-87da-4faa-8626-1d4bc85d6e2a",
+        "7fcaa26d-ac05-4a8e-a46d-0d6a567dd379",
+        "ee07d7f1-0d42-4dad-9607-57dc7afe7218",
+        "fbe1c108-e724-409f-8e96-6468ab3f5e35"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "The Last Rebellion"
+      ]
+    },
+    {
+      "songName": "The Last Stand",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "00d64d77-6558-58a9-ba49-f0d0028bfaaa",
+        "35719a11-5091-5e86-a5a2-a6ec9ca8e735",
+        "5f689d3a-8e7e-53bb-8a8c-b8282c6ae11d",
+        "75ed0618-0f53-5875-a208-9228545f53b3",
+        "81ec0351-3bd5-5e86-8c5a-afe5fbe4be31",
+        "95636bea-5766-5f42-9b33-e26d05a29110",
+        "dcb8b09f-5667-589d-bf57-a32aba92d84f"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "The Last Stand"
+      ]
+    },
+    {
+      "songName": "The Stranger",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "13632db1-f4ab-4efe-ad58-7ce1b13f3ade",
+        "3d5147db-8445-46be-92de-9646c99a863d",
+        "4cecc08f-e9ac-47de-a241-b2f07ecc7fdd",
+        "8fdea143-6fa6-417e-9310-b925847edfcb",
+        "bd01894e-be99-46c6-875f-eff800f43430",
+        "bd65d191-8ec8-4b45-aec0-c2265b8d1c7b",
+        "c703b5ab-5ee4-4f37-a4c8-e76e8b76e822",
+        "cc2122e0-79af-43ce-899d-e3b4b8388fd9",
+        "ef603e4c-80e6-4266-b80e-469b94d51e09"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "The Stranger"
+      ]
+    },
+    {
+      "songName": "Time wanderer",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1695a35b-5fa3-5fde-b7ef-1b7b0669de71",
+        "2d2a5c7a-e5f4-557e-b26a-778dac5f042d",
+        "31358fdd-53a9-5f07-82be-d3b1aa274389",
+        "565722cb-4684-5e48-8b36-0e1f62e43954",
+        "820bb8a1-6d3c-525b-8790-9dba081f5912",
+        "9a77200a-884a-54dd-b8df-ff96d18f3f5c",
+        "9f737ac0-d23e-51e8-b1e0-e66916f60897",
+        "f0ebe0ac-2361-56d3-abcc-9a6fff05dce0"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Time wanderer"
+      ]
+    },
+    {
+      "songName": "Transmission",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "2613e5df-7ac2-555e-8773-ad7a5ffb94f0",
+        "389f2dd7-073a-5b3a-9605-e63dde0432f6",
+        "8cb76dea-c5a0-5e78-95c6-9e852511ab09",
+        "dd8104fd-24d6-5149-b8f7-9a8b5d73dfbb",
+        "f31c5077-14f7-5ac2-949d-16343ccd5180",
+        "f79c8035-776e-5d33-81fa-93858a3af915"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Transmission"
+      ]
+    },
+    {
+      "songName": "ULTRA SYNERGY MATRIX",
+      "decision": "excluded",
+      "reasons": [
+        "regular-release-song-present-in-RISE"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "00228d81-009c-5d5c-8879-461bee0781cd",
+        "0624daec-2f08-598c-9406-030cc54813fb",
+        "62704e13-b6ff-5ad3-a798-348813bc7898",
+        "78cbd4b9-fecc-5f2c-b786-d3d8002dc9af",
+        "9446bb0b-597d-50c3-9bf7-e1cbddf2e252",
+        "a0e8cdb2-dd62-5c7f-89c8-b5b82eef3382",
+        "a98a37e3-784a-50b1-9b81-a9ebde6abd25"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "ULTRA SYNERGY MATRIX"
+      ]
+    },
+    {
+      "songName": "Under the Christmas Stars",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "1e305076-622a-5129-a170-6697aa436f98",
+        "5a3a9746-3c74-5c0d-9776-bcf0e392c58e",
+        "6d1a32fc-16f7-5bb6-8864-771d740ce292",
+        "7bbde015-9448-5901-8247-1a41eb664534",
+        "8191b1d2-0ab3-5a79-b695-0497bba83d61",
+        "8cd4c9e4-43f4-57e7-8239-ded369309f66"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Under the Christmas Stars"
+      ]
+    },
+    {
+      "songName": "Unfelicitas",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "4a19e54a-46c9-4669-b46e-99eb352dd60d",
+        "7cc098d7-1445-402c-a92b-f2a3aa0cff3e",
+        "8530f7e6-b93c-4bb6-800b-7a4b4282a15a",
+        "9de17eaf-79d3-4746-9674-49801ff03462",
+        "a2091ecf-88c8-442e-be28-da80ca75a3f1",
+        "cbe33d46-ce7c-4d89-a194-651ad3bf2136",
+        "cecf607f-eb7a-4d3b-912e-464d4883c213"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Unfelicitas"
+      ]
+    },
+    {
+      "songName": "Until Defined",
+      "decision": "provisional-include",
+      "reasons": [],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-exact-name",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "15d086ba-2010-4b62-a0b4-c7fdad01b082",
+        "1c7d193f-7eca-4c07-892d-d37d0376f3fb",
+        "27f6a399-5f11-4b80-8da7-02a5279babde",
+        "685be259-5fa8-430c-8af9-be60e2a48e7d",
+        "9cd4cd93-d9e1-49ff-916e-0b994c855dd3",
+        "c1b7ef76-87d4-48e7-9ed5-0a5753e64a2c",
+        "d98772af-375e-48d6-83b0-21cea0a1507c"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Until Defined"
+      ]
+    },
+    {
+      "songName": "untitled",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "a28777b4-7ec5-557f-a57f-e12e903bf814",
+        "a7f6e296-ed2a-597b-b93f-c76f0b8ead95",
+        "aff973a8-e3b7-55e4-b15a-80ea9cfbc7fc",
+        "bafc33a9-9ba4-55d6-9ee9-dec3373b974c",
+        "ca2a719d-46c4-5355-8303-a48ff2fa39d3",
+        "da892e81-21eb-5a6d-a9da-79f8dd5d643c",
+        "ef5e2526-5cc3-5276-998d-f548b7a15d18"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "untitled"
+      ]
+    },
+    {
+      "songName": "We Love Your Step",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "18632b43-eda2-48f1-a8f4-885cdae5e390",
+        "319d23ad-dca6-4805-a721-87df2aae6795",
+        "49c61e33-41d3-4e93-813d-891118ca8127",
+        "4ff6c53b-4571-4424-9407-eef78bc393c9",
+        "97434182-1c36-4f01-91ef-ef6c3c4153d3",
+        "a04ce094-4943-4234-a4a4-54ea431b1ceb",
+        "c23e099e-7135-4b1c-8f0c-1c28f87e5980",
+        "f4621ce9-ee1f-402a-83cb-983ed01b1d88",
+        "f7cf96fa-5ebf-4026-abde-1c874a108b41"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "We Love Your Step"
+      ]
+    },
+    {
+      "songName": "Whitemare",
+      "decision": "excluded",
+      "reasons": [
+        "official-description-steam-link"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog",
+      "premiumStatus": "not-yet-confirmed-non-premium",
+      "scopedChartIds": [
+        "15c2f190-a2e4-5bdf-8341-f168138827d8",
+        "2d580350-3a03-56f8-b952-9ba6077706ab",
+        "4be5e7e2-da92-59b2-95bb-62c41fcb03b7",
+        "51fe6bf3-353d-5a38-b37c-a7e00e54ffa3",
+        "551fbb8d-227a-598f-aa58-78dbbbd6fafe",
+        "8880f1ba-9eaa-5ec0-ac77-1a0fd3287483",
+        "aa4032a7-aa8f-5619-80c4-5a13f2a122cc"
+      ],
+      "songType": "Arcade",
+      "aliases": [
+        "Whitemare"
+      ]
+    },
+    {
+      "songName": "* this game does not exist *",
+      "songType": "Arcade",
+      "aliases": [
+        "* this game does not exist *"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1b016974-03d2-4751-9675-f741e7d53beb",
+        "47ea73a8-9fdd-46d3-b39d-29280461a0cb",
+        "58c7e71e-afc7-4d73-b5b4-d59fc0f11b26",
+        "5a16969c-b47b-40de-940d-7a3ead5b712e",
+        "79eac677-8f41-477b-878b-b5ff61b7f37f",
+        "829604c8-f29d-45db-ba5e-5933236340bf",
+        "adcf9e3c-4054-47df-98bf-00bcca4aee07",
+        "c1b6e9f9-1aa5-42fc-bf94-7333eff1f720",
+        "f83ee1b1-6a6d-466b-a4da-0a7c50e3008f"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "1948",
+      "songType": "Arcade",
+      "aliases": [
+        "1948"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "23f2b84c-590f-4e56-9f93-5a3b51e79e59",
+        "6e31752e-230f-46cf-a0a0-b357dae50db8",
+        "8fe1ff09-60e8-4472-9d0f-35b890461988",
+        "a6732bbd-c82f-4292-bfc9-8f5577da3635"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "4NT",
+      "songType": "Arcade",
+      "aliases": [
+        "4NT"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0db2df72-5a0e-4328-9da9-0fb7d2d8e573",
+        "103b9077-11d9-4882-aae8-864a8ea93c91",
+        "4855b579-3b04-4960-864f-f1fceab42ef1",
+        "afcfdf9d-daa6-4974-82b6-dc857e37ff22",
+        "baad4ee8-fece-4012-a77b-c5e8cfe3478b",
+        "ec2633d3-1ba8-4587-b43f-ae009a909fcf",
+        "fc36ff57-579e-4fc9-8ed9-a2f8b29aaddb"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "ALiVE",
+      "songType": "Arcade",
+      "aliases": [
+        "ALiVE"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0caa391d-d27f-4ee8-b0d9-e98f31aea383",
+        "1aa83f73-6517-4270-88cc-f715e2bb3e04",
+        "1ad84195-bc14-43d8-baeb-052f4819989a",
+        "223a0a38-7983-48d6-a272-009db720d91b",
+        "84c7f9e4-0816-43b7-9339-7b63803fc973",
+        "8cda83c3-fee4-4ab7-9dd1-aa883e0d4236",
+        "a652257f-dbe7-41e8-812a-902caa7f0a02",
+        "dc2cbb9f-b5de-4b0c-9ee8-ee0cf2f60068"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "About The Universe",
+      "songType": "Arcade",
+      "aliases": [
+        "About The Universe"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0580fe2a-c463-472c-a6f0-70454fd47a1d",
+        "0e99b22a-8c53-474f-8351-3d80e2523c78",
+        "96dcc489-b35c-4fa2-aad9-db30f5e9b9ec",
+        "a3f0942c-09a3-4ced-b885-898532ce42ac",
+        "a67443ee-4be8-4b5b-a3d9-1f99ae79af7d",
+        "c555d962-1b36-4c09-8aef-e34e1d53195e",
+        "e2b398b0-605e-4d7d-a8bb-f1afe5405f59"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Acquire",
+      "songType": "Arcade",
+      "aliases": [
+        "Acquire"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0cbdd112-6f95-4ee8-9f7c-c714c15dbbda",
+        "2a64422e-67ae-4579-82ca-a1a6dcdf2906",
+        "3bcee0ec-c37d-4345-b953-ec36ab6e8b9a",
+        "6b3fd5c2-dd9d-454c-af30-0b83832f60ef",
+        "83ad412b-88c2-4d4f-b91a-8ab5dd1bad0b",
+        "a89cd889-f9f0-4c35-a9aa-2e636ee61d40",
+        "c4a08caa-6f12-45a7-a2bf-db3e89cd8fc8",
+        "ddcef919-fd8d-4a5e-969b-57fa20f341f6"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Airplane",
+      "songType": "Arcade",
+      "aliases": [
+        "Airplane"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "3e296a69-0b5a-4c15-a035-ace74dcfbafc",
+        "3ecd4d3a-8c8e-4b6f-9e2e-cd180e248973",
+        "7a57b3dd-fdcd-4c41-b00d-cff2c2ad2d17",
+        "d0adf260-ab2e-4951-a097-f92763a5b6fa",
+        "e3819f94-91a7-4006-93fd-1814772c5d31"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Alice in Misanthrope",
+      "songType": "Arcade",
+      "aliases": [
+        "Alice in Misanthrope"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "13585a79-fef0-4437-ac5e-22e14b131076",
+        "184ce2c1-252d-4570-81d2-d6875d871410",
+        "67a1bfdd-296a-4cc6-b08b-82ad712cadf4",
+        "76a1886c-84ec-4a2f-884b-dff3a132635b",
+        "7c3e3931-2de4-4c47-b217-cd2c16a589b8",
+        "b034c64f-525d-47e2-8229-ea10b10b8ff9",
+        "c55abc71-f5fc-4ccc-9740-f610744313a1",
+        "dc36694e-5f56-4ca3-81a2-9b3b18398b8d",
+        "e2bf158f-96d4-4f9d-9e11-713b749820e5"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "All I Want For X-mas",
+      "songType": "Arcade",
+      "aliases": [
+        "All I Want For X-mas"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "652650d8-b4cb-4d0d-ab8d-04caa9a7653f",
+        "712fff9d-89d0-4e44-b679-c7e9499c202e",
+        "8bd2ab31-69ef-426d-bba6-51ad6950fb34",
+        "c3dda8c6-dff7-4164-bbfe-0dada848b9f5"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Altale",
+      "songType": "Arcade",
+      "aliases": [
+        "Altale"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "322e5747-1fcd-4e86-a4c4-fc434908e276",
+        "33561fd0-6747-460f-bcd8-38023eba0238",
+        "3a5524a7-5766-4bb0-b077-9ae8fb8cf474",
+        "3b032371-15df-425d-ad24-bd6f532e92f4",
+        "3f3c57cd-64bb-467a-ada2-032e145207ba",
+        "6edd914d-ad6b-46bb-82ff-2004375b9cdf",
+        "b558044e-3d47-49a1-9dba-daf858687070"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Appassionata",
+      "songType": "Arcade",
+      "aliases": [
+        "Appassionata"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "8524d615-f660-4be0-a4e4-e22fadafc278",
+        "a0b84fd3-302d-42cc-bae5-39781f0ccf98",
+        "b78c9d9d-6f8e-4530-a7ca-7589fdfd0ec1",
+        "bb3a661e-d3d9-4cf7-b86c-edf9de4ed5db",
+        "e877c296-a50a-4e3c-9b55-7df6cabf9129",
+        "f00ede65-c321-442f-8962-4d6e3ec0fc15"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Aragami",
+      "songType": "Arcade",
+      "aliases": [
+        "Aragami"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "262baae9-d290-4191-b981-99ec7cf94907",
+        "3f631e8c-73b6-429d-8e68-59f94437915a",
+        "4cb0db7f-469f-4f39-af6b-0fc3e0e50795",
+        "6d8cb900-e837-48b1-a91c-895d8a53e7d1",
+        "9d384138-e2ea-4e5d-82a9-238fea747f86",
+        "a996ab6f-78bd-46b7-8d13-ed957dbb082d",
+        "cca75626-9a7e-4112-9c22-b9d9fc4d8c53",
+        "e6af063f-5ca5-4c3e-a316-8597d0cdf033",
+        "ffd6f6d7-306e-4726-b7cc-d088ff3c4749"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Athena's Shield",
+      "songType": "Arcade",
+      "aliases": [
+        "Athena's Shield"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "49de5b7c-69ae-4885-8cb2-d44b1e9f6acb",
+        "4db5c31f-eb96-4c90-9fa5-45862223c295",
+        "4fe6afe2-71e2-4312-94b0-9c16f6f8487f",
+        "79591efe-91b1-4052-bf49-10803d939eeb",
+        "8075907f-e61a-473d-8d76-36df6ca80dcd",
+        "d64a1c9f-1c17-4133-8352-b5af8079d39d",
+        "da11e5bc-1314-4158-8698-f832da3e502a"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Awakening",
+      "songType": "Arcade",
+      "aliases": [
+        "Awakening"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2861c72c-21ba-4f3f-830f-4e25198aed0b",
+        "3eea9f23-93f5-45cc-aa2b-242540f0ddeb",
+        "6e382541-ed1f-4369-8d7b-edca4ff7a87f",
+        "7d67ab86-110d-4508-8070-947ab820c54d",
+        "a6919bcf-9375-42d9-a112-1dceca70ea59",
+        "bc2ca2e5-9e74-470e-ac37-0cdd9bc9d23a",
+        "c4a9b1de-d6ed-4e75-84e3-a06cbcf3d012",
+        "d9e57768-6824-4e60-befb-ae50e8aaaf31",
+        "ef6b0fb6-2154-484a-aa8c-08ec32892e1d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "BATTLE NO.1",
+      "songType": "Arcade",
+      "aliases": [
+        "BATTLE NO.1"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0ad421bc-0869-4801-bc5f-d53af311e301",
+        "0c9b0f62-5b61-4b9d-a75f-9bc05158a76d",
+        "1b5e84db-9928-44a5-a726-335d0ba565d2",
+        "4ae1f8eb-9b5a-4ae8-beaa-3028dd2f0267",
+        "6d526924-327f-4bb2-8bf1-fd03a2f2b3be",
+        "8804ec34-4109-40d6-801e-a6deee1ad183",
+        "95b6ea70-77c4-49ae-a64e-843d4606239a"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "BOOOM!!",
+      "songType": "Arcade",
+      "aliases": [
+        "BOOOM!!"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "3333685c-a0f2-40f5-8721-7137cc1c975f",
+        "38904214-ee1e-46d9-b86d-00c0185fcb16",
+        "3b6f4212-55f0-4b7e-a068-f14f64d9a13b",
+        "b02308ef-d3bc-47c7-9b1b-a9470d4ade0e",
+        "b1dc3365-9d6d-450b-bffb-292df5874f6f",
+        "c3307ad2-533b-4933-9fc1-429d761a23d5",
+        "d5d956d0-80b7-47b1-8524-00c7a5bf2221",
+        "f0407758-c15f-4a7f-8f20-086efd2fb32d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Barber's Madness",
+      "songType": "Arcade",
+      "aliases": [
+        "Barber's Madness"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "250f0e3a-717b-46fe-9bb2-c71d344bb1d7",
+        "29abfbb9-fb7e-489f-9b3c-c7a46e24854d",
+        "62bb5a40-0782-4350-a796-d2c786b3759a",
+        "790358f6-8e68-4cf3-98de-7fd437531d29",
+        "859aa4b4-e731-4753-bb5e-1bc332e7d40f",
+        "a9af1fea-5d66-499e-9f30-6bf588f5c3ed",
+        "ef3f4e4e-2b75-44b4-b8a4-7d36073837f0"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Becouse of You",
+      "songType": "Arcade",
+      "aliases": [
+        "Becouse of You",
+        "Because of You"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "01402c43-9208-4b5f-9225-6c8288ebd5d9",
+        "0bed0396-76d2-4eb7-95ec-cf4fbc3f72fc",
+        "25c401b6-0ed0-4f39-925a-6d4159819334",
+        "3a060744-7d72-4422-bf6a-5908381f6307",
+        "56c8c170-6752-4342-8edc-1c4938d24593",
+        "5d060a57-e3f6-4f52-999a-cabb34d6386b",
+        "8fe86ae4-a66e-4ab2-aa60-ab5d185b14df",
+        "bfaa8ad5-ea41-4796-9094-35ee0696e674",
+        "bfbc1ee5-edc6-4edc-a151-5daf08d21f87"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Big Daddy",
+      "songType": "Arcade",
+      "aliases": [
+        "Big Daddy"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1a5875a9-22a3-485f-9880-57fc662dac7b",
+        "1fb9bffb-44e2-4bfc-b9dd-8f650079ed92",
+        "338122c4-bad5-42ab-b024-677ea610af17",
+        "7285b78e-4ed0-4193-b998-a07ffeefcba1",
+        "76df0ece-09c1-477e-8d56-5fe12016f5a1",
+        "80c9bbab-3057-41c3-b4fb-10882836fc96",
+        "83bd569d-9175-4682-905d-db0b6d96f2a6",
+        "e49c0877-e9a0-4244-ac22-898c17f1bb3a"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Binary star",
+      "songType": "Arcade",
+      "aliases": [
+        "Binary star"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2d2bb26d-3127-40b3-b1bb-4832cd4880bc",
+        "821e6719-8712-4e1a-b52c-0c74020f437d",
+        "898c4a69-9760-442a-8149-cca1ffaea204",
+        "8d729d12-5aa4-475a-8a8d-3adfe8e60031",
+        "eaba8632-4f84-4039-ade0-e3af5c1eed35",
+        "f70fcdb7-1068-4b19-a247-c3e7359200c1"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Black Dragon",
+      "songType": "Arcade",
+      "aliases": [
+        "Black Dragon"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "02eaf801-64f4-42d5-9347-414dae5958c0",
+        "0d51b684-2b19-4b18-b60f-42aaaff6fc31",
+        "2bb0caaa-1c13-47fd-9811-cf7bba305d3a",
+        "92cd481d-4edc-438f-a8f3-f52f742ca990",
+        "d962a4ac-8e3a-4efe-b036-e30316148105",
+        "eda33d32-5a2c-49c2-bbf5-0fcdc9b3e0bb",
+        "f0a488f4-8f48-49ac-bdda-fa87b3f5c5c1"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Bluish Rose",
+      "songType": "Arcade",
+      "aliases": [
+        "Bluish Rose"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0f5bd3a0-0cb5-4769-afcb-3474a108074a",
+        "1821815b-b04f-4822-81eb-db1f8ad912b1",
+        "1dd1daef-7c81-4884-a175-f030651069c4",
+        "2453d024-54a9-4ab9-84f5-8974b8d8f6d2",
+        "714c4985-1bf3-4e2d-8394-84755198377f",
+        "e8b14e63-fa85-4fde-8915-1b3af608dfa9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Break Through Myself feat. Risa Yuzuki",
+      "songType": "Arcade",
+      "aliases": [
+        "Break Through Myself feat. Risa Yuzuki"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0091f764-91a7-43a9-b599-aa5ed01c4e4e",
+        "6ac39108-e201-45ed-a8c2-f2daa5a34061",
+        "6c2b668c-8a12-45d9-bc3a-83cb765eb869",
+        "74fd8a16-91fb-4486-b192-5c59136c15db",
+        "8a87153a-4f7a-4b5e-b9f5-fdba4ea5b52b",
+        "8e984df1-85d8-400c-8a92-bdc0d2e069da",
+        "ae59bf5d-920c-41dd-9068-a6f143cb86af",
+        "b2e01010-72d7-48b6-87c2-275d801e9e46",
+        "bd0173b9-f4b0-4853-ab16-86a011cd2bf8"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Burn Out",
+      "songType": "Arcade",
+      "aliases": [
+        "Burn Out"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0382546e-8a3f-428f-93a6-32ed6db8bbb3",
+        "34836fe8-2801-4d9b-8534-b2958eed687c",
+        "38306996-301a-46a1-8a6c-de206eabce76",
+        "77702cf3-0408-452f-b2cf-6482cf5fb395",
+        "9ddec083-1807-4645-90d4-a39ec686f0cb",
+        "a6accc8c-6c3d-4876-b02c-25830e5f3cff",
+        "bb3f418b-46c2-444b-9964-be0fb4bad05b"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "CHAOS AGAIN",
+      "songType": "Arcade",
+      "aliases": [
+        "CHAOS AGAIN"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "08300be3-c7c1-4286-b83f-a7bf92525b9b",
+        "0cfa4296-cade-4473-a642-5cc42fc65dec",
+        "114d1f7f-7269-4e15-b97e-087dc47a9a78",
+        "331e5cb6-0fbc-42db-90f6-5921ec342589",
+        "5ddd00d1-2066-4516-9d48-f4a2859d43aa",
+        "a424eb10-9dcb-43b1-8799-40c56e6dfb6f",
+        "b48dd693-d6b3-4f47-9490-e69875b76b57",
+        "ddc61c60-422f-4e7d-b907-6161cec44437",
+        "df0a1744-226e-4bfd-8f39-1afc63b70174",
+        "f260fd34-40a7-471d-9363-9052b99b0160"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "CO5M1C R4ILR0AD",
+      "songType": "Arcade",
+      "aliases": [
+        "CO5M1C R4ILR0AD"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "10177de8-71c9-414e-bbbd-379b84a4290c",
+        "38d6c8d6-b9a3-45ba-972f-20b6dadf7759",
+        "7b7407f7-335d-42d4-a72e-a09e29f0736d",
+        "8d09015c-560f-4d5f-badb-f57c6582150b",
+        "f39d1db0-4080-4d2d-bf58-774cc0258249",
+        "fa7be846-02ce-4358-be10-833f4f099cd3",
+        "fbd5b2df-53f4-4d07-a0d1-b0f2480734c8"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Catastrophe",
+      "songType": "Arcade",
+      "aliases": [
+        "Catastrophe"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "12a37247-b7df-4a38-a6ba-46794d69e8f2",
+        "17f0ce71-94b2-4a7e-a52a-a1e1295e7233",
+        "2d9c32f7-2740-48e9-a08c-938d46f3d2e7",
+        "2fd109d5-d77d-4eb9-adf3-dcc97f0e8954",
+        "7824ef23-573e-4fd2-a7d3-4a323899d709",
+        "83097c17-4dea-44f8-8e71-7785bafb8a8e",
+        "cd04e321-c971-4861-b18a-2fb028963c01",
+        "d5b92c58-41cf-4722-b9a2-8df8b3561dc7"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Chobit Flavor",
+      "songType": "Arcade",
+      "aliases": [
+        "Chobit Flavor"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "102d5483-7d5d-4372-88e3-b30409b29522",
+        "11bb5281-422f-46ad-bb23-ec3c409f7289",
+        "2da8f0cd-eac6-439e-ab16-d6798d00320c",
+        "62465cb0-7a12-4af4-a004-ab0a97a2a4e8",
+        "90e22009-5940-4f19-b4b6-a6a5cf669b27",
+        "a010b66d-f3de-45b1-8af1-e50fa81283ae",
+        "aa6c0335-b2f8-47be-8b43-06eced26b777"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Conflict",
+      "songType": "Arcade",
+      "aliases": [
+        "Conflict"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2593b71b-7a0b-4430-9b74-fce27c50758f",
+        "3ded5c82-007e-4ef7-9514-10f0be515106",
+        "3f8bb884-3be0-4cc4-b4b8-771cfe031e98",
+        "555656fe-77c5-4438-95cf-6dd1e60942a2",
+        "6531be63-b496-472e-a43b-6e4f6088dcc8",
+        "9603cafa-75bf-4e94-a784-675ca5d0ef85",
+        "ad09718d-6487-4df8-9fe1-b5233dbce66e",
+        "b3cc082c-fa95-42bb-bbbe-62c17bb5e94e",
+        "b552c4ff-0da3-4ff4-8497-717801535045",
+        "f86a11fc-cee3-4523-98ea-d68547916d08"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Cosmical Rhythm",
+      "songType": "Arcade",
+      "aliases": [
+        "Cosmical Rhythm"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "223e7129-a899-4a24-b834-986251e87ce4",
+        "3d21c057-159e-4baa-9d2c-ec8a702a7754",
+        "94e029c7-0227-4ae3-8b19-9c9378528f63",
+        "a9eb060b-5024-4d43-954b-3f3c4e95213c",
+        "fa87273f-7656-486a-845f-308f56ffa878"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Crimson Hood",
+      "songType": "Arcade",
+      "aliases": [
+        "Crimson Hood"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "049c3d0a-4693-4fc6-acd8-0d70f8eac9ad",
+        "2bdfccb1-403f-4927-8bf0-d17aae5c48e3",
+        "3578b47a-96bb-4e69-a2db-19ffcb5cf2be",
+        "6ab51e6f-f457-4682-9bd7-561acd36df7f",
+        "77d7c34d-f810-4988-bbfb-641a0a450afe",
+        "834be920-6e24-4d64-a53a-909ca0bd4a91",
+        "b446ddc2-19bc-45c7-bd26-0fa9adbcb7ff",
+        "bfdd67d7-49b7-43bb-b1ca-69ce0d0cd8b5",
+        "c32d4779-64c6-43aa-9224-1e3fc9698803",
+        "fbaf64d2-559f-4ec1-9ab0-8a8cbe9b0e5d"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Curiosity Overdrive",
+      "songType": "Arcade",
+      "aliases": [
+        "Curiosity Overdrive"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "60988724-dccc-4e9d-9d8b-fd04cbddcbe6",
+        "6a47ae92-e235-4490-b714-d836d431206b",
+        "70b8c42e-b9e3-40c5-ba9b-fc8b06403451",
+        "8905390b-eeaa-45a2-bdca-a1d2ebe795e2",
+        "925d7732-658a-4529-845b-4096551fdd9e",
+        "dd44cc6e-1e86-498a-9b6e-75586953d543",
+        "ed5936e2-a618-4024-97dc-fa5e0e745648",
+        "f991af2d-9b2c-47a4-ac04-34f45116fdda"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "DISTRICT V",
+      "songType": "Remix",
+      "aliases": [
+        "DISTRICT V"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "38a823d0-70de-40e2-b481-aeb48e28cf5b",
+        "928e19fd-bf8d-4a60-abc0-4851a38b2a4d",
+        "c15e69d5-3e33-4616-b4b4-9dc123235c03",
+        "d266802b-0356-4b83-8851-6def1215bd48",
+        "e9216ff3-5daa-4a1e-a284-b0d64a06f7be"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "DUEL",
+      "songType": "Arcade",
+      "aliases": [
+        "DUEL"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "235dc9d1-5d19-4b57-9594-6c4f7f74f17d",
+        "2b39bc3d-98eb-47c8-aa95-bac7e4b09ed6",
+        "7c1a395b-094d-4dd1-ab78-12d15df45897",
+        "975d0669-b8cf-4ee2-821f-93afaf12a327",
+        "9a219dd0-2454-4c82-a11e-22d3e26c4d67",
+        "9b2c9b85-1d76-4dac-8b29-e462870b2818",
+        "b62454cc-2fb8-46d7-a496-1e6c7e02b8c0",
+        "bfdd1d24-893e-4531-87c3-065305b589d5",
+        "ecfbb7e6-aded-423e-b064-1e540dc9ccbd",
+        "f43fb64b-193f-493b-9452-6140252b0354"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "DUEL - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "DUEL - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2aa1c00b-8880-4519-bb48-1dd6585d638f",
+        "532948b7-f63b-429f-95c9-a71ca4afc0c0",
+        "55564313-ed78-4671-bb82-6830714d2129",
+        "556b1d1d-77cd-4f94-ad86-7675b0545b48",
+        "79839b73-cb1d-497d-9633-a9fbb0d5715a",
+        "9e1f57e7-4cc2-414f-876d-771b4214fef0"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Dancing",
+      "songType": "Arcade",
+      "aliases": [
+        "Dancing"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2292c641-f920-41b8-86bb-f856e30fcf2b",
+        "569d24a9-1b68-4631-8e47-e73115f157ee",
+        "688f6192-4a09-40df-8994-a27448df8f32",
+        "6bd42e16-0ed8-41bd-b29b-85e1a2a5cf58",
+        "afc68d69-4387-4dbb-bef5-87222bf9112c",
+        "d881ff96-ef2b-4b18-84a6-9231cdf9f438",
+        "fe3400a6-4ced-468d-a91a-f0e2565a7133"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Danger & Danger",
+      "songType": "Arcade",
+      "aliases": [
+        "Danger & Danger"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "02c09e2e-7a75-4333-aec7-a7975850d78f",
+        "0913ded1-393d-42c2-a523-e4199cd12a41",
+        "6b19b17a-a502-43a8-b6f1-33dc0f7e1340",
+        "6fdfcec2-690c-4b7a-9d60-514d6af737b5",
+        "724f20e9-6eb1-4bff-aa07-40a3da592a97",
+        "b31df2ae-ac68-4150-a5a7-4f5e37396e89",
+        "c833014b-7d26-4183-9597-3d45e9289f1d",
+        "d7130d60-e56a-4d03-b9c1-d1e56eb637b0",
+        "dae4b5ce-4b68-43ab-913d-852b976ebc66"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Darkside of The Mind",
+      "songType": "Arcade",
+      "aliases": [
+        "Darkside of The Mind"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "08ec17f5-d964-4673-b74d-55416a7f0d5f",
+        "121fb3ef-61a2-48b8-b1aa-cb1bbbfe8370",
+        "3378c127-2359-43de-92f1-f2bef6d9c24c",
+        "5e385b82-7dfa-4b2b-8591-1f77e2e4ba78",
+        "8a93b835-ce34-4210-a7c1-5e941a155e31",
+        "b33993a3-4140-469f-b743-3e0bcbc7361e",
+        "c9d135f8-2062-4ae1-b64e-34afe3f6c49b"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Dead End",
+      "songType": "Arcade",
+      "aliases": [
+        "Dead End"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0dbeee3b-7587-4cad-b1f3-982669750f6c",
+        "50c589b9-f24b-4ab3-9dfa-f480617cbc51",
+        "605fea5d-149b-4b45-994a-8a88d171d1d3",
+        "664088eb-405f-4749-aeee-4a2673673ac8",
+        "d089e9c0-522f-46ee-b31c-ae6431676c72"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Deca Dance",
+      "songType": "Arcade",
+      "aliases": [
+        "Deca Dance"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "3ec2636b-6bc1-4b97-a34a-07e91b4569f5",
+        "4ce256f0-b2fd-4845-a6d4-3992faf950e5",
+        "5778c891-e648-4141-9203-5e13254e4f7d",
+        "79b2e11a-a51a-43af-918d-052b48604d79",
+        "97b13571-6466-4cd6-91e6-2db846d6cd59",
+        "981d30c2-5283-47c7-b76f-e7029a5fae4c",
+        "994e4fb8-5d8c-4791-9286-7f7588432fca"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Demon of Laplace",
+      "songType": "Arcade",
+      "aliases": [
+        "Demon of Laplace"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2aca65df-3a88-42f1-af2e-d33b959c469a",
+        "733661be-4e98-47b8-ad93-c37e6e571ae0",
+        "a6459174-68f7-4dac-a336-2819f82e23ff",
+        "dca6402f-dc29-4062-86c5-6beeb93a85ed",
+        "f8cb4371-920e-406c-b2ab-da90e4ed260e"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Destr0yer",
+      "songType": "Arcade",
+      "aliases": [
+        "Destr0yer"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "02551008-a9e5-4ab2-be14-2a2224880aec",
+        "2362916b-43c2-48bb-90c9-61722ebbb27b",
+        "78ec7b60-9257-4a65-8a03-205fb0f494f9",
+        "80c41ed6-4ecb-4ff5-bb40-2719cb4782ef",
+        "989bdc8c-0d12-4378-8d3f-658a8443570d",
+        "bcce6922-586b-4d56-92b3-1a611e7cecea"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Doppelganger",
+      "songType": "Arcade",
+      "aliases": [
+        "Doppelganger"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "4a454fdd-14e4-4929-82ef-d89198fab13f",
+        "817c8efb-fa0f-4e0f-80d9-b500cac0fa29",
+        "850c723f-0c07-4b5f-879e-c2b196229fa5",
+        "858821aa-3884-4612-87af-b5ec605cadbc",
+        "8847120e-e6e8-4b63-a3eb-0c49545db1e8",
+        "cc06239a-9a15-43a5-9835-04ec342d78a9",
+        "d0d15e7a-c4f1-4ab3-a1ad-6830a8801f4f",
+        "d9b9ec9b-d221-454e-b698-29359202594f",
+        "f09d5f55-b40e-4cd6-a58d-91535d31fd85"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Dr. M",
+      "songType": "Arcade",
+      "aliases": [
+        "Dr. M"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "47504784-7df7-4229-83f7-8a36bcb9a929",
+        "4ba64de3-1fed-486c-b422-03080878f352",
+        "6e70cc49-3c41-466b-97bb-50becea9e919",
+        "990fa204-7b16-49d2-a49d-ebc0f0349929",
+        "c06d7c54-16e4-4260-ac47-93f490f70e2e",
+        "e71a4cfa-f949-4f6e-9c70-9e64d51580a9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "E.O.N",
+      "songType": "Arcade",
+      "aliases": [
+        "E.O.N"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "02ef0dc6-6e2e-491f-a410-006cb0686aa6",
+        "056f0c9a-fb7b-4d31-9e94-9c9296e0bb94",
+        "079dc34d-b8a1-4c15-ace4-556b4dedf910",
+        "1190de9e-5f0c-45c9-a953-a89ebb80ba9b",
+        "130dfe98-1b2a-4e56-adfb-338f728f7f0a",
+        "80ac1557-51f5-41d1-a6db-71a73aba0e5c",
+        "819d4200-d781-45ba-b617-fe89d589f3c5",
+        "cdc11074-3607-48ed-9c5d-8a28d000a233",
+        "cf92d7be-7a24-45a3-b304-63266e113910"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "EMOMOMO",
+      "songType": "Arcade",
+      "aliases": [
+        "EMOMOMO"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1ca2a81a-03ef-437d-b88a-ba86fc091303",
+        "33dc577b-3b03-478a-8f8a-c01616b5b207",
+        "37cd0b07-aa69-4eba-b575-55cf97d13915",
+        "50da0de8-7ca7-49aa-acfa-337518f7172a",
+        "5ae6a60e-7ad7-44ab-9274-7c41c3c66591",
+        "78a21c3d-1f79-4e4c-aabc-e8dc8f5ab522",
+        "b0ddcd69-6e37-44c9-b803-6649b21210ea"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "ESP",
+      "songType": "Arcade",
+      "aliases": [
+        "ESP"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0cb192c7-1aa9-49c5-887e-abdb25e42dc4",
+        "2d1ba583-cc46-4591-8df2-f182d32cd5a6",
+        "5647823f-3f08-4c36-9316-2e6ea49d6645",
+        "73c21fad-bd14-4504-83da-137e011e9941",
+        "77db06bf-10f1-4b81-8470-de39528b78a6",
+        "851fb60f-8ee5-45bf-9073-5e824ebad3b4",
+        "8a3f7712-fc52-4b47-abde-542571a67c91",
+        "b1d9bc3d-82c4-4822-8aad-342e3cc8a52a"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Earendel",
+      "songType": "Arcade",
+      "aliases": [
+        "Earendel"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "05713d7f-dcc3-4d8a-8aea-756b291fb956",
+        "2e327194-343f-47b1-96bd-6461ef81dc98",
+        "583fac91-27a8-4068-8462-9f969be53219",
+        "8eaf9033-8cc9-45fd-96ec-23d1de8f6d2b",
+        "d7104a6d-6f70-4001-b43a-8d5fd27dcad2",
+        "e3f71b94-d1fb-4919-b2a8-3d91301e97da",
+        "f9bd3b00-2688-4f65-a93c-4bed7819444c"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Energy Synergy Matrix",
+      "songType": "Arcade",
+      "aliases": [
+        "Energy Synergy Matrix"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0e2732c0-a1a6-4d09-a69f-6b210c9205f2",
+        "1f518745-682d-4ef4-8336-bdc3e44f8dd1",
+        "2b72659f-9d69-4ced-ac5b-6010cf8eec44",
+        "5a6eeb1c-9fa9-4092-9359-73a6761d55bd",
+        "cf405d77-1e75-4246-9f1b-0433e025ed1d",
+        "e106cb73-44db-4ccb-aea6-f6352e3eeb8b",
+        "efd051d0-1ecf-4f7e-bd0b-1544d673a3e1"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Eternal Universe",
+      "songType": "Arcade",
+      "aliases": [
+        "Eternal Universe"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1528a5bf-ebc2-4c41-82f1-66106a0b5ac8",
+        "1607a6f0-ad54-466e-ade0-eed78d79b28a",
+        "74741107-6dd9-4e45-9565-b3e22edc2008",
+        "8ab68362-e79d-4fd6-8e16-33cfe4abefc2",
+        "a62837c1-c7c9-49b2-a5d9-f8a72718f195",
+        "bc78fcc0-280a-41d8-b4a7-1ff7a2d532b9",
+        "e67ea79c-61c9-4151-b54d-518d8cbbe4df"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Etude OP 10-4",
+      "songType": "Arcade",
+      "aliases": [
+        "Etude OP 10-4"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "23ac2616-06c0-4806-aea7-6391228f6d37",
+        "2ccef7f9-083c-474d-91ae-b6ec1c5a5604",
+        "4e48f139-1c13-46de-bff6-4798ab17adbc",
+        "7bfe477e-c214-4de8-93a3-c1e575efd6ad",
+        "cc58f6e3-84f7-4636-9c8e-a96aa16f2bb2",
+        "eb802deb-93b2-41e7-bc10-4b2335513181"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Euphorianic",
+      "songType": "Arcade",
+      "aliases": [
+        "Euphorianic"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0d300f2d-8e75-4ce7-a844-5e60afca5a4e",
+        "35dfefe6-e790-46ed-a350-7637279f9820",
+        "41875ef4-055e-491a-8e69-c4a24f2d58de",
+        "44c44271-eed8-4849-bc89-43a6a9237e6f",
+        "908e2a27-071b-42af-82f1-48e2e841779f",
+        "a41e6367-e520-4af1-b1b1-7b940ca110e5",
+        "d22838f6-4d77-4674-840e-99c99da8828c"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Euphorianic - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Euphorianic - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "06470584-1909-4d59-870e-4217b122635b",
+        "0654716a-182a-4f9a-94c0-565bd40dbf2e",
+        "173d5160-e604-451d-b9e0-0fc440e78a99",
+        "99f4ba13-bfe1-44e0-b8f3-5b8772c0f5d5"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Extreme Music School 1st period feat. Nanahira",
+      "songType": "Arcade",
+      "aliases": [
+        "Extreme Music School 1st period feat. Nanahira"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2d5666ed-b495-43b8-b71a-ac8c2386b585",
+        "637b61d2-6e8e-448b-85b5-6b6c85579ce1",
+        "73ecbffb-a0bf-48e6-ad69-822ef2742355",
+        "7af37cfc-d982-44f1-8ec0-57bd59cf48c3",
+        "a4843505-1d9d-413c-a4f9-adf427d9a6cf",
+        "a4ccd215-9c68-46f9-baeb-5a9c7f9ecaf0",
+        "e2d16a0d-c800-4ab7-b2c0-29b8878dcc26"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Extreme Music School 2nd period feat. Nanahira",
+      "songType": "Arcade",
+      "aliases": [
+        "Extreme Music School 2nd period feat. Nanahira"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "4a508e15-568d-4e4d-a4c5-822a0986cc4e",
+        "667daea6-54d3-416c-b4c8-0914e3846175",
+        "6b62ca90-a820-4252-aed6-86a5cedd1296",
+        "899a24f9-51cb-428a-ab1f-9d27e17c9391",
+        "8a2a0ea9-3577-400c-9f8c-221cfbad6691",
+        "be195148-4a14-47d6-aa49-228e3dd160ec",
+        "ea49f0d8-66c3-41ce-9441-d23adf9304f8"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "FLVSH OUT",
+      "songType": "Arcade",
+      "aliases": [
+        "FLVSH OUT"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "160bb01b-a182-4641-ade9-26202b994291",
+        "1a6ef466-f114-4898-98c1-c0b2f16c73ce",
+        "400bdf8f-bb6c-4efe-9b94-b3696d1197dd",
+        "66707d16-a646-4db3-84f6-f977e976d2df",
+        "7aca4f67-d12e-47b9-9497-cc22fa57eb87",
+        "a4b868c1-7374-4bd8-b4d0-943ab58555a1",
+        "cee33f3c-b082-4e3b-bde2-652ada4f685a"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Festival of Death Moon",
+      "songType": "Arcade",
+      "aliases": [
+        "Festival of Death Moon"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "19029c98-53a1-4ee5-b3cf-e9d8eb08b1b2",
+        "321457ef-2936-40ca-b293-6b0b61cb9582",
+        "72bfb883-f72c-4d9b-b95d-f380d54dabb5",
+        "977ba3c5-e8cb-4c38-96e4-17c453503b92",
+        "aaead2aa-3a79-402b-849d-ce58d9cd487b",
+        "bf0346ca-b3ab-4f1f-9e7a-d6b1550ffa17",
+        "d03407f7-db9e-4843-b816-b747eaad69a6",
+        "fa701e61-9b18-4217-ad0c-bbd7b5f73323"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Flavor Step!",
+      "songType": "Arcade",
+      "aliases": [
+        "Flavor Step!"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0966bd4e-ff68-4d49-ae64-0296d5f9c1d5",
+        "5381df52-aba2-4a3e-a232-98f530b6c827",
+        "59fb241f-5636-4fa6-9790-78583f036730",
+        "6d0de5d3-aafd-456f-ab40-57bb9208c61d",
+        "6e129584-e710-449c-a93d-67f5b825ff14",
+        "aa840604-5fea-4769-be82-db7488cafdf4",
+        "d7e5b49d-61f0-4e82-b350-5baaeaf60d07"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Fracture Temporelle",
+      "songType": "Arcade",
+      "aliases": [
+        "Fracture Temporelle"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0b5a1e8e-97c6-4edc-86e0-8a774a2f65cf",
+        "3d629069-224a-4c53-95b9-e3ed36e21b5e",
+        "4ce51bfe-c8f0-4a15-a5bd-a22f04a74260",
+        "767ab910-c644-4c36-895d-fb77862a592f",
+        "76a78685-c216-4a7c-89b6-f8bde84aa924",
+        "9f02350c-d5c2-493a-a72b-8d776ea9bb0c",
+        "e8058e85-c236-40b7-b55d-9e9d5c112ddf",
+        "f885804a-93ba-4e2b-b42d-bba86c73263b"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Galaxy Collapse",
+      "songType": "Arcade",
+      "aliases": [
+        "Galaxy Collapse"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "18334638-41eb-46e4-b9b7-bacd7387f621",
+        "428ce80c-d00f-4eca-8577-d421f9cfcfe7",
+        "52b3b785-f15e-47b6-af3c-5659922a92aa",
+        "53b193bd-fcbc-4f31-b4c9-e38ee7a046c3",
+        "687fa5c8-7dc5-46ff-8e5f-e2560b01d1e6",
+        "76be7c89-6e17-454b-9420-40f6369d290e",
+        "9fd1ed6d-2144-44aa-94f5-3efa0aaf360f",
+        "f2906fb3-3f2a-4315-9fb7-5bde23121cbc"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Ghroth",
+      "songType": "Arcade",
+      "aliases": [
+        "Ghroth"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "19f3d91a-e3c4-498d-a4d7-0d61f440126c",
+        "1dcbc26e-0c70-40ea-9269-90a6078e019f",
+        "36269e11-55a6-4879-8655-0a5ad0151de6",
+        "396eead3-b30e-4603-b491-7abda81a4123",
+        "5909edd4-3bce-4860-a2a8-abc56ed2d54c",
+        "7a4a17ba-e877-4fff-a90b-aa560993a759",
+        "7e8ed42d-235b-4b6c-b5ff-1acaeee17be2",
+        "a45242ca-9a82-425d-b0e1-3111e83c2368",
+        "e9993a9d-8003-497e-bfcb-6e04dca8f911"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Ghroth - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Ghroth - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "60728f94-5658-416f-b7ad-a338390b0062",
+        "80b5a2b1-0a4b-41c9-b7a6-ae71049fc5b6",
+        "973da662-bc03-4af3-84cd-5e7ac7666982",
+        "cc46ba2d-e721-4a75-95d9-2043ebea959f",
+        "d35a222e-a53d-4129-8930-b9f21f05f6a0"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Giselle",
+      "songType": "Arcade",
+      "aliases": [
+        "Giselle"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0bfe7a21-838b-4e28-b641-3707de3a352b",
+        "44ad69fe-4dc2-4eef-8b93-98d4443d9f34",
+        "56a5f5d7-4a55-4099-b60f-7d097272c48b",
+        "616e99f1-3622-48ba-94d0-88f11efcd0a3",
+        "7b4e483c-4bdc-4304-8df2-faa58c1c8a67",
+        "83e3af54-ffb4-4a46-a648-4f6e74aebf9a",
+        "9dbc3644-b78e-459f-8b2b-032db000d881",
+        "ec73746c-f6ed-4ca8-bc8b-3930575ab3f2",
+        "ff0efc5a-bca2-4090-9791-86dfdf8d3b82"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Glimmer Gleam",
+      "songType": "Arcade",
+      "aliases": [
+        "Glimmer Gleam"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "5ee73d6b-7baa-4ac7-bf94-91b44c8ef23d",
+        "7e744654-0968-45af-9d70-f4f690b30231",
+        "af4d80af-62d9-46e8-89eb-be150cfc8eec",
+        "b092d717-9069-46f0-acd1-789be286ed8b",
+        "c2d8362d-47f4-4f2d-80a6-c24c278bc57f",
+        "e47f4e97-ae9c-4170-94ab-44ae2ab6016e"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Goodbounce",
+      "songType": "Arcade",
+      "aliases": [
+        "Goodbounce"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "091ec47b-832d-41c7-a494-daec7464fc69",
+        "1341b489-4b25-4eac-baae-18d742d53a80",
+        "71cf8ce4-69e6-4080-8e32-12be32be675e",
+        "dd919243-0b9d-454e-8317-02032d825ae3",
+        "e7dd8b83-e7f0-4e68-a595-ddd627a7a2e2",
+        "ec0b55c6-e356-4dc2-b1ad-e3db2e529d83"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Goodtek",
+      "songType": "Arcade",
+      "aliases": [
+        "Goodtek"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "01cb8665-763d-4675-be39-e4b2a772053b",
+        "06e41c63-aaa2-4ff8-833e-ac3007b4cffa",
+        "38bc164c-3179-4902-acc8-bc059926f64b",
+        "58143238-7898-4646-8d70-da0cfcdd3795",
+        "845f68d3-7ead-4286-9020-3eff8768b51a",
+        "972bdbdf-89f5-49a1-9d5a-33b680df5d60",
+        "ac2dfc49-0104-45f3-9e34-188a7b644409",
+        "ca1e51be-ec69-4888-9c9a-71bbe3d27540"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "HELIX",
+      "songType": "Arcade",
+      "aliases": [
+        "HELIX"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "17259210-c002-476f-85a2-960cf56a1d2e",
+        "5b8c938a-a84d-47be-868f-f38f12ca7d17",
+        "7b650c4a-e16d-49e8-8405-639c44ea4abc",
+        "9b6f9bf0-c342-4086-9001-631bb30db863",
+        "aa4a6992-0cf2-4113-9424-b1070a29e5da",
+        "bbfae2c3-274e-4be3-a023-9bb1060f9cec",
+        "bf8271ac-612a-4eca-94a0-53dad1115da5",
+        "c68861a6-e723-481d-9b1e-3ec2198c38b6"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Halcyon",
+      "songType": "Arcade",
+      "aliases": [
+        "Halcyon"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "18c9b389-0c3a-4304-9f3f-2c308be9d098",
+        "2fcd5553-aeaf-4c7f-99cc-82e2e3bfabb4",
+        "40be8bfe-7149-4627-8779-90702ddac3f7",
+        "653ae7b9-78f9-4bc6-951b-5333f1289917",
+        "8aec0e0a-c4d1-455d-b01c-1109d89374f2",
+        "cd4e2525-6272-4799-89e9-3cf51e7dcaa2",
+        "fe54ef49-e3e9-49f2-acdc-2279d8818874"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Halloween Party ~Multiverse~",
+      "songType": "Arcade",
+      "aliases": [
+        "Halloween Party ~Multiverse~"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "12e7669e-3335-4ae9-bf3c-1125b1d3811f",
+        "19f916b7-a817-4938-872a-779c29ff0e3e",
+        "3a669aba-0a25-46ce-98db-f48dc79465d2",
+        "3ed8419f-1301-4d02-b2bd-11e43ccae155",
+        "47d7317c-48e7-454d-b244-c2b1fa70ce78",
+        "617a8173-71af-4a3c-9382-956191157bd3",
+        "9ac10a3b-e8ae-4bd0-a9c7-e0613b0bf704",
+        "9df6207c-60c6-4c4b-aeb3-4b32bcec4224"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Halloween Party ~Multiverse~ - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Halloween Party ~Multiverse~ - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0f246f80-bc7c-43f0-a3aa-f81d06be6a28",
+        "24e4e34f-fa75-412b-bfe6-0b7bb7084dd9",
+        "4a1c3a05-df71-43d8-86a6-3acd3029242e",
+        "80341f98-da53-4a65-9554-133047638cce",
+        "a3ea746f-57dc-4ac4-91cf-2ed189ae94fc"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Heliosphere",
+      "songType": "Arcade",
+      "aliases": [
+        "Heliosphere"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0e6c90a5-dbf2-4cda-9336-3a429ce70283",
+        "36b14eff-1c5e-40bc-9671-521581ac6e12",
+        "67c16707-985c-43cd-a928-491acb2d0ee7",
+        "68544705-b307-44d0-bec0-addedf1c852a",
+        "6c062217-e1e2-42d1-8c70-1d8fc5d725d2",
+        "96d0fc65-cc7c-4fd4-a7e5-f2620d4265d3",
+        "a15d1f3f-49f1-4c6f-81d6-f1d2add59ec5"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Hercules",
+      "songType": "Arcade",
+      "aliases": [
+        "Hercules"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "23c40225-0e4a-4d7b-96b2-622e48a62995",
+        "47c9df41-b2d9-4780-8da8-8bb9c4089468",
+        "718fe758-52dd-4d69-ac37-e49d6e0d9705",
+        "7d48fbee-d4bb-4eb6-bb04-378acc8bd98a",
+        "824580e6-04fd-403e-8861-6894366efcd5",
+        "9d2b91a0-4690-4e18-a366-ba145a1e8345",
+        "a075b19a-7dc6-46bb-a786-85dbbc1be10b",
+        "dd43ecf5-ac68-4ec4-94e9-ddbcc8e1a0dd"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Highway Chaser",
+      "songType": "Arcade",
+      "aliases": [
+        "Highway Chaser"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "14ff40f7-42de-4c54-b6ac-f26817b90a24",
+        "2e8c140f-7728-428a-b9b0-f7f32bb54ccf",
+        "36f7c4ee-9bdd-4a84-93e2-45be2df42940",
+        "ac49ef09-bfe0-4828-b319-86fab6bb2d59",
+        "cbac0ba2-ce29-45b2-bb22-289182b0d8d4",
+        "dfe9815b-d4a1-4b3b-adb5-3682a79a1ee5"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Horang Pungryuga",
+      "songType": "Arcade",
+      "aliases": [
+        "Horang Pungryuga"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "153b3722-39f0-4865-aa7e-21c04b56f4eb",
+        "44de2e16-d3b8-46c0-9f27-82a02328405a",
+        "6fbd2b0a-8589-4f7c-858e-b268d102b9fc",
+        "8290e595-6415-4a53-8caa-b7e7cb070fe1",
+        "8f741f37-560b-4646-8ebb-bc1cfe2caccb",
+        "96637e58-39b4-4487-a160-77558dd15bfa",
+        "b7c5ad09-3070-43f7-afea-5afeebb15c0d",
+        "e9f805a2-1040-4b96-b021-e34cd15ac166"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Human Extinction (PIU Edit.)",
+      "songType": "Arcade",
+      "aliases": [
+        "Human Extinction (PIU Edit.)"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "08d9a679-7d78-46bd-9b18-2a5886fb6438",
+        "13c4e895-a17b-4980-acb9-aea357f82fcc",
+        "36a779ed-1da9-4836-9a48-20c08315fff1",
+        "af60aa34-48d4-4d3a-9ca3-ec3384271638",
+        "cb8be49e-0c55-460b-8685-f891d0f38eba",
+        "cc412643-0d8a-4993-944f-ae183f776ba9",
+        "d0a9672e-d26c-4cf0-a803-e702083f324c",
+        "f7dd1864-e95f-4022-a09b-38a960f108a8"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Hymn of Golden Glory",
+      "songType": "Arcade",
+      "aliases": [
+        "Hymn of Golden Glory"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "01dd614a-d8c1-48ce-9055-31a3ebfd4d44",
+        "0573f996-fb48-46fb-ad00-cf40c89c7d04",
+        "59342deb-0b8f-405f-a816-0df5472db7a4",
+        "8a35c758-50e1-4200-b91c-36c5623d5e30",
+        "9a13ce70-6e83-48bc-b4b5-428fe4a606a8",
+        "f5b32695-776a-40ef-85da-42e326c1b352"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Hymn of Golden Glory - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Hymn of Golden Glory - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "11d4873e-559b-4cc7-b717-7ca609ad459c",
+        "11e66074-d13a-4fe3-8700-34be96bb1839",
+        "1a373d37-5094-473d-9eb1-6a08794838fa",
+        "62545628-0b41-41e1-8ca2-0a72a0a01aa7",
+        "7780a864-4646-4786-9372-904cb7180a16",
+        "8a1b8719-f44e-42b8-aef0-815c6e2e28b7",
+        "be8175d4-f16c-4cf4-b927-41eec96d5e92",
+        "d71308d5-8c58-4288-b3de-b885ddd7988b"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "INVASION",
+      "songType": "Arcade",
+      "aliases": [
+        "INVASION"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "069ea823-5878-48dc-a9ec-0ca597f8e3e1",
+        "40976860-be49-4e46-8316-d71b273638c0",
+        "582f831f-d3d9-4da1-af7f-284c4b400539",
+        "5b54020e-1730-4709-bbb2-82db69dbdf35",
+        "6b93b8ee-ba22-4367-bdc4-4ca05548fddd",
+        "aebadae3-74c8-4f0c-b89d-26127da5e8c8",
+        "c571e276-5ebe-4cb6-8bf2-5488fbd04e3e",
+        "eb9a0ee7-0675-42f7-b127-0b150655ce75"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Imaginarized City",
+      "songType": "Arcade",
+      "aliases": [
+        "Imaginarized City"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2292f760-c8d6-441e-b4b3-c488c9326cf3",
+        "37b53f10-4425-4fa3-adba-6a81fa379cce",
+        "69bb325d-0dc7-4669-82e8-a2ade3270fce",
+        "6da92105-277b-4ec0-8171-cc60dd8fd596",
+        "6f627269-b147-4d16-8d0e-9c25423c5f41",
+        "81fe5408-2762-4500-acb5-03aad34f012e",
+        "85657f5f-c04d-41b7-bdf4-ff774714cd2c",
+        "a0c2a09a-2a0c-44c5-ab9f-b3e9d8122da1"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Imperium",
+      "songType": "Arcade",
+      "aliases": [
+        "Imperium"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "28739a8f-7362-45c2-af24-2e3472d7e09d",
+        "29645383-1991-4ba9-b4fd-72839ade1e5a",
+        "36c0288b-7029-410d-a488-89bd42798ecc",
+        "6354a4db-f2d4-4514-96c0-cbe066ec78f0",
+        "a592f81d-0f5e-4a13-bf29-57e00c8264ce",
+        "b4319564-0351-41d7-b8d4-a5107c7b0020",
+        "f76ca78e-a1ab-446f-ad2d-480b047648b3",
+        "f7ca2cf4-0d04-4edc-b5d8-f38c685b2c51"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Iolite Sky",
+      "songType": "Arcade",
+      "aliases": [
+        "Iolite Sky"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "056a44ef-e18a-405f-ad9f-3273ed9fb9f1",
+        "143c3d22-ad3a-44fc-b6c6-fa48351e98fc",
+        "61d85e3c-3508-4a2d-bd2b-4782b6b155d0",
+        "8a563209-cf5b-4be3-a23f-43e9a54642aa",
+        "8d939fcb-2bac-434a-86a7-1894fd6f7be1",
+        "c0d6cc9c-11d6-481b-98cf-2bd064e2747a",
+        "ce61094f-75de-490d-b5ea-603db80cf346",
+        "e0e0ec67-63b5-4bbd-b739-abfc88b94550",
+        "f7274e2a-ffea-4a85-bc60-a9b140deece2"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Jupin",
+      "songType": "Arcade",
+      "aliases": [
+        "Jupin"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0db2e54b-a7a9-4d8b-9582-839f6929dbe7",
+        "141ebe54-689f-461f-bf2e-0f663eaf85e4",
+        "1e4daa4a-d508-402d-b0c8-edca18cd7bcd",
+        "3fc2d5b9-aaca-4528-865e-f854b93bdb5b",
+        "43db6123-71ef-40f0-95dc-f98a0d62dec0",
+        "78b3bd30-39f5-4888-b7a2-079b0ce7b521",
+        "9c13fefa-e9eb-4dfd-aa85-b9d4825f79cd",
+        "bac35cfe-2923-4dfa-b792-6246ff783c55",
+        "dcb010ef-80bb-4788-986d-55af129b8deb"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Jupin - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Jupin - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0d29897f-1c84-42e4-bd5a-55ddb98594a4",
+        "1146bf77-92a0-4a8e-a387-26b17f6929e4",
+        "29e01966-7006-4adb-bb01-bca75aeaebef",
+        "38bb0c88-7b52-49dc-bcf0-129b1eeddc38",
+        "41e49ad2-c4fa-4538-99d4-3fd0920dd636",
+        "ab00d739-584c-4dc5-98d3-185561bea3b3",
+        "b0b6253d-39ac-4c49-bc96-56baf81e8d24",
+        "b82813ff-90dd-46c8-9426-21723a0dbd8f",
+        "c3214576-fff6-44be-98ea-30f9ff6654c2",
+        "da805a08-f65c-44eb-be3f-1adae2916afd",
+        "e99f5911-4786-4868-a51e-516c5c175350"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Katkoi",
+      "songType": "Arcade",
+      "aliases": [
+        "Katkoi"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "3191bf59-bc96-471f-b601-4efccadb044c",
+        "38fe3ab8-805f-4cf7-b348-d6c546521fa7",
+        "5ee5f41d-2b6c-40a8-b670-b8e13f4e5fe1",
+        "68cec7ed-2dd1-4215-a94b-a139833ba9ab",
+        "70c67391-688c-433f-84af-37848a05e210",
+        "7619f1ab-ff01-4287-bf20-79817eb78d39",
+        "af3542f7-07cf-4c32-986a-e31f4a6e8db1",
+        "da54e8a3-2982-442e-8542-dd8a151979c0"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Kugutsu",
+      "songType": "Arcade",
+      "aliases": [
+        "Kugutsu"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "44b89c86-1782-4471-aef9-e37b8044ec51",
+        "80404976-f6a1-4932-a9b6-e40048301915",
+        "cc5fd5c5-3350-4c72-868f-6aaf7a91a5df",
+        "cec064a6-822a-4e14-aee7-93cf26a19acd",
+        "e1e7db63-fb4b-4028-8de2-07091b58f149",
+        "f5bb66aa-beb3-4276-b9e8-1eda744d676e"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "La Cinquantaine",
+      "songType": "Arcade",
+      "aliases": [
+        "La Cinquantaine"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "3556a8b9-c73c-4823-9b3e-440931d1b8ed",
+        "828c3d4f-b44b-450a-ab2a-9c1fcc863566",
+        "d94807b9-6aa3-4b40-bff3-10818eee4880",
+        "e5ba8b61-6a24-4ab1-80d3-72e7cce3b79f",
+        "ef0b3927-28e2-480b-8d02-d2a00f1779df",
+        "f1634ff0-e6e7-4f47-9d49-5a5a53a043a3",
+        "f3ec92c6-9017-42ae-8409-4fa9261dd798"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Lacrimosa",
+      "songType": "Arcade",
+      "aliases": [
+        "Lacrimosa"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "07eda091-d405-4dc8-a41e-d8f4474d3035",
+        "0a6211e5-e627-4531-8a63-6f6d09db8841",
+        "22a0d6c3-34ee-47b1-a632-fa6f7947995b",
+        "3350b7e4-0f7e-44b2-bfff-b7f7e8b6f272",
+        "6605f348-d2d3-4cd3-ae4a-ed4b5776425d",
+        "823e43e0-8ad0-43b3-b77f-471cfbc0ee80",
+        "a00fad48-962a-42d3-9093-187bd08a951e",
+        "b0de46d5-00ff-4a14-8ad9-9f939e0aabb6"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Le Nozze di Figaro ~Celebrazione Remix~",
+      "songType": "Arcade",
+      "aliases": [
+        "Le Nozze di Figaro ~Celebrazione Remix~"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "34257e9d-ea45-4c61-a6ef-4bdbc447b8e1",
+        "3bf35ed7-72c0-4abf-93e8-410f72d8a2ef",
+        "57c2fa8d-2b0e-4b12-9a11-e4be479c6a0b",
+        "78a5d7b2-7a3d-405e-84c3-7e7c782c5ef9",
+        "9338d2f6-2811-4ec1-bb11-fe73d0c4ed8e",
+        "9d0cb83f-b365-47b8-bce9-2c4c98f77dcf"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Little Munchkin",
+      "songType": "Arcade",
+      "aliases": [
+        "Little Munchkin"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1449b9e0-3b08-464d-8e70-7a5cceac421b",
+        "23e79c3d-aef0-4a14-9105-a62c40295588",
+        "2c24f864-4bf5-452c-9e95-3db6190547a7",
+        "3530ed03-86ef-4738-9ead-14d3403f194b",
+        "54e525a8-6001-46ee-8b61-d922e8d13f65",
+        "58168360-16f0-4657-9113-37c31da40732",
+        "6812f63b-efac-479b-a4d9-26177acdcaa0",
+        "b387bf71-6ad5-4d5e-aa39-3fabecc97c5d",
+        "e57594cf-c009-4681-99cc-e1fcdce8f8fe"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Lohxia",
+      "songType": "Arcade",
+      "aliases": [
+        "Lohxia"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "35059616-a5b4-4162-b6c0-4b9843f0d45c",
+        "3571e44c-8528-4417-bf58-788e85f41a15",
+        "a774e662-ee5c-4f97-ab6b-1280b827c59c",
+        "ba23dd0b-e106-4120-b10e-9b8258be2e5c",
+        "c7de28bc-8aad-4892-bbae-41d126cb0ed6",
+        "e08a4d03-c2f3-41af-9974-d456cbddbcdb"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Lucid Dream",
+      "songType": "Arcade",
+      "aliases": [
+        "Lucid Dream"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "18054066-8091-42f8-a288-0ecb89f2530a",
+        "26335b53-3471-4fdc-a0b9-6c3da72e8a99",
+        "48fa4b56-b080-49ab-86dc-39043c0f936f",
+        "89c171a8-f9b6-4e76-a5cf-1a3f3585089a",
+        "bd03bc8c-0917-4c74-b10e-3b024776e4fc",
+        "f354de44-fb6a-43bf-843b-b2675dc4d322"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "MEGAHEARTZ",
+      "songType": "Arcade",
+      "aliases": [
+        "MEGAHEARTZ"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "19a6e9c2-4878-4a58-be05-d24d8f29a08e",
+        "294079fe-d0a1-4be6-92f1-1e7c41e6d793",
+        "471950e6-f738-46bc-b278-8e6ac148e78d",
+        "6aaf9a13-2340-47ba-a43a-2d426fa9d4e3",
+        "91c14443-47cf-4999-9f21-981ebbec445d",
+        "951e4bd2-633f-4027-974c-e99269fc7725",
+        "9fe90e16-6163-4214-b395-c642a7fa7d0a",
+        "e0ee1851-7720-4c7b-b7e6-e5715afbf203"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "MURDOCH",
+      "songType": "Arcade",
+      "aliases": [
+        "MURDOCH"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "10669973-c29f-4ac8-b492-03206f0ac659",
+        "2f5f57ab-de6f-4b43-80b0-57192c966e9e",
+        "3613a095-6169-4d16-acc2-aca92f2251b5",
+        "46899c5c-186a-4e1a-8538-cd55e6db77bc",
+        "80f419b9-b968-48cf-8554-58923015fd33",
+        "b4c387c4-7986-4a43-b5b1-e92572d52d55",
+        "dc07cfb1-1ff3-4e3a-be31-54466f1114a8",
+        "fe2581c0-06ea-4982-a3b9-a4738cff9b1d"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Magical Vacation",
+      "songType": "Arcade",
+      "aliases": [
+        "Magical Vacation"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "02425491-334b-433b-91fc-0e54be450280",
+        "312d8e0a-56af-4d6e-9247-2324ac69e2bf",
+        "88fa92bb-3a6a-4d16-859d-b5cdc3b04641",
+        "d0bc545a-23e1-4185-a00d-65d3f3bac296",
+        "dd0e005a-79eb-4396-8183-9f1f71639b62",
+        "e9bd4364-be44-4429-8d0f-c68ca0a1de22"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Mahika",
+      "songType": "Arcade",
+      "aliases": [
+        "Mahika"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "4a723537-34ac-4b10-a9e9-5c52974bd56b",
+        "50cdaae9-a464-4221-a9b0-57b16e47bac2",
+        "7cb32ece-f2d0-4303-a57f-068aef51386d",
+        "9b9e6c6b-50d7-4bb2-acbf-39939eae578b",
+        "b24014ca-ff41-4dd5-936e-143c496e541e",
+        "bff39572-57f0-48ae-9b79-601ba82d1bb6",
+        "c9861338-16bc-4788-be97-e85850a812fc",
+        "e6f0f0a7-2421-4b88-97b2-56ba5ace4cdd"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "MilK",
+      "songType": "Arcade",
+      "aliases": [
+        "MilK"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0c6514fe-f734-4d6f-8b9b-99261dff7625",
+        "331989c3-531c-44f1-931f-9cb7397933e8",
+        "78055026-4643-4316-a4e6-9c9bd6e7c3ad",
+        "78c73ba5-e8e2-474e-a92c-e3714e4df24c",
+        "7d167f7f-0794-4361-b33e-1268c56a6512",
+        "8afbc5c2-d85b-4642-a8bf-e708ee4cca87",
+        "95d165c5-dd30-456e-80c0-e1f72b48bc33",
+        "b2f7aa41-a623-42f6-87a7-678af6f1c00e"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Moment Day",
+      "songType": "Arcade",
+      "aliases": [
+        "Moment Day"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "021d5313-b1fa-412f-a689-629f72cadc1f",
+        "1d219250-1eea-4154-ac0d-8dc00b3a9b1d",
+        "2d0d14db-bc2e-4807-a0e9-b2d5ec93e3ae",
+        "3f853efe-dddf-403f-9ecd-d81806dede82",
+        "607a777c-00cd-4ff8-8cea-214e63d540e9",
+        "a86b81f5-932a-4a43-8066-d13c1c7f2603",
+        "cf1b1110-8cbc-462f-bb04-e7557c6004b2",
+        "d0793769-8093-443f-addd-0d28607e560d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Moonlight",
+      "songType": "Arcade",
+      "aliases": [
+        "Moonlight"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0a2dad90-a036-4a20-b175-e6f7ae2aa5f0",
+        "23154bb7-1835-4578-a3ce-b6a469119f7b",
+        "54e2d9cd-46f4-4637-b3b8-20f70a84b3d7",
+        "9ec4675c-6eba-46fb-9276-7bcbe3acb426",
+        "b7b08169-6212-4b37-a12c-5ec309589cd8",
+        "d03c931a-354b-4177-a732-35271e0bc49e",
+        "d4d72efb-db4a-41f8-a764-bfcbc0438cb9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Murdoch vs Otada",
+      "songType": "Arcade",
+      "aliases": [
+        "Murdoch vs Otada"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "05cb1d58-a51b-40b1-8fcd-31e6c7300639",
+        "448d5f4d-3a44-4e09-9035-c0964f2d7977",
+        "79ca8976-938b-408d-828c-724fa2c6bedf",
+        "9a336ea8-b4f4-4079-9188-725f5867d3df",
+        "a61a2703-8351-4c19-b958-bcb41da5d105",
+        "ad90dbe8-7ee9-420b-9daf-b6f68e60d171",
+        "d13a492c-5706-4af1-8c26-696bde3dd2de",
+        "eb1c33ce-7c29-4f39-b085-c1c5526b8e62"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Murdoch vs Otada - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Murdoch vs Otada - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "3ac2a0c4-7bc3-4a09-97e8-07f7710254e5",
+        "435ebf97-425a-485a-9c5a-040634e76823",
+        "b2cabf19-4421-493b-893f-14a3eae66c48",
+        "c693dc55-3414-4454-a99d-e96810efc669",
+        "ec262fb9-78b2-4e6e-956f-5e2d2345887d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Nade Nade",
+      "songType": "Arcade",
+      "aliases": [
+        "Nade Nade"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "4738525f-002f-4adc-9f39-334e90fc6ffd",
+        "91c273e3-fb75-46ca-af56-84a46576d311",
+        "ac60ff19-af82-4ac7-8c29-1b0d8f5b2483",
+        "e382189f-dccf-43d7-8ec7-b6b3c674b47f",
+        "e562d20a-3c4d-406f-8b0c-4508cef56ee8",
+        "fb0de0b0-8d71-4d02-8376-f99230601b10"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Neo Catharsis",
+      "songType": "Arcade",
+      "aliases": [
+        "Neo Catharsis"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "08603efa-a00a-4191-81b5-e41bf3e42a16",
+        "214b8f88-31be-4ab1-9836-9274bfce5dad",
+        "2d74e5a4-5f13-4651-b182-73d306001182",
+        "6eac7629-580d-44d6-9bb9-593685316bf9",
+        "9d68b8a8-2010-40ba-bd7a-8ee463ac78ea",
+        "bf998ccd-3e44-41be-9d31-8244abc1f2a4"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "Neo Catharsis - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Neo Catharsis - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0395aaaf-85db-4a01-9033-ecf9d15ee3a5",
+        "450cfcff-f739-415a-9256-78f5182c603c",
+        "9c6c249a-a975-45fd-af87-f58003eafcb6",
+        "d78f8436-5882-4f9e-8c04-2fbe80d76545",
+        "f1093fe3-ec45-4ed8-96e6-dba85b7bbde9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "New Rose",
+      "songType": "Arcade",
+      "aliases": [
+        "New Rose"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0c70bba4-3608-4b80-a838-7f51a61bcf2f",
+        "61ece5fc-dcd1-41bb-b826-d854ec4d2c29",
+        "6ed694a6-6628-4be1-b48c-d28aa78275e3",
+        "7307d1a5-2ed2-4bda-8d78-e82bcc7f2df3",
+        "aabf8eed-3402-4cfe-9f16-cd7cf16d635e",
+        "d1153f8f-e089-4b34-9b5f-6c78771c9c3f",
+        "fe85b12a-f949-463a-b6df-e0facdf54140"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Nostalgia",
+      "songType": "Arcade",
+      "aliases": [
+        "Nostalgia"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0bf2290f-62b4-44ab-bd76-8abc6ba74ddf",
+        "2111b29b-ce7f-4601-bd8e-f36d9e99223e",
+        "582e3144-852c-4e30-bed6-dfa7e89039c8",
+        "a17f4dbb-c5c6-4d0e-a04e-f0a3c46c171e",
+        "dfa2b325-cdf1-4448-9f69-ba387605f5cc",
+        "ef3df641-57b4-401d-aeb2-1e0c1e9e960b",
+        "f612a833-91df-4e08-8754-0e16b4a79ea1"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Nyan-turne (feat. KuTiNA)",
+      "songType": "Arcade",
+      "aliases": [
+        "Nyan-turne (feat. KuTiNA)"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "4075b642-81f5-492d-8e55-679c7f699805",
+        "52371068-86ef-4630-bfcd-f68992ae80c9",
+        "6bab1c97-5dd8-4554-bbfd-a4a1930416b9",
+        "b0b90a74-a5cc-432f-9185-8a84a6897df2",
+        "b975d074-d9e8-430a-b7c2-cec9d1732aba",
+        "f4c5a5e7-b407-4e84-8261-d9bed9d37d06"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Odin",
+      "songType": "Arcade",
+      "aliases": [
+        "Odin"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0f41c5f0-5101-42ae-a305-028d9b0c2fb3",
+        "7a143b28-6a6a-43d3-937f-8c6f6590b033",
+        "96ee327a-39b7-4d8a-8240-36c6e83a8c53",
+        "9d1f603e-4434-49f8-91e5-3bd98ab94e1b",
+        "9f65ce37-8ba3-44d3-8092-34ee1c73ed1c",
+        "bf880af7-0be3-41b2-86c4-bc77df6a8547",
+        "cbfac1bb-1e4c-4b99-9ba7-3ace18da1ea5",
+        "d65a3d50-a159-4650-8097-f1e1d1fe5788"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "PRiMA MATERiA",
+      "songType": "Arcade",
+      "aliases": [
+        "PRiMA MATERiA"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "24317200-b800-4aec-95f1-e20435509e65",
+        "62c4005b-f849-4a94-9136-1ac3f0fa1c1b",
+        "8ba6fd0e-b63b-4853-bf49-ed4a2eaba01b",
+        "a594c5f4-6b37-4bcf-9677-84d2a4f6bd70",
+        "caf2ff19-b68e-4d71-8aba-b9de789cda30",
+        "dcfc40fe-d15e-4f7a-bccf-a0067564ca1a",
+        "fcd89832-bee4-4c06-a8ce-c48ba2b56c83"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "PRiMA MATERiA - SHORT CUT -",
+      "songType": "Arcade",
+      "aliases": [
+        "PRiMA MATERiA - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2afcbf2c-aec9-43a9-85a2-ee54d47b0698",
+        "8502ea61-2017-4345-89d9-b3c08bed3445",
+        "ad3a3a45-3a33-4f4e-b639-3182a4f3ae47",
+        "e3f2f91f-5a08-409b-aeb0-d015ce4794d3",
+        "ff649e0f-c4e4-4167-ad0f-e3baa124e913"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Passacaglia",
+      "songType": "Arcade",
+      "aliases": [
+        "Passacaglia"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "01e79d7a-be09-4831-b636-dab48dbba662",
+        "3724a822-a648-4488-b101-401d77f07d16",
+        "431b9d03-042d-43e9-80c7-a069dd195b63",
+        "5d37af80-2b04-446e-8276-7d244fedcf00",
+        "610b1941-1980-496f-8986-9a5b6f57516f",
+        "8313fadf-b722-4a7f-acdd-f6503d025323",
+        "999f5808-6e02-4c6f-a853-66c3b7be42ed",
+        "c3750fe2-bca5-4336-9caf-98fde44dccdd"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Perpetual",
+      "songType": "Arcade",
+      "aliases": [
+        "Perpetual"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "10f6113c-5e00-4524-bcbe-858d699ef9a6",
+        "3a2ef53f-b731-48a7-9b52-eeaaa137415a",
+        "4fb8c155-57ab-4299-a5b3-8c3404dfa1a3",
+        "7025963d-aa41-4699-844a-f1051d174576",
+        "76073f38-cf60-40bc-8952-ca742772ebf8",
+        "d940984a-b097-46cb-9371-c7bbc356e214",
+        "fa31ced6-dab1-4086-acba-2eee9a2df91d",
+        "fa873d92-e7dc-46ee-96df-bc134c40c4f9"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Phoenix Opening - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Phoenix Opening - SHORT CUT -"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0132ffca-abf6-42cd-955e-ef239c6e87e4",
+        "3fe26ba1-10ac-4740-ba3a-3a2460b04987",
+        "62a549f6-246e-4ee2-be55-1c53152fad5c",
+        "e05420c7-09ce-429d-9f6c-40b9dd9e6b51",
+        "e6fc4232-29db-4b9b-8557-819bf2a42edd"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Pneumonoultramicroscopicsilicovolcanoconiosis ft. Kagamine Len/GUMI",
+      "songType": "Arcade",
+      "aliases": [
+        "Pneumonoultramicroscopicsilicovolcanoconiosis ft. Kagamine Len/GUMI"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "058429ce-6fd1-4971-8dff-e22dc7882ddc",
+        "1d91fcb0-dc1e-4ece-a57b-c97a5c02f61b",
+        "57034bab-8e37-4a0d-b976-3b4c61874239",
+        "dbe643ab-d8a9-4be5-b1e6-d862a28660a8"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Point Break",
+      "songType": "Arcade",
+      "aliases": [
+        "Point Break"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "512fdc19-91ca-404b-b038-3021b0c7221e",
+        "7d80f8dc-515b-4582-91e9-c569be959638",
+        "a219db6b-b1cd-4fed-baf6-6e69a5cf9b9c"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Poppin' Shower",
+      "songType": "Arcade",
+      "aliases": [
+        "Poppin' Shower"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "0931b6c6-faf0-48be-a166-f9b205a99cad",
+        "487e2fde-b720-4cb6-8157-229962e140f4",
+        "62efd7f0-49b2-4bc0-814b-35ba8aeba7fc",
+        "6ac8159f-0d64-4853-a711-5fee762e80cd",
+        "74043a20-3de5-4f00-8f56-5529e9c4a809",
+        "95e3a94d-1eec-4c66-a036-c974242410dd",
+        "9f8f4612-e2ef-4576-b798-487a49dbfecd"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Pump me Amadeus",
+      "songType": "Arcade",
+      "aliases": [
+        "Pump me Amadeus"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1b1b3232-888d-4b1e-bef7-b6cf896590ad",
+        "1c462a2f-c1a7-4abc-816a-7ba195dc7561",
+        "1e7dbaff-6bcd-4628-aaf1-ffb1f44f6469",
+        "284cb432-6826-4385-959d-f479a01f7635",
+        "2e6224ff-b0ef-433b-ba7f-1fc8972c48a7",
+        "39d97129-1e2c-4d3b-94a8-a8943704eac1",
+        "62e9f217-d74d-426a-8717-e658d5608a02"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Pupa",
+      "songType": "Arcade",
+      "aliases": [
+        "Pupa"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1c2f0cf4-ac39-4679-a862-c832d8710799",
+        "1f0747f2-1b6c-4604-a589-7c44a38131f8",
+        "28ddad74-54b4-4480-8e52-4e1f64f14f0b",
+        "31896291-f101-4653-8cef-76edb55419e3",
+        "36f4a961-4714-4bd0-9537-282f2c979eeb",
+        "431bfad2-8ce9-4dff-9c8c-07b52fede964",
+        "589bd007-6afd-469d-8a93-57137a77bba8",
+        "90a9efc9-577e-46d2-953f-47c2691e195c",
+        "f46b4b13-9b2d-4c65-a910-aa43445f283a",
+        "f5e30a76-3dc5-46a6-a963-3f88e522c1ab"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "R.I.P",
+      "songType": "Arcade",
+      "aliases": [
+        "R.I.P"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1b15d5ec-52ee-4f86-8328-d2feb4a7c5d3",
+        "2936ccd6-7d93-43bc-9db1-6d97e4c97464",
+        "2d14c227-559a-4e2a-b424-bc0cd4ad28de",
+        "5e4d798b-2979-4c75-b192-32041e5d7384",
+        "7cb4c1c5-b0a1-4a35-9833-27a8894613b9",
+        "b2bfde44-f986-4e08-9a71-be5af537f609",
+        "e6822bd8-2e28-430b-80cc-b24753d7fe9f"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Rage of Fire",
+      "songType": "Arcade",
+      "aliases": [
+        "Rage of Fire"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "34209ede-bb8e-4dd4-ba57-9d26147046be",
+        "36012812-3278-4b5f-89c9-7d24a41c73ec",
+        "3a89fd9d-ede5-461f-bbdd-b4f7205ad5e1",
+        "6179e103-a9b2-47b3-9b41-b94624026e51",
+        "b4295838-6bb9-4630-be09-884222719573",
+        "dde88d22-e34b-49e9-8e9b-3152d9f5b22c",
+        "e46e1f3b-50ec-481f-b6be-8263ffc7d139",
+        "edb55626-b738-4837-bd97-87205669ba15"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Rolling Christmas",
+      "songType": "Arcade",
+      "aliases": [
+        "Rolling Christmas"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "2797ce63-4093-440b-b086-6c92e3c0753b",
+        "3366b497-c3cb-4087-8838-c6c730c3bf8c",
+        "4182b09a-f1c5-407e-8b2a-c4cf847654cf",
+        "42eec985-1475-4ffb-853b-5e0e130f074f",
+        "6e704496-7ed1-4548-b7e4-096add58ff46",
+        "f624a8e5-6d19-46f2-9e71-d320e706a79c"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Rush-Hour",
+      "songType": "Arcade",
+      "aliases": [
+        "Rush-Hour"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "01b845e2-3907-437f-b5e3-0499c5802b72",
+        "1f65ab73-0f17-440a-94ea-406996083829",
+        "2741a4ce-0542-4513-b72c-ee1851cfb3db",
+        "7be27cc8-9007-49bc-815b-7c08dc9469a4",
+        "8f62a9bd-d2f9-421e-982f-5253d97384d2",
+        "c10f8140-2653-4f83-8449-f08eaafe4d3b",
+        "d32d705f-5db7-4b0e-8893-f4ee6a17a86d"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Rush-More",
+      "songType": "Arcade",
+      "aliases": [
+        "Rush-More"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2347f444-5590-43ba-98d9-fdbbe8537453",
+        "2d0ccb7e-eb61-4078-8ae6-635dd8d0dec2",
+        "473be674-581f-4597-bc97-f9f10325d189",
+        "7f0819aa-07ab-4089-8362-cfe0caa924f7",
+        "9f1aa31a-2ff5-4acb-9fee-3756009f41c8",
+        "a665bb43-c2b3-41ff-8c89-43eaf47f1e3a",
+        "b892fbc5-fe11-4cb7-a1b0-8f1461be200e",
+        "d3ae825e-3fe4-4619-8e84-85c3aef9383d"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "SONIC BOOM",
+      "songType": "Arcade",
+      "aliases": [
+        "SONIC BOOM"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0fccb50b-4b43-43d6-aa2b-0a94f862b289",
+        "36c7be72-7344-4b63-86e3-43c3d939f284",
+        "4c4bfbe4-247d-4977-b49b-73ac5ebcbcab",
+        "57499742-722e-4ca3-af7f-3b0ad30cf2c9",
+        "6643479b-d32a-42aa-875e-142916c901f9",
+        "6eb749e8-12b3-47fe-bf9b-acbd8bf85731",
+        "7028986e-00e1-4e2c-ae25-8f31f085442c",
+        "9136eb1d-acc0-4f3a-a91f-7df16a478115",
+        "f65fae6b-b5e9-45fa-ad51-25117e6fa7ae"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "STAGER",
+      "songType": "Arcade",
+      "aliases": [
+        "STAGER"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "3559db8c-818a-47d0-ba6a-5a4c18164bf7",
+        "390c58d5-4808-44b2-8abd-08ab4fed61ad",
+        "4c92143f-9dc1-4b03-aa33-5ddb76304985",
+        "6de1f5b1-da88-4a7f-8270-f7d4376b8663",
+        "803ae674-a88d-4e9c-bb1d-29d9c33470a7",
+        "8439166e-fc8c-4666-8d9f-310c58e30dd1",
+        "92810734-ad0d-4cba-98fd-03f45af41978",
+        "f5b71861-d0b7-4263-b3d3-93865444c262"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "SWEET WONDERLAND",
+      "songType": "Arcade",
+      "aliases": [
+        "SWEET WONDERLAND"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "20d55a47-851d-40b5-bd35-4bf454f43eb2",
+        "29e9ea2a-4527-4038-bc10-c58150a4d990",
+        "39f99dc5-332b-4a01-807f-b980f9f47478",
+        "4a475b82-5327-4199-b8a1-02ae414485db",
+        "a37c1fae-ca42-40f7-85ab-5d330215f046",
+        "b23fe297-2890-4112-ba1c-df93cd3188d1",
+        "b7aa0249-7fb8-466b-8f45-62846f0697ae"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "See",
+      "songType": "Arcade",
+      "aliases": [
+        "See"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "0e9daead-4ed6-4f85-8132-73e9762520c3",
+        "323c9ea7-8a53-4ec3-9f2a-1b157475c9a5",
+        "628e3657-4f4a-4052-a3ac-2ea282bf858f",
+        "6e79eff8-04dc-450f-878b-88f699060e6f",
+        "77f6590c-df45-4c5d-ae90-58a1fef2a687",
+        "a67a336a-4364-4a8b-a2a5-0f6c0ff351e5",
+        "cf646f73-c6b5-4384-a02c-5a7e53c69e06",
+        "f13fac80-4ee6-43b4-acd0-171a72945e9a"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Showdown",
+      "songType": "Arcade",
+      "aliases": [
+        "Showdown"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "06adb86f-2e26-4c4e-9539-839585b82bf8",
+        "1e9382a3-aa56-4756-801c-c2e663a254a5",
+        "2603f482-eab9-4412-86ec-4d7c54457def",
+        "5d1b27c3-2eb4-4c80-bd3e-2461357ee7e0",
+        "6836c30a-1c4b-48c5-9c88-0db92e8d6045",
+        "ab61cb97-9ddf-43dd-9f6e-cba7cec6bd03",
+        "cda9e21c-7354-4377-b7a4-5c39ad9a3c96",
+        "efb10c63-66b6-45de-85a1-c54dd87753d9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Silver Beat feat. ChisaUezono",
+      "songType": "Arcade",
+      "aliases": [
+        "Silver Beat feat. ChisaUezono"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "09f2f733-329a-4c82-8131-01d32109551b",
+        "31e9174d-a0cc-43eb-83b2-f2c65b05dcfe",
+        "a5a60a61-d6c7-4b40-a48b-78e52e91af73",
+        "acf6b3c7-b89e-45a0-ad53-fbc31d7bb946",
+        "add129e0-7c9f-45c0-949f-9eab78dae656",
+        "e961f6da-bfbd-4dd1-b2e1-169f6bd7dcdf"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Simon Says, EURODANCE!! (feat. Sara☆M)",
+      "songType": "Arcade",
+      "aliases": [
+        "Simon Says, EURODANCE!! (feat. Sara☆M)"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "3f7dc74c-90c7-4212-a957-a2b14a41fd69",
+        "5dddf513-738c-4814-a38f-c08ec2526431",
+        "64627bcd-cf1c-4594-821a-871a7e3d94c7",
+        "6798aa8e-9e4e-457c-8db8-1d95614db421",
+        "9a3941bf-ca51-416f-9a2b-9507200ca977",
+        "a2ade335-820a-453b-8a97-1afc473cf1bd",
+        "f865df6e-ece4-4f2a-a242-6f935c7a0d3c"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Slapstick Parfait",
+      "songType": "Arcade",
+      "aliases": [
+        "Slapstick Parfait"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "006a9ea4-5bce-4ab3-b2ed-14ee93acada1",
+        "94d4b2e4-4b41-44b0-a7fc-06bbd0a05059",
+        "b2f77399-8500-4864-a826-177f7a8f4b79",
+        "caf88d44-8d6b-4b16-baa4-de43eeac4210",
+        "e516390e-345f-4794-b064-15a17e082d47",
+        "f993bc2d-7d89-4dac-ac12-aa1cdf4500da",
+        "fc2615d0-c571-4e84-a8c4-31c0772c0db2"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Soldiers (TANO*C W TEAM RED ANTHEM)",
+      "songType": "Arcade",
+      "aliases": [
+        "Soldiers (TANO*C W TEAM RED ANTHEM)"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "21830011-09e6-42e6-9ac7-2e4658eb9ac6",
+        "4de185d9-bbfa-4d3a-a454-79a6e9bcdc28",
+        "4ff81024-2077-4108-bdd8-9d89f9e6516b",
+        "5e04c105-9a3b-46c6-97a9-2608e387d380",
+        "6229ae88-e559-4727-9289-2eacfcc4b4cd",
+        "9826b33b-e66c-4360-8a57-e7bcf3ef8a30",
+        "f3322a6f-ec97-4733-9529-6fa567f7806d"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Solfeggietto",
+      "songType": "Arcade",
+      "aliases": [
+        "Solfeggietto"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "356bda42-8d1a-4e90-8512-61580b50ea29",
+        "7eb9d7b8-49c3-404e-a181-1003978b68ee",
+        "9b09b4e3-5171-4946-abc3-bec7ae083c15",
+        "a8275a55-9c90-4b0b-a5a9-75c2888078f6",
+        "d02b11dd-198f-4724-9c02-89702b853208",
+        "dfefcdce-4131-478e-816d-fe4b2c43fd7f",
+        "e749b65f-62f8-41c1-8201-f2a774dd9bd8",
+        "e9eb0919-e27a-4a95-8c47-1ce413f28d87",
+        "fe2cb474-ab11-427f-a873-94adca5c4706"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Solve My Hurt",
+      "songType": "Arcade",
+      "aliases": [
+        "Solve My Hurt"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "456fea09-2761-4f9b-b375-3e85e05a2bca",
+        "864fbefd-7852-4820-b285-89e5bb0a920d",
+        "a10eb2bf-1e19-4d43-8e41-21a10aceb947",
+        "a79f9e19-db70-495e-afa1-6b7b566e979a",
+        "c32e26df-3c06-4b8d-8332-ed5d53eaf37c",
+        "f219a9f6-440f-4a02-8cab-e01fa6d0909c",
+        "f6ed1d9c-4da7-4eb9-8c01-03858a8db2c0"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Solve My Hurt - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Solve My Hurt - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "07c42537-9000-4f6e-bde7-14b415e78a9d",
+        "24228275-4be2-492c-827d-afd6e38f2d8e",
+        "95149717-0ced-403f-b577-c6ac34752392"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Spooky Macaron",
+      "songType": "Arcade",
+      "aliases": [
+        "Spooky Macaron"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "170242a5-2b3e-46b3-8568-f1a0d513ab4a",
+        "30df709e-459a-4ce9-9728-e6ec072bbd15",
+        "425ffbcf-f522-4aff-8019-2aedccf861fa",
+        "44cef8cd-7ac6-4d76-89fa-918612b4742f",
+        "755f70ab-f86f-41c4-a0b4-52b9a477731c",
+        "b3fb969b-658b-4105-8794-1663489db211",
+        "bc69252b-118d-4b9e-a996-6ce4811f9529",
+        "cf86a2ba-ccdb-4f9e-b972-b996cc3a5aa5"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Stardream -Eurobeat Remix-",
+      "songType": "Arcade",
+      "aliases": [
+        "Stardream -Eurobeat Remix-"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "034360cb-c1da-4ef1-a9e9-04870a695a38",
+        "25b559a0-7b81-4c1a-9a28-12b703ae7dd0",
+        "36fd7fe7-0230-4d35-bf9b-db2c233013fd",
+        "3e0a5c05-1ca4-417d-b0c2-cdfe69b3b7e2",
+        "b40590fc-01d8-4e89-a5b1-37fc420bd8c6",
+        "b756c894-cb63-4815-a4e2-1e0624e7fc0b",
+        "d4a27855-1476-4932-bf26-a68997682d06",
+        "f5ecc3b0-9a83-4e37-96ca-d71376bf464a"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Stardream -Eurobeat Remix- - SHORT CUT -",
+      "songType": "ShortCut",
+      "aliases": [
+        "Stardream -Eurobeat Remix- - SHORT CUT -"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1a7e2f9a-fd5a-48a8-be73-ecad1e308895",
+        "58c2f257-681c-4d8a-aa30-976736ee6618",
+        "9d1be94f-7b86-46a0-8431-8d98bfa2c0bd",
+        "b44f627d-4032-4e02-963d-37503fbb8809",
+        "c07af0c8-0d6d-4356-a4b5-06f4629e7d5c",
+        "d5f7c2bb-aa03-46de-b6e1-075015309251",
+        "d6d76dda-c73d-4d27-8573-59b2323aef12",
+        "f2c60c62-4177-4cc9-b059-7818e3c352e6"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Storm",
+      "songType": "Arcade",
+      "aliases": [
+        "Storm"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "29318994-51d6-47bf-bf69-8c386e77edb4",
+        "8b79c3bd-b9ed-4daa-a67c-36285d12fed2",
+        "986b1a53-4501-47c2-a1f2-841a18d00db3",
+        "e988aeb7-f5fa-4e3e-bec5-d109907cff02"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Sudden Appearance Image",
+      "songType": "Arcade",
+      "aliases": [
+        "Sudden Appearance Image"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "4699a90d-fc87-49c0-bde2-766d878c2d7b",
+        "4d653fab-509e-415f-b7f4-2535cbbf1f17",
+        "655c7567-ce23-4555-9e4b-6fab49d8dcad",
+        "6690ee6b-926a-428c-9fad-06fa917e5238",
+        "7cd755e6-3c26-4cc1-82e0-d7508216ae05",
+        "7e57d3aa-f03f-4e65-b40b-7b5a0f3ef41b",
+        "8b89934e-b880-4d85-a12f-3551439a00b7",
+        "ba28d18b-724c-459d-a446-035d2df0f13d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Super Akuma Emperor",
+      "songType": "Arcade",
+      "aliases": [
+        "Super Akuma Emperor"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "22395df3-04d4-4101-9149-7074544ad9cc",
+        "33a34414-7e00-4472-8294-3f8560e5f7eb",
+        "8919d95a-f8ea-46c7-895d-aa16efee1494",
+        "93bff528-2ff8-42af-97c9-8ad8e9cde6a9",
+        "974ad435-a952-496e-915f-ca22ea3136ff",
+        "c78e546f-6075-4cb3-a3af-272ea45fc722",
+        "ca9b69fe-43e4-4276-804f-3b9730092eae",
+        "cf9f61d1-4987-4dfd-b7fc-3e532ebb4373"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "TRICKL4SH 220",
+      "songType": "Arcade",
+      "aliases": [
+        "TRICKL4SH 220"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "050ec180-2773-4286-8a59-0127fa0b97ae",
+        "1f9c8b92-46a5-4cd9-891d-d8ac3078fa63",
+        "722dacf7-9f78-4f35-af96-d53b7e0f7a50",
+        "7a84ddcf-4dd3-4145-a91a-c6678b2bb0b0",
+        "bed1ac3e-84ac-4ce0-9df9-94fdbb22c9fd",
+        "cb9a6bb3-5174-48ce-8621-74801c09cc52",
+        "dc34d47f-3a55-46d6-893e-ed7f2e16d945",
+        "ed605372-0b83-4961-b6d0-3e1432becf36"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "not-yet-confirmed-non-premium"
+    },
+    {
+      "songName": "That Kitty (PIU Edit.)",
+      "songType": "Arcade",
+      "aliases": [
+        "That Kitty (PIU Edit.)"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1332e435-d8a5-4589-aaa7-8ac980daa4ce",
+        "3a86d391-01b9-4e78-a1b2-617bf8d418b3",
+        "4ff9d197-8402-4f37-bb08-94df05b9f605",
+        "5374e45e-3a7a-4b61-8826-a7e17354d6c9",
+        "5db04671-cdcc-45be-9942-f24e2dba1cc9",
+        "5fe87272-b58c-44cb-aa68-044166cb86f4",
+        "d4265872-03d7-4de6-b4cf-cb0d95609f08",
+        "da1c25d4-cdc8-40eb-a3bc-b22b6e447dc0"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "The Apocalypse",
+      "songType": "Arcade",
+      "aliases": [
+        "The Apocalypse"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "126f66a2-cf59-4401-bab9-fd70bea4a09d",
+        "1c534145-ee29-456e-a378-be794764f43b",
+        "3405943d-c8fb-47cc-b910-48aac8f8007e",
+        "75f2b57d-39ea-4fba-91f6-92ecc391ca7d",
+        "7d8b28fa-9dbd-4d85-a93a-d458373c08f8",
+        "a5ec1256-8ba8-469c-a503-359a1e313ee2",
+        "b3500570-64b9-4ef7-b398-b5d8a1b6c3f3",
+        "bf83f3e7-a523-48d2-b38a-b953b44d7110",
+        "bff60c66-b648-4d43-a9e4-cffd42c2d915",
+        "e80152c1-7554-44d7-b8e4-7368e8437e0d"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Ultimate Eyes",
+      "songType": "Arcade",
+      "aliases": [
+        "Ultimate Eyes"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "23aa022e-6683-44a3-be0c-d67b6391ca42",
+        "289f7948-df19-4dc7-b1c0-f9a85a5fbe39",
+        "954822a0-9647-4b52-b3af-c32afbed4f90",
+        "a4bb336b-dc5a-473a-8fa4-233fa0fad8b4",
+        "c07c1192-8318-4101-9705-51e161ba973e",
+        "e719e1ab-ada4-4696-8ae8-d52285d0e2ff",
+        "f6e7f22f-513d-42cd-af4a-47d8da38a463",
+        "fddb66ef-4d9a-47fa-a94e-a6c6b546eeef"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Underworld ft. Skizzo (PIU Edit.)",
+      "songType": "Arcade",
+      "aliases": [
+        "Underworld ft. Skizzo (PIU Edit.)"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "211c167d-4f60-4f87-9c0d-abc2dd35d4e5",
+        "3b969b6d-8458-4ae9-864d-78586fddc95c",
+        "4b30d5f8-cc20-4940-93cd-d48cc727604e",
+        "524d4976-4b47-4954-8ff1-a6dc0a754bc2",
+        "8f77df56-96d1-4a89-9f76-d56f5b64569a",
+        "d98d8806-404a-45d6-8d29-cd76e3ceb9e5",
+        "e4cdbe76-fa5a-4417-9b64-4e8c33078c43",
+        "f7b48a7b-1541-4f33-95c7-3d4823aa55ee"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Unique",
+      "songType": "Arcade",
+      "aliases": [
+        "Unique"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "1ed7dba5-f000-465c-a06c-aab1f3b95e6b",
+        "3ca955b7-256c-4601-a798-84ba325af718",
+        "a85dd4ed-60c3-4022-94c3-7e9e55736357",
+        "b75d74fa-6a81-43db-b854-6373a5168c5b",
+        "bd399b9b-767f-4481-a3ec-2d48129f5a79",
+        "c458f159-b5e6-4aec-9767-7a5376510348",
+        "f8c83021-44b9-4d43-a0d7-0c0697666ad9"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Utopia",
+      "songType": "Arcade",
+      "aliases": [
+        "Utopia"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "24180f1e-d5f9-4bee-ad17-187683220232",
+        "54a2e800-588b-4609-b0a3-83c0ea7bd1f9",
+        "56d0dcf9-65d1-436e-9a3d-38c838c0cbc2",
+        "88320b68-3503-4b11-85eb-6e082a56dc0d",
+        "945a633d-13c7-4371-bf3c-714f6edc3d1d",
+        "e1215586-c3a8-4636-8f41-c4999dbf765b"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Vacuum",
+      "songType": "Arcade",
+      "aliases": [
+        "Vacuum"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "27421f4b-7a85-44de-a1e0-949f886b5f9d",
+        "2ef8d054-0aef-4ed4-9b01-e29794d284d6",
+        "3eac436f-8788-4e3d-9d81-e32582ef05af",
+        "63e215a4-b2b6-465a-86ab-dfe737dafe05",
+        "a5977102-0d04-4c0a-891d-d5cd3b81f42d",
+        "b56870d0-fd45-42b0-9411-40b9652b7a1b",
+        "fcd19735-a970-4c87-9cc9-8462ae30d525"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Vanish 2 - Roar of the invisible dragon",
+      "songType": "Arcade",
+      "aliases": [
+        "Vanish 2 - Roar of the invisible dragon"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "34fbf2bf-6e91-4a4c-9124-c5d0bdecd2ae",
+        "493ad255-4888-4d14-a392-e51b0e85db12",
+        "780e14b8-9553-4381-8447-d4f8c5d6248b",
+        "7893c6b2-53f2-43e6-b029-40db33db66ab",
+        "7d269b84-6ed1-4135-b744-be4d2c5f6393",
+        "e8553919-cb12-4f8a-8e17-a38a4462e399",
+        "ef6705ef-e0b9-4d39-85c1-ef8c475f5e39"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Vector",
+      "songType": "Arcade",
+      "aliases": [
+        "Vector"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "884a0268-5e29-473c-9727-d3a5b2498e8a",
+        "a34a5ccd-0664-40cd-b50d-351a4842c82e",
+        "a6b36993-1cea-43ac-a252-1f2fce41afc9",
+        "bfb6e361-4598-4549-8983-bcc0ac78f3c2",
+        "d73caa1d-5b02-410c-989c-0d1359aa92f9",
+        "fc2b1601-6ebd-4fb6-ba7b-6a6a19be9aff"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Versailles",
+      "songType": "Arcade",
+      "aliases": [
+        "Versailles"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "4d43c663-131e-400d-b467-a7d5f8eeaf2e",
+        "6763c99a-cc73-4758-9e4f-ef64d87ebff4",
+        "7cb344da-a646-4d85-8f56-9abef2e9fadc",
+        "b8f2bedc-0778-4a81-9dd7-ff7ca1800ffa",
+        "bcd1baf9-3371-44f1-bfef-26fe4e861a2e",
+        "c9c4a4d2-2d29-4e41-87b4-3be8af837238",
+        "d716a022-dea4-4f0c-83d1-c7065e561798"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Viyella's Nightmare",
+      "songType": "Arcade",
+      "aliases": [
+        "Viyella's Nightmare"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "3b3adcd4-729f-4cdb-975b-8d61b2d89405",
+        "984a73ee-0ddc-4be2-bc14-e16315e84a28",
+        "ab7f0e69-2470-42b1-bb58-ff13f6803ef8",
+        "b3715428-50b5-4603-a730-1db78b4620e6",
+        "d7c31df7-0f6e-45f9-86bf-37f441f8fdd1",
+        "eea79cc7-c8fe-4078-8b08-dae507cc12b1",
+        "fa313ede-03f4-4b91-838f-5535e1ceaf1c"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Yo! Say!! Fairy!!!",
+      "songType": "Arcade",
+      "aliases": [
+        "Yo! Say!! Fairy!!!"
+      ],
+      "decision": "excluded",
+      "reasons": [
+        "base-song-present-in-RISE"
+      ],
+      "scopedChartIds": [
+        "04529b67-5353-4b38-bf1f-3e3aa751b49b",
+        "16593df1-d4dd-4826-bbe8-ac62476ef6ad",
+        "38d2bc52-a350-4be8-bd3d-2d6aef4cc715",
+        "7730b6d5-4f36-4df5-8b60-8359b7db5e05",
+        "920401fd-270e-4e29-afbd-e50d0b3fee01",
+        "a49cfd9e-9fd8-4d10-9b2c-c18452ecc85b"
+      ],
+      "riseStatus": "present-current-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "Yoropiku Pikuyoro !",
+      "songType": "Arcade",
+      "aliases": [
+        "Yoropiku Pikuyoro !"
+      ],
+      "decision": "excluded",
+      "reasons": [],
+      "scopedChartIds": [
+        "149dd23d-4dad-401f-a1ad-05aa2949d7ce",
+        "92ed266a-8d8e-4049-ac8d-ca49e8b5b4c3",
+        "cbe8f478-2646-4ac7-bfd1-1d71b3018fac",
+        "d362748f-b292-47ff-b71e-fa8fde55ef87",
+        "e2109a95-91f8-44df-9936-cc579a604426"
+      ],
+      "riseStatus": "not-used-song-origin-excluded",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "iRELLiA",
+      "songType": "Arcade",
+      "aliases": [
+        "iRELLiA"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "2271dcdc-028e-4bbf-ae7b-69fdc940ee23",
+        "44fddb72-d923-4c59-a5c2-272b15ebd26f",
+        "5e869c6e-cf84-43bb-a145-d41e4ab352a3",
+        "7602a00c-a7b2-40b3-86d5-0b27a97d2191",
+        "9108913e-7239-470b-8be9-d6d7b92c3664",
+        "94f6b3a9-b992-4e3c-bdf9-115937066d3a",
+        "e652974b-9055-4f0e-8a49-13a6cc1e10ca",
+        "f7f0b8c7-b0a0-4134-85b4-b8d2f75f522c"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "wither garden",
+      "songType": "Arcade",
+      "aliases": [
+        "wither garden"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "06dec061-a7af-4439-b89d-31810e867660",
+        "06eaf310-af64-4e42-b9fb-f96875d92e4b",
+        "6aebe679-88e9-4d06-bc71-e4169f6317cb",
+        "7c7041c4-d0da-4a17-a8ad-830c549e047e",
+        "c7b46cd1-12fd-498b-92f5-c108a8564297",
+        "cb51b11f-3951-4e4d-9d18-76930d244590",
+        "eddbf391-d672-4463-9003-765310d5b8ea"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    },
+    {
+      "songName": "†DOOF†SENC†",
+      "songType": "Arcade",
+      "aliases": [
+        "†DOOF†SENC†"
+      ],
+      "decision": "provisional-include",
+      "reasons": [
+        "current-Phoenix2-Premium-policy",
+        "RISE-family-absent-in-frozen-catalog"
+      ],
+      "scopedChartIds": [
+        "1383bbac-0bcc-481e-a791-59b7b500914c",
+        "1f484239-9330-4113-b245-8f994c997f37",
+        "4c238582-42ec-40aa-b809-fcdc3192fd75",
+        "588e5cb1-e79c-4fd5-bdd7-cae21b0da250",
+        "65a05f6e-e247-4ff1-a999-b64b0a965227",
+        "6874e52b-ae93-4c86-b5e6-aaf5ad761e29",
+        "70b78575-0126-4f09-a4dd-afc85382877c",
+        "b527cf8f-87e8-4710-9788-fb056d526255"
+      ],
+      "riseStatus": "absent-frozen-PIUScores-Rise-catalog-normalized-song-family",
+      "premiumStatus": "current-Phoenix2-non-Premium-status-provisional"
+    }
+  ]
+}

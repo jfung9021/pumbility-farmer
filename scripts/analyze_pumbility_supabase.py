@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from analysis_runtime import latest_blob_path  # noqa: E402
-from mix_registry import MIX_SPECS, resolve_mix  # noqa: E402
+from mix_registry import DEFAULT_MIX_KEY, resolve_mix  # noqa: E402
 from phoenix2_sync import analyzer_input  # noqa: E402
 from piu_misgrade_analyzer import (  # noqa: E402
     SCRIPT_VERSION,
@@ -509,8 +509,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mix",
         action="append",
-        choices=sorted(MIX_SPECS),
-        help="Mix to analyze; repeat for both. Defaults to both mixes.",
+        choices=[DEFAULT_MIX_KEY],
+        help="Mix to analyze; only phoenix2 is supported.",
     )
     parser.add_argument(
         "--bootstrap-samples",
@@ -529,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     if not database_url:
         raise RuntimeError(f"{args.database_url_env} is not configured.")
     require_loopback_database_url(database_url)
-    mixes = args.mix or sorted(MIX_SPECS)
+    mixes = args.mix or [DEFAULT_MIX_KEY]
 
     import psycopg
 

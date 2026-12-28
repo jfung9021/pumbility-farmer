@@ -43,13 +43,12 @@ class OfficialRefreshWorkflowTests(unittest.TestCase):
 
     def test_real_capture_batches_cross_worker_boundary_before_sync(self):
         clients = iter([
-            CatalogClient([api_board([row()], OLD), api_board([row()], OLD)]),
             CatalogClient([api_board([row(99)], NEW)]),
             CatalogClient([api_board([row(99)], NEW), api_board([row(99)], NEW)]),
         ])
         def batch(client, store, *, max_boards, refresh_id=None):
             self.assertEqual(max_boards, 100)
-            # Small real captures force two partial continuations and a complete
+            # Small real captures force one partial continuation and a complete
             # promotion through the production worker's existing queue handoff.
             size = len(client.responses)
             return refresh_hosted_official_scoring_sources(client, store, max_boards=size,
@@ -62,21 +61,21 @@ class OfficialRefreshWorkflowTests(unittest.TestCase):
              patch.object(tasks.refresh_analysis, "apply_async") as enqueue, \
              patch("analysis_runtime.synchronize_phoenix2_snapshot") as sync:
             ids = []
-            for ordinal in range(3):
+            for ordinal in range(2):
                 result = tasks.refresh_analysis.run(self.job_id)
                 self.assertEqual(result["status"], "running")
                 sync.assert_not_called()
                 ids.append(enqueue.call_args.kwargs["task_id"])
-                if ordinal < 2:
+                if ordinal < 1:
                     self.assertIsNone(self.blobs.get_json(official_scoring_manifest_path()))
                     self.assertEqual(result["progress"]["phase"], "official-sources")
                 else:
                     self.assertIsNotNone(self.blobs.get_json(official_scoring_manifest_path()))
-            self.assertEqual(len(set(ids)), 3)
+            self.assertEqual(len(set(ids)), 2)
             self.assertTrue(all("official-sources" in identity for identity in ids))
         marker = self.jobs.get(self.job_id)["officialSourceCapture"]
         self.assertEqual(marker["status"], "completed")
-        self.assertEqual(marker["sourceDates"], {"Phoenix": OLD, "Phoenix2": NEW})
+        self.assertEqual(marker["sourceDates"], {"Phoenix2": NEW})
         self.assertNotIn("PLAYER#1234", str(marker))
         with patch("official_scoring_sources.refresh_hosted_official_scoring_sources") as capture, \
              patch("analysis_runtime.synchronize_phoenix2_snapshot", side_effect=RuntimeError("stop after capture gate")) as sync:
@@ -103,17 +102,17 @@ class OfficialRefreshWorkflowTests(unittest.TestCase):
     def test_capture_yields_at_work_deadline_with_durable_partial_evidence(self):
         class SingleChartClient(FakeClient):
             def fetch_page_collection(self, path):
-                return [chart()]
+                return [chart(), chart(B)]
         client = SingleChartClient([api_board([row()], OLD)])
         with patch("analysis_budget.work_budget_available", side_effect=[True, False]):
             result = refresh_hosted_official_scoring_sources(client, self.blobs, max_boards=100)
         self.assertEqual(len(client.paths), 1)
         self.assertEqual(result["outcome"], "official-sources-progress")
-        self.assertEqual(result["capturedBoards"], {"Phoenix": 1})
+        self.assertEqual(result["capturedBoards"], {"Phoenix2": 1})
         self.assertIsNone(self.blobs.get_json(official_scoring_manifest_path()))
 
     def test_same_epoch_stall_is_bounded_and_new_epoch_resets_observations(self):
-        progress = {"outcome": "official-sources-progress", "capturedBoards": {"Phoenix": 2},
+        progress = {"outcome": "official-sources-progress", "capturedBoards": {"Phoenix2": 1},
                     "targetCharts": 2, "progressIdentity": "a" * 64}
         with patch("official_scoring_sources.refresh_hosted_official_scoring_sources", return_value=progress), \
              patch("analysis_runtime.synchronize_phoenix2_snapshot") as sync:

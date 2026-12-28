@@ -68,16 +68,7 @@ async def deployment_promoted(
         return JSONResponse(status_code=202, content={"outcome": "ignored"})
 
     try:
-        mix_spec = resolve_mix(mix)
-        if mix_spec.archived:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "outcome": "archived",
-                    "error": f"{mix_spec.label} is archived.",
-                    "archiveUrl": mix_spec.archive_url,
-                },
-            )
+        resolve_mix(mix)
         return JSONResponse(
             status_code=202,
             content={

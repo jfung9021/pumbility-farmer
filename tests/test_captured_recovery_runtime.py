@@ -9,6 +9,7 @@ import analysis_runtime as runtime
 from captured_run_inputs import load_captured_run_inputs
 from canonical_json import canonical_json_sha256 as digest
 from mix_registry import resolve_mix
+from pumbility_contract import TIER_CONTRACT
 from tests import test_captured_run_inputs as input_fixtures
 
 ARGUMENTS = {"official_snapshot": None, "cross_level_clearing": True, "midpoint_compression": True,
@@ -60,7 +61,7 @@ class CapturedRecoveryRuntimeTests(unittest.TestCase):
         self.assertNotEqual(checkpoint["snapshot"]["pathname"], self.fixture.checkpoint["snapshot"]["pathname"])
         snapshot = runtime._load_typed_checkpoint_snapshot(self.store, checkpoint=checkpoint,
             reference=checkpoint["snapshot"], mix_spec=resolve_mix("phoenix2"))
-        self.assertEqual(snapshot, self.fixture.second)
+        self.assertEqual(snapshot, self.fixture.snapshot)
         for name, dataset in runtime._typed_manifest(checkpoint)["datasets"].items():
             loaded = []
             for descriptor in dataset["shards"]:
@@ -129,11 +130,10 @@ class CapturedRecoveryRuntimeTests(unittest.TestCase):
         self.store.typed_persistence_enabled = True
         self.jobs.lease_owner = "fixture-owner"
         self.store.tier_publication_revisions = Mock(return_value={
-            "analysis/private/source-revisions/phoenix1.json": {"sha256": "first", "byteSize": 1, "revision": "v1"},
             "analysis/private/source-revisions/phoenix2.json": {"sha256": "consent", "byteSize": 1, "revision": "v2"},
             runtime.official_scoring_manifest_path(): {"sha256": "manifest", "byteSize": 1, "revision": "v3"}})
         self.bundle["context"].setdefault("sourceGuard", {}).setdefault("sources", {})
-        adoption_guard = {"capturedAtUtc": self.fixture.second["generatedAtUtc"],
+        adoption_guard = {"capturedAtUtc": self.fixture.snapshot["generatedAtUtc"],
                           "sourceRevision": self.store.tier_publication_revisions()["analysis/private/source-revisions/phoenix2.json"]}
         self.bundle["context"]["canonicalAdoptionGuard"] = adoption_guard
         memory_put = self.store.put_json
@@ -152,7 +152,7 @@ class CapturedRecoveryRuntimeTests(unittest.TestCase):
              patch("analysis_runtime.analyze_snapshot", side_effect=AssertionError("No base reanalysis")):
             result = runtime.execute_analysis_job(self.job_id, blobs=self.store, jobs=self.jobs, now=lambda: self.stamp)
         self.assertEqual(result["status"], "completed", result.get("error"))
-        self.assertEqual(self.store.get_json(runtime.current_snapshot_path()), self.fixture.second)
+        self.assertEqual(self.store.get_json(runtime.current_snapshot_path()), self.fixture.snapshot)
         canonical_calls = [call for call in self.store.put_json.call_args_list if call.args[0] == runtime.current_snapshot_path()]
         self.assertEqual(len(canonical_calls), 1)
         self.assertEqual(canonical_calls[0].kwargs["captured_recovery_source"],
@@ -170,42 +170,39 @@ class CapturedRecoveryRuntimeTests(unittest.TestCase):
     def test_saved_context_source_drift_fails_before_policy_or_numerical_work(self):
         module = import_module("captured_run_runtime")
         context = {"version": 1, "sourceGuard": {"flags": {}, "sources": {"fixture-source": "old"}},
-                   "producerRecipe": "recipe", "catalog": {}, "sourcePolicy": {},
-                   "arguments": ARGUMENTS, "originalProducerIdentity": {"generalArguments": digest(ARGUMENTS)}}
+                   "producerRecipe": "recipe", "catalog": {}, "tierContract": TIER_CONTRACT,
+                   "arguments": ARGUMENTS, "originalProducerIdentity": {"tierContract": TIER_CONTRACT, "generalArguments": digest(ARGUMENTS)}}
         with patch("analysis_runtime._combined_preparation_guard", return_value={"flags": {}, "sources": {"fixture-source": "new"}}), \
-             patch("chart_source_exclusions.load_exclusions", side_effect=AssertionError("No policy replay after source drift")), \
              patch("production_tiers.numerical_pipeline_recipe", side_effect=AssertionError("No recipe replay after source drift")):
             with self.assertRaisesRegex(ValueError, "source revisions"):
                 module.validate_captured_context(self.store, context)
 
-    def test_context_flags_recipe_and_exclusion_policy_must_match(self):
+    def test_context_flags_recipe_and_tier_contract_must_match(self):
         module = import_module("captured_run_runtime")
         context = {"version": 1, "sourceGuard": {"flags": {"policy": "1"}, "sources": {}},
-                   "producerRecipe": "recipe", "catalog": {}, "sourcePolicy": {"expected": True},
-                   "arguments": ARGUMENTS, "originalProducerIdentity": {"generalArguments": digest(ARGUMENTS)}}
-        for change in ("flags", "recipe", "policy"):
+                   "producerRecipe": "recipe", "catalog": {}, "tierContract": TIER_CONTRACT,
+                   "arguments": ARGUMENTS, "originalProducerIdentity": {"tierContract": TIER_CONTRACT, "generalArguments": digest(ARGUMENTS)}}
+        for change in ("flags", "recipe", "contract"):
             with self.subTest(change=change), \
                  patch("analysis_runtime._combined_preparation_guard", return_value={"flags": {"policy": "0" if change == "flags" else "1"}, "sources": {}}), \
-                 patch("production_tiers.numerical_pipeline_recipe", return_value="changed" if change == "recipe" else "recipe"), \
-                 patch("chart_source_exclusions.load_exclusions", return_value=Mock(public=Mock(return_value={"expected": change != "policy"}))):
-                expected = {"flags": "source revisions", "recipe": "producer changed", "policy": "exclusion policy"}[change]
+                 patch("production_tiers.numerical_pipeline_recipe", return_value="changed" if change == "recipe" else "recipe"):
+                context["tierContract"] = "stale" if change == "contract" else TIER_CONTRACT
+                expected = {"flags": "source revisions", "recipe": "producer changed", "contract": "tier contract"}[change]
                 with self.assertRaisesRegex(ValueError, expected): module.validate_captured_context(self.store, context)
 
     def test_runtime_preview_context_uses_validated_historical_policy_and_prepared_catalog(self):
         from canonical_json import canonical_json_sha256 as digest
-        from chart_source_exclusions import load_exclusions
         from production_tiers import PREFIX
         from tier_pipeline_checkpoints import write_checkpoint
         module = import_module("captured_run_runtime")
         catalog = [{"id": "22ee894e-8601-4b55-9d04-c31187f8fa22", "type": "Double"}]
-        policy = load_exclusions(catalog).public()
         arguments = {"official_snapshot": None, "cross_level_clearing": True, "midpoint_compression": True,
                      "hybrid_lower_tiers": True, "average_pumbility": True}
-        identity = {"pipelineCode": "historical-code", "generalArguments": digest(arguments)}
+        identity = {"tierContract": TIER_CONTRACT, "pipelineCode": "historical-code", "generalArguments": digest(arguments)}
         generation = digest(identity)
         model = write_checkpoint(self.store, {"prepared": {"catalog": catalog}}, stage="phase-inputs-model",
             identity=digest({"generation": generation, "kind": "model"}))
-        provenance = write_checkpoint(self.store, {"policy": policy}, stage="phase-inputs-provenance",
+        provenance = write_checkpoint(self.store, {"tierContract": TIER_CONTRACT}, stage="phase-inputs-provenance",
             identity=digest({"generation": generation, "kind": "provenance"}))
         self.store.put_json(PREFIX + "generations/" + generation + "/state.json",
             {"generation": generation, "identity": identity, "phaseInputs": {"model": model, "provenance": provenance}})
@@ -219,7 +216,7 @@ class CapturedRecoveryRuntimeTests(unittest.TestCase):
              patch("analysis_runtime.analyze_snapshot", side_effect=AssertionError("No numerical work")):
             context = module.captured_run_recovery_context(self.store, checkpoint)
         self.assertEqual(context["catalog"], catalog)
-        self.assertEqual(context["sourcePolicy"], policy)
+        self.assertEqual(context["tierContract"], TIER_CONTRACT)
         self.assertEqual(context["arguments"], arguments)
         self.assertEqual(context["originalProducerIdentity"], identity)
 

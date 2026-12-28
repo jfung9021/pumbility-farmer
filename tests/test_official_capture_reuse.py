@@ -11,7 +11,7 @@ from official_scoring_sources import (
     hydrate_official_scoring_manifest, import_research_scoring_sources,
     refresh_hosted_official_scoring_sources,
 )
-from pumbility_contract import official_scoring_manifest_path, phoenix_scoring_archive_path
+from pumbility_contract import official_scoring_manifest_path
 from tests.test_official_scoring_sources import A, B, C, NEW, LATER, api_board, chart, research, row
 
 
@@ -28,7 +28,7 @@ class LiveClient:
     @staticmethod
     def _current_only(path):
         if parse_qs(urlsplit(path).query).get("mix") != ["Phoenix2"]:
-            raise AssertionError("Frozen Phoenix must not be requested")
+            raise AssertionError("Expected only Phoenix2 requests")
 
     def _get_json(self, path):
         self._current_only(path)
@@ -47,7 +47,7 @@ class OfficialCaptureReuseTests(unittest.TestCase):
         store = MemoryBlobStore()
         with tempfile.TemporaryDirectory() as directory:
             root, path = Path(directory) / "research", Path(directory) / "private/manifest.json"
-            research(root, new_rows=rows, new_catalog=catalog)
+            research(root, rows=rows, catalog=catalog)
             loaded = import_research_scoring_sources(root, path)
             manifest = {k: v for k, v in loaded.items() if not k.startswith("_")}
             prefix = official_scoring_manifest_path().rsplit("/", 1)[0]
@@ -130,13 +130,11 @@ class OfficialCaptureReuseTests(unittest.TestCase):
         self.assertEqual(progress["outcome"], "official-sources-progress")
         self.assertEqual(progress["capturedBoards"]["Phoenix2"], 2)
         self.assertEqual(store.get_json(official_scoring_manifest_path()), manifest)
-        archive = store.get_json(phoenix_scoring_archive_path())
         second = LiveClient(catalog, {A: api_board([row(99)], NEW), B: api_board([row(101)], NEW)})
         result = refresh_hosted_official_scoring_sources(second, store, max_boards=2, refresh_id="bounded")
         self.assertEqual(second.catalog_calls, [])
         self.assertEqual(second.board_calls, [A, B])
         self.assertEqual(result["boardCounts"]["Phoenix2"], 3)
-        self.assertEqual(store.get_json(phoenix_scoring_archive_path()), archive)
 
     def test_deadline_yields_and_next_batch_preserves_force_full_policy(self):
         store, manifest = self.seed()

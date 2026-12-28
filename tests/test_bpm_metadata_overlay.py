@@ -8,13 +8,14 @@ from unittest.mock import patch
 import song_bpm_metadata
 from bpm_metadata_overlay import overlay_bpm_payload, select_bpm_payload
 from production_tiers import public_digest
+from pumbility_contract import TIER_CONTRACT, TIER_MIX
 from song_bpm_metadata import bpm_metadata_identity
 from scripts.build_bpm_metadata_view import stage
 
 
 class BpmMetadataOverlayTests(unittest.TestCase):
     def payload(self):
-        return {"generatedAtUtc": "2026-10-01T00:00:00Z", "summary": {"method": {}},
+        return {"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "generatedAtUtc": "2026-10-01T00:00:00Z", "summary": {"method": {}},
                 "singles": [{"chartId": "trans", "type": "Single", "songName": "Transmission",
                              "bpmMin": 100, "bpmMax": 225, "estimatedDifficulty": 24.125,
                              "score": 997000, "plate": "UG"}]}

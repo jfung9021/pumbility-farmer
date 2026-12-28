@@ -38,40 +38,36 @@ def _hash(value: Any) -> str:
                                      ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
 
-def clearing_input_identity(phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
+def clearing_input_identity(phoenix2: Mapping[str, Any],
                             current_charts: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    return {"phoenix1": _hash(phoenix1), "phoenix2": _hash(phoenix2),
+    return {"phoenix2": _hash(phoenix2),
             "currentCatalog": _hash(sorted(current_charts, key=lambda row: str(row.get("id", row.get("chartId")))))}
 
 
-def prepare_clearing_evidence(phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
-                              current_charts: Sequence[Mapping[str, Any]], *, exclusions=None) -> dict[str, Any]:
+def prepare_clearing_evidence(phoenix2: Mapping[str, Any],
+                              current_charts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     catalog = {str(c.get("id", c.get("chartId"))): c for c in current_charts
                if c.get("type") in ("Single", "Double") and isinstance(c.get("level"), (int, float))
                and not isinstance(c.get("level"), bool) and math.isfinite(c["level"]) and c["level"] > 0}
-    histories, by_source, excluded = defaultdict(set), {}, {}
-    source_catalogs = {}
-    for mix, snapshot in (("phoenix1", phoenix1), ("phoenix2", phoenix2)):
-        source_catalogs[mix] = {str(c.get("id", c.get("chartId"))): c for c in snapshot.get("charts", [])}
-        memberships, reasons = defaultdict(set), Counter()
-        for raw in snapshot.get("scores", []):
-            if exclusions is not None and exclusions.excludes(mix, str(raw.get("chartId"))):
-                reasons["chartSourceExcluded"] += 1
-                continue
-            row = sanitize_score(raw)
-            if row is None:
-                reasons["invalidOrBroken"] += 1
-                continue
-            cid = row["chartId"]
-            chart, origin = catalog.get(cid), source_catalogs[mix].get(cid)
-            if not chart:
-                reasons["outsideCurrentCatalog"] += 1
-            elif not origin or origin.get("type") != chart["type"]:
-                reasons["sourceModeMismatch"] += 1
-            else:
-                memberships[cid].add(row["playerId"])
-                histories[row["playerId"], chart["type"]].add(cid)
-        by_source[mix], excluded[mix] = memberships, dict(reasons)
+    from mix_registry import resolve_mix
+    resolve_mix(phoenix2.get("mix"))
+    histories, memberships, reasons = defaultdict(set), defaultdict(set), Counter()
+    source_catalog = {str(c.get("id", c.get("chartId"))): c for c in phoenix2.get("charts", [])}
+    for raw in phoenix2.get("scores", []):
+        row = sanitize_score(raw)
+        if row is None:
+            reasons["invalidOrBroken"] += 1
+            continue
+        cid = row["chartId"]
+        chart, origin = catalog.get(cid), source_catalog.get(cid)
+        if not chart:
+            reasons["outsideCurrentCatalog"] += 1
+        elif not origin or origin.get("type") != chart["type"]:
+            reasons["sourceModeMismatch"] += 1
+        else:
+            memberships[cid].add(row["playerId"])
+            histories[row["playerId"], chart["type"]].add(cid)
+    excluded = {"phoenix2": dict(reasons)}
     skills, qualifications = {}, {}
     for mode, _ in MODES:
         counts = Counter()
@@ -90,13 +86,11 @@ def prepare_clearing_evidence(phoenix1: Mapping[str, Any], phoenix2: Mapping[str
         excluded[mode] = dict(counts)
     charts = {}
     for cid, chart in catalog.items():
-        p1, p2 = by_source["phoenix1"][cid], by_source["phoenix2"][cid]
-        players = p1 | p2
+        players = memberships[cid]
         values = [skills[player, chart["type"]] for player in sorted(players) if (player, chart["type"]) in skills]
-        retained = (["phoenix1"] if p1 - p2 else []) + (["phoenix2"] if p2 else [])
         comparability = "comparable" if players else "no-evidence"
-        for source in retained:
-            count, current_count = source_catalogs[source][cid].get("noteCount"), chart.get("noteCount")
+        if players:
+            count, current_count = source_catalog[cid].get("noteCount"), chart.get("noteCount")
             known = all(isinstance(value, (int, float)) and not isinstance(value, bool)
                         and math.isfinite(value) and value > 0 for value in (count, current_count))
             if known and count != current_count:
@@ -108,17 +102,15 @@ def prepare_clearing_evidence(phoenix1: Mapping[str, Any], phoenix2: Mapping[str
                        "qualificationExclusions": dict(Counter(qualifications.get((player, chart["type"]))
                            for player in players if (player, chart["type"]) not in skills)),
                        "q10Skill": float(np.quantile(values, .1, method="linear")) if values else None,
-                       "sourceCounts": {"phoenix1": len(p1), "phoenix2": len(p2)},
-                       "retainedSources": retained, "comparability": comparability,
+                       "sourceCounts": {"phoenix2": len(players)}, "comparability": comparability,
                        "anchorEligible": len(values) >= 20 and comparability == "comparable"}
     return {"catalog": catalog, "charts": charts, "diagnostics": excluded}
 
 
-def apply_cross_level_clearing(base_payload: Mapping[str, Any], phoenix1: Mapping[str, Any],
-                               phoenix2: Mapping[str, Any], current_charts: Sequence[Mapping[str, Any]],
+def apply_cross_level_clearing(base_payload: Mapping[str, Any], phoenix2: Mapping[str, Any], current_charts: Sequence[Mapping[str, Any]],
                                *, source_dates: Mapping[str, str | None] | None = None,
                                hybrid_lower_tiers: bool = False) -> dict[str, Any]:
-    prepared = prepare_clearing_evidence(phoenix1, phoenix2, current_charts)
+    prepared = prepare_clearing_evidence(phoenix2, current_charts)
     from tier_postprocessing import initial_fit_payload
     payload = initial_fit_payload(base_payload)
     method = payload.setdefault("summary", {}).setdefault("method", {})
@@ -152,7 +144,7 @@ def apply_cross_level_clearing(base_payload: Mapping[str, Any], phoenix1: Mappin
         for row in rows:
             evidence = copy.deepcopy(prepared["charts"].get(row["chartId"], {
                 "clearCount": 0, "ratedClearCount": 0, "missingSkillCount": 0, "q10Skill": None,
-                "sourceCounts": {"phoenix1": 0, "phoenix2": 0}, "retainedSources": [],
+                "sourceCounts": {"phoenix2": 0},
                 "comparability": "no-evidence", "anchorEligible": False, "qualificationExclusions": {}}))
             level, threshold, count = int(row["level"]), evidence["q10Skill"], evidence["ratedClearCount"]
             lower = hybrid_lower_tiers and level < 20
@@ -205,11 +197,10 @@ def apply_cross_level_clearing(base_payload: Mapping[str, Any], phoenix1: Mappin
                     row["tierMetrics"][name].update(levelRank=rank, levelComparisonCharts=len(group))
     identity = hybrid_clearing_method_identity() if hybrid_lower_tiers else cross_level_clearing_method_identity()
     method["crossLevelClearing"] = {**identity, "baseScoringSchemaVersion": original_schema,
-        "inputHashes": clearing_input_identity(phoenix1, phoenix2, current_charts),
-        "sourceDates": dict(source_dates or {mix: source.get("lastSyncedAtUtc") or source.get("generatedAtUtc") or None
-            for mix, source in (("phoenix1", phoenix1), ("phoenix2", phoenix2))}),
+        "inputHashes": clearing_input_identity(phoenix2, current_charts),
+        "sourceDates": dict(source_dates or {"phoenix2": phoenix2.get("lastSyncedAtUtc") or phoenix2.get("generatedAtUtc")}),
         "calibration": curves, "modes": diagnostics, "sourceExclusions": {
-            mix: prepared["diagnostics"][mix] for mix in ("phoenix1", "phoenix2")}}
+            "phoenix2": prepared["diagnostics"]["phoenix2"]}}
     if hybrid_lower_tiers:
         method["crossLevelClearing"]["lowerReferenceSkills"] = lower_references
     tiers = method.setdefault("tierMetrics", {})

@@ -188,7 +188,7 @@ def tier_metric_method(folder_references: Mapping[str, float]) -> dict[str, Any]
         "clearing": {
             "skillRating": "current mode-specific clearingRating from official levels of the top 50 unique clears, requiring 50 clears",
             "skillMethod": clearing_skill_method(),
-            "clearPopulation": "unique nonbroken current-catalog clearers across both Phoenix versions",
+            "clearPopulation": "unique nonbroken Phoenix 2 current-catalog clearers",
             "percentile": CLEARING_SKILL_PERCENTILE,
             "percentileMethod": "linear interpolation",
             "calibration": "official level + 0.5 + difficultyDeltaScale * (10th-percentile skill - official-folder median 10th-percentile skill)",

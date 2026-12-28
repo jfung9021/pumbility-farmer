@@ -1,4 +1,4 @@
-"""Public combined Phoenix tier-list route."""
+"""Public Phoenix 2 tier-list route."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from analysis_runtime import PrivateBlobStore
-from pumbility_contract import combined_tier_blob_path
+from pumbility_contract import combined_tier_blob_path, require_current_tiers
 from tier_scores import TIER_SCORE_MODES, TierScoresNotFoundError, read_tier_player_scores
 from tier_public import (detail_shard_path, public_tier_chart_details, tier_browser_payload,
                          tier_chart_details, tier_detail_generated_at)
@@ -41,6 +41,7 @@ def get_tier_chart_details(
         payload = store.get_json(combined_tier_blob_path())
         if payload is None:
             return JSONResponse(status_code=404, content={"error": "The tier list is unavailable."}, headers=headers)
+        require_current_tiers(payload)
         if generated_at_utc != payload.get("generatedAtUtc"):
             return JSONResponse(status_code=409, content={"error": "The tier list has changed. Reload it to view this chart."}, headers=headers)
         view = payload.get("tierListView", {})
@@ -53,10 +54,13 @@ def get_tier_chart_details(
             if (not details_at or shard is None or shard.get("schemaVersion") != 1
                     or shard.get("generatedAtUtc") != details_at):
                 raise RuntimeError("The current chart detail shard is unavailable.")
+            require_current_tiers(shard)
             chart = shard.get("charts", {}).get(chart_id)
             details = {"generatedAtUtc": generated_at_utc, "chart": chart} if chart else None
         else:
             details = tier_chart_details(payload, chart_id)
+        if details:
+            details.update(tierContract=payload["tierContract"], mix=payload["mix"])
         return JSONResponse(content=public_tier_chart_details(select_bpm_payload(details, bpm_policy)), headers=headers) if details else JSONResponse(status_code=404, content={"error": "The selected chart was not found."}, headers=headers)
     except (RuntimeError, ValueError, json.JSONDecodeError):
         return JSONResponse(status_code=503, content={"error": "Chart details are temporarily unavailable."}, headers=headers)
@@ -103,9 +107,10 @@ def get_combined_tier_list(
         if payload is None:
             return JSONResponse(
                 status_code=404,
-                content={"error": "The combined tier list has not been generated yet."},
+                content={"error": "The Phoenix 2 tier list has not been generated yet."},
                 headers={"Cache-Control": "no-store"},
             )
+        require_current_tiers(payload)
         selected = select_bpm_payload(payload, bpm_policy)
         # This endpoint contains only the shared public list. Player scores and
         # chart-detail recovery remain uncached; fresh=1 bypasses both caches.
@@ -117,12 +122,12 @@ def get_combined_tier_list(
     except (RuntimeError, ValueError, json.JSONDecodeError):
         return JSONResponse(
             status_code=503,
-            content={"error": "The combined tier-list service is temporarily unavailable."},
+            content={"error": "The Phoenix 2 tier-list service is temporarily unavailable."},
             headers={"Cache-Control": "no-store"},
         )
     except Exception:
         return JSONResponse(
             status_code=500,
-            content={"error": "The combined tier list could not be read."},
+            content={"error": "The Phoenix 2 tier list could not be read."},
             headers={"Cache-Control": "no-store"},
         )

@@ -194,8 +194,6 @@ const TOP_SCORE_KEYS = new Set([
   "difficultyCi95Low",
   "difficultyCi95High",
   "nContributors",
-  "phoenix1Contributors",
-  "phoenix2Contributors",
   "evidenceStatus",
   "score",
   "pumbility",
@@ -218,10 +216,12 @@ const COOP_TOP_SCORE_KEYS = new Set([
 ]);
 const DEFAULT_DISPLAY_MINIMUM_OFFICIAL_LEVEL = 16;
 const RECOMMENDATION_UPPER_RADIUS = 1.0;
-const LOCAL_RECOMMENDATION_SCHEMA_VERSION = 30;
+const LOCAL_RECOMMENDATION_SCHEMA_VERSION = 31;
+const LOCAL_STORAGE_SCHEMA_VERSION = 2;
 
 export type LocalRecommendationIndex = {
   schemaVersion?: number;
+  storageSchemaVersion?: number;
   generatedAtUtc: string;
   method: Record<string, unknown>;
   charts: RecommendationChartEstimate[];
@@ -289,8 +289,6 @@ function isRecommendationTopScore(value: unknown): value is RecommendationTopSco
     && isNullableFiniteNumber(score.difficultyCi95Low)
     && isNullableFiniteNumber(score.difficultyCi95High)
     && isNullableNonnegativeInteger(score.nContributors)
-    && isNullableNonnegativeInteger(score.phoenix1Contributors)
-    && isNullableNonnegativeInteger(score.phoenix2Contributors)
     && (
       score.evidenceStatus === null
       || score.evidenceStatus === "Published"
@@ -362,6 +360,8 @@ export function validateLocalRecommendationIndex(value: unknown): LocalRecommend
   }
   const payload = value as {
     schemaVersion?: unknown;
+    storageSchemaVersion?: unknown;
+    generationKey?: unknown;
     generatedAtUtc?: unknown;
     method?: unknown;
     charts?: unknown;
@@ -376,6 +376,9 @@ export function validateLocalRecommendationIndex(value: unknown): LocalRecommend
     typeof payload.generatedAtUtc !== "string"
     || !payload.method
     || typeof payload.method !== "object"
+    || (payload.method as Record<string, unknown>).mix !== "Phoenix2"
+    || (payload.storageSchemaVersion !== undefined && (payload.storageSchemaVersion !== LOCAL_STORAGE_SCHEMA_VERSION
+      || typeof payload.generationKey !== "string" || !/^[a-f0-9]{20}$/.test(payload.generationKey)))
     || !Array.isArray(payload.charts)
     || !Array.isArray(payload.players)
     || containsForbiddenKey(payload)
@@ -410,7 +413,8 @@ export function validateLocalRecommendationIndex(value: unknown): LocalRecommend
       || (
         (!record.modes || typeof record.modes !== "object" || !hasValidTopScores(record.modes))
         && (
-          !record.eligibility
+          payload.storageSchemaVersion !== LOCAL_STORAGE_SCHEMA_VERSION
+          || !record.eligibility
           || typeof record.eligibility !== "object"
           || !Number.isInteger(record.shard)
         )
@@ -459,7 +463,8 @@ export async function readLocalRecommendationPlayer(
     return enrichBpmPayload(metadata);
   }
   if (
-    !payload.generationKey
+    payload.storageSchemaVersion !== LOCAL_STORAGE_SCHEMA_VERSION
+    || !payload.generationKey
     || !/^[a-f0-9]{20}$/.test(payload.generationKey)
     || !Number.isInteger(metadata.shard)
     || metadata.shard < 0
@@ -492,11 +497,13 @@ export async function readLocalRecommendationPlayer(
     );
   }
   const shard = value as {
+    storageSchemaVersion?: unknown;
     generationKey?: unknown;
     players?: unknown;
   };
   if (
-    shard.generationKey !== payload.generationKey
+    shard.storageSchemaVersion !== LOCAL_STORAGE_SCHEMA_VERSION
+    || shard.generationKey !== payload.generationKey
     || !Array.isArray(shard.players)
     || containsForbiddenKey(shard)
   ) {

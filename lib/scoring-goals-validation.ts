@@ -103,7 +103,7 @@ export function validateScoringGoalsPayload(payload: AnalysisPayload, validateBa
       && typeof artifact.generatedAtUtc === "string" && Number.isFinite(Date.parse(artifact.generatedAtUtc)),
     "Scoring-goal artifact metadata differs.");
     const sourceHashes = obj(artifact.sourceHashes);
-    need(exact(Object.keys(sourceHashes).sort(), ["manifest", "phoenix1", "phoenix2", "sourcePolicy"])
+    need(exact(Object.keys(sourceHashes).sort(), ["manifest", "phoenix2"])
       && Object.values(sourceHashes).every(hash => typeof hash === "string" && HASH.test(hash)), "Scoring-goal source hashes differ.");
     need(fitMethod.version === 1 && fitMethod.method === "target-median-anchor-refinement-centering-tail-v1"
       && fitMethod.target === policy!.score && exact(fitMethod.targetConfig, policy)
@@ -118,7 +118,7 @@ export function validateScoringGoalsPayload(payload: AnalysisPayload, validateBa
     const cohorts = fitMethod.fitReferences.map((reference: Obj) => {
       const identity = obj(reference.identity);
       need(reference.goal === goal && identity.target === policy!.score && identity.samples === 200
-        && HASH.test(identity.boards) && HASH.test(identity.sourceBoards), "Scoring-goal fit reference identity differs.");
+        && HASH.test(identity.boards) && identity.mix === "Phoenix2", "Scoring-goal fit reference identity differs.");
       return `${reference.source}:${reference.mode}`;
     }).sort();
     need(exact(cohorts, ["official:Double", "official:Single", "submitted:Double", "submitted:Single"]), "Scoring-goal cohort population differs.");

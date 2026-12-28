@@ -7,7 +7,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from combined_official_clearing import _rank_pumbility, _refresh_general
+from tier_composites import _rank_pumbility, _refresh_general
 from extended_official_clearing import _copy_overlay, _need, _same, _target
 from final_folder_width import width_value
 from official_high_level_clearing import _compress_metric
@@ -127,7 +127,7 @@ def apply_observed_capped_clearing(base: Mapping[str, Any]) -> tuple[dict, dict]
         "cappedChartIds": ids, "calibration": "frozen-schema58-reference-spread-location-and-width-v1",
         "compressionApplications": 1, "compressionFactor": compression_factor(base),
         "clearingManifestSha256": extension["clearingManifestSha256"],
-        "effectiveInputSha256": extension["effectiveInputSha256"], "sourceDates": copy.deepcopy(extension["sourceDates"]),
+        "sourceDates": copy.deepcopy(extension["sourceDates"]),
         "intervalPolicy": "no-full-population-interval-for-capped-clearers", "dataFetches": 0, "modelRefits": 0}
     validate_observed_capped_clearing(result, base)
     return result, observed_capped_report(result, base)
@@ -169,7 +169,7 @@ def validate_observed_capped_clearing(payload: Mapping[str, Any], original: Mapp
           "Observed-capped Clearing cannot recover its exact baseline.")
     extension = base["summary"]["method"]["extendedOfficialClearing"]
     _need(all(marker.get(key) == extension.get(key) for key in
-          ("clearingManifestSha256", "effectiveInputSha256", "sourceDates")), "Observed-capped Clearing inputs changed.")
+          ("clearingManifestSha256", "sourceDates")), "Observed-capped Clearing inputs changed.")
     expected, ids = _calculate(base)
     _need(marker.get("cappedChartIds") == ids, "Observed-capped Clearing target selection differs.")
     for key in ("singles", "doubles", "coop"):

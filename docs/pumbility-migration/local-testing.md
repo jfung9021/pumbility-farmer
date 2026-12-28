@@ -80,7 +80,6 @@ Set-Location C:\Users\jfung\Downloads\piu_misgrade_bundle
 & .\.venv\Scripts\python.exe .\scripts\backfill_pumbility_supabase.py `
   --database-url-env PUMBILITY_DATABASE_URL `
   --source-root .local-data/piu-scores `
-  --mix phoenix1 `
   --mix phoenix2
 ```
 
@@ -95,7 +94,6 @@ After a successful backfill, run typed analysis and then reconcile:
 ```powershell
 & .\.venv\Scripts\python.exe .\scripts\analyze_pumbility_supabase.py `
   --database-url-env PUMBILITY_DATABASE_URL `
-  --mix phoenix1 `
   --mix phoenix2
 
 & .\.venv\Scripts\python.exe .\scripts\build_pumbility_supabase_model.py `
@@ -162,7 +160,6 @@ from `.env.supabase-local.example` and use `vercel dev` instead of `npm run dev:
 unchanged routes before trying the UI:
 
 ```text
-/api/analyze?mix=phoenix1
 /api/analyze?mix=phoenix2
 /api/tier-list
 /api/recommendations/players

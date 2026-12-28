@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { ApiResponseError, readJsonResponse } from "../lib/api-response.ts";
+import { PHOENIX2, TIER_CONTRACT } from "../lib/mixes.ts";
 import { createTierChartDetailLoader } from "../lib/tier-chart-details.ts";
 import { availableRecommendationModel, displayedRecommendationModel, globalRefreshMessage, loadWithGenerationRecovery, MODEL_DELAY_THRESHOLD_MS, waitForPlayerRefresh, type RefreshStatus } from "../lib/refresh-reliability.ts";
 import type { PlayerRecommendationsResponse, PlayerRefreshJob, RecommendationPlayersResponse } from "../lib/types.ts";
@@ -121,7 +122,7 @@ test("tier details recover one publication change using the new generation", asy
     calls.push(generation);
     return generation === "A"
       ? Response.json({ error: "Reload this tier list." }, { status: 409 })
-      : Response.json({ generatedAtUtc: generation, chart: { chartId: "chart-1" } });
+      : Response.json({ tierContract: TIER_CONTRACT, mix: PHOENIX2, generatedAtUtc: generation, chart: { chartId: "chart-1" } });
   }) as typeof fetch);
   const result = await loadWithGenerationRecovery("A", generation => load("chart-1", generation), async () => { reloads++; return "B"; });
   assert.equal(result.catalog, "B");

@@ -31,7 +31,7 @@ def fixture():
                                  "sourceStates": {mix: {"status": "available", "asOf": date,
                                      "rawRowCount": 12, "maxRank": 12, "cutoffScore": min(boards[cid].values()),
                                      "possiblyTruncated": False}
-                                     for mix, date in (("Phoenix", "2026-09-06"), ("Phoenix2", "2026-10-11"))}}
+                                     for mix, date in (("Phoenix2", "2026-10-11"),)}}
                 base[key].append({**chart, "chartId": cid, "folder": chart["difficulty"], "estimatedDifficulty": 99,
                     "difficultyDelta": 99, "evidenceStatus": "Published", "nContributors": 900,
                     "scoringDifficultyScale": 3, "scoringProfileMatchDifficulty": 99,
@@ -44,7 +44,7 @@ def fixture():
         base[key].append({"chartId": cid, "type": mode, "level": 19, "songName": cid,
                           "estimatedDifficulty": 99, "tierMetrics": {"clearing": {"estimatedDifficulty": 19.1,
                             "ratedClearCount": 90, "evidenceStatus": "Published"}}})
-    merged = {"boards": boards, "charts": metadata, "sourceDates": {"Phoenix": "2026-09-06", "Phoenix2": "2026-10-11"},
+    merged = {"boards": boards, "charts": metadata, "sourceDates": {"Phoenix2": "2026-10-11"},
               "manifestSha256": "a" * 64}
     return base, merged, charts
 
@@ -124,11 +124,11 @@ class GlobalFitTests(unittest.TestCase):
 class OverlayTests(unittest.TestCase):
     def test_public_source_status_and_truncation_without_private_rows(self):
         base, merged, charts = fixture()
-        state = merged["charts"]["Single-20-0"]["sourceStates"]["Phoenix"]
+        state = merged["charts"]["Single-20-0"]["sourceStates"]["Phoenix2"]
         state.update(possiblyTruncated=True, maxRank=100, entries=[{"player": "private-tag#1234"}])
         result = apply_cross_level_scoring(base, merged, charts)
         row = next(row for row in result["singles"] if row["chartId"] == "Single-20-0")
-        public_state = row["officialScoringEvidence"]["sourceStates"]["Phoenix"]
+        public_state = row["officialScoringEvidence"]["sourceStates"]["Phoenix2"]
         self.assertEqual(public_state, {key: value for key, value in state.items() if key != "entries"})
         self.assertNotIn("private-tag", json.dumps(result))
 

@@ -4,7 +4,7 @@ import test from "node:test";
 import { compactTierPayload, tierChartDetails } from "../lib/tier-browser-payload.ts";
 import { validateLevel20WidthAnalysisPayload, validateLevel20WidthPublicPayload, recoverLevel20WidthBaseline, level20WidthValue, LEVEL20_WIDTH_POLICY } from "../lib/level20-width-validation.ts";
 import { validateSssTailAnalysisPayload } from "../lib/sss-tail-validation.ts";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { hasScoringGoalVariants, projectScoringGoal, scoringTargetForPayload } from "../lib/scoring-variants.ts";
 import { hasLimitedTierData } from "../lib/tier-metrics.ts";
 import type { AnalysisPayload, ScoringGoal } from "../lib/types";
@@ -108,7 +108,7 @@ test("schema60 rejects changed outputs, policy, metadata, ranks, intervals and s
   }
   const privacy=structuredClone(candidate);
   obj(privacy.singles.find(r=>r.level20WidthBaseline)!.level20WidthBaseline).playerId="private";
-  assert.throws(()=>validateLocalAnalysisPayload(privacy,"combined"),/private/);
+  assert.throws(()=>validateLocalTierPayload(privacy),/private/);
 });
 
 test("schema60 keeps selected goal limited-data warnings at nine and ten records",()=>{

@@ -126,8 +126,7 @@ def _refresh_summary(payload: dict[str, Any], targets: Sequence[Mapping[str, Any
                     officialEligiblePlayers=len(official_players[mode]),
                     eligiblePlayersBasis="submitted baseline population; official players counted separately")
         sources = info.setdefault("sources", {})
-        for source in ("phoenix1", "phoenix2"):
-            sources[f"{source}Observations"] = sum(int(row.get(f"{source}Contributors") or 0) for row in rows)
+        sources["sourceObservations"] = sum(int(row.get("nContributors") or 0) for row in rows)
         sources["officialObservations"] = sum(int(row.get("officialContributors") or 0) for row in rows)
         folders = info.setdefault("folders", {})
         for level in sorted({int(row["level"]) for row in targets if row["type"] == mode}):
@@ -152,8 +151,6 @@ def _refresh_summary(payload: dict[str, Any], targets: Sequence[Mapping[str, Any
         targetChartsMeasured=sum(row.get("estimatedDifficulty") is not None for row in all_rows),
         targetChartsPublished=sum(row.get("evidenceStatus") == "Published" for row in all_rows),
     )
-    for source in ("phoenix1", "phoenix2"):
-        coverage[f"{source}Observations"] = sum(int(row.get(f"{source}Contributors") or 0) for row in rows)
 
 
 def apply_official_tiers(
@@ -235,7 +232,7 @@ def apply_official_tiers(
                 **_empty_metric(), averageDifficulty=int(row["level"]) + .5,
                 modeRank=None, levelPercentile=None, relativeGroupRank=None, relativeGroup=None,
                 nContributors=0, nPlayersScored=len(samples),
-                phoenix1Contributors=0, phoenix2Contributors=0, officialContributors=len(samples),
+                officialContributors=len(samples),
                 scoringPointsPerLevel=SCORE_UNIT, scoringDifficultyScale=None,
                 scoringSpreadCalibration=None, scoringExtremeOutlier=False,
                 scoringScoreProfile=None, scoringProfileMatchDifficulty=None,

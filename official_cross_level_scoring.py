@@ -1,4 +1,4 @@
-"""Official Phoenix maximum-score Scoring overlay; Clearing remains isolated."""
+"""Official Phoenix 2 maximum-score Scoring overlay; Clearing remains isolated."""
 from __future__ import annotations
 
 import copy
@@ -44,7 +44,6 @@ def _new_row(chart: Mapping[str, Any]) -> dict[str, Any]:
         "imageUrl": chart.get("imageUrl"), "noteCount": chart.get("noteCount"),
         "stepArtist": chart.get("stepArtist"), "songType": chart.get("songType"), "bpmMin": chart.get("bpmMin"), "bpmMax": chart.get("bpmMax"), "bpmFocal": chart.get("bpmFocal"),
         **({"originalMix": chart["originalMix"]} if "originalMix" in chart else {}),
-        "phoenix1Contributors": 0, "phoenix2Contributors": 0,
         "tierMetrics": {"clearing": {**_empty_metric(), "clearCount": 0, "ratedClearCount": 0,
                                       "missingSkillCount": 0}, "pumbility": _empty_metric()},
     }

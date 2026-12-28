@@ -51,7 +51,7 @@ def build_candidate():
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/submitted-sssplus-calibration/web_results.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/submitted-sssplus-calibration/web_results.json")
     parser.add_argument("--report-dir", type=Path, default=ROOT / ".local-data/tier-width-75")
     args = parser.parse_args()
     from scripts.build_local_submitted_sssplus_calibration import write_json

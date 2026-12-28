@@ -1,6 +1,8 @@
 """Cross-level source opt-in and checkpoint integration contracts."""
 from __future__ import annotations
 
+from pumbility_contract import TIER_CONTRACT, TIER_MIX
+
 import copy
 import json
 import os
@@ -10,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from analysis_runtime import _official_tier_arguments, _validate_checkpoint_combined_tier
-from official_score_merge import merge_official_scores
+from official_score_merge import project_official_scores
 from official_scoring_sources import canonical_scoring_manifest_sha256, import_research_scoring_sources
 from pumbility_contract import CROSS_LEVEL_TIER_SCHEMA_VERSION, official_scoring_manifest_path
 from tier_difficulty import tier_metric_method
@@ -26,7 +28,7 @@ class BlobFixture:
 
 
 def checkpoint(manifest):
-    return {"schemaVersion": CROSS_LEVEL_TIER_SCHEMA_VERSION,
+    return {"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "schemaVersion": CROSS_LEVEL_TIER_SCHEMA_VERSION,
             "singles": [], "doubles": [], "coop": [],
             "summary": {"method": {
                 "scoring": {"version": 1, "population": "official-max-per-player-chart",
@@ -39,7 +41,7 @@ def checkpoint(manifest):
                     "modelVersion": 1, "calibrationVersion": 1, "bootstrapSamples": 1000,
                     "intervalMethod": "conditional-player-bootstrap-fixed-fit-v1",
                     "manifestSha256": canonical_scoring_manifest_sha256(manifest),
-                    "sourceDates": {"Phoenix": "2026-09-06T00:00:00Z", "Phoenix2": "2026-10-11T00:00:00Z"},
+                    "sourceDates": {"Phoenix2": "2026-10-11T00:00:00Z"},
                     "calibration": {"Single": None, "Double": None},
                 },
             }}}
@@ -66,8 +68,8 @@ class CrossLevelRuntimeTests(unittest.TestCase):
                 self.assertEqual(_official_tier_arguments(blobs), {})
             with patch.dict(os.environ, {"PIU_OFFICIAL_HIGH_LEVEL_TIERS": "0", "PIU_OFFICIAL_CROSS_LEVEL_SCORING": "1"}):
                 result = _official_tier_arguments(blobs)
-                self.assertEqual(merge_official_scores(result["official_scoring_manifest"])["boards"],
-                                 merge_official_scores(manifest)["boards"])
+                self.assertEqual(project_official_scores(result["official_scoring_manifest"])["boards"],
+                                 project_official_scores(manifest)["boards"])
                 blobs.values.pop(official_scoring_manifest_path())
                 with self.assertRaisesRegex(RuntimeError, "manifest is unavailable"):
                     _official_tier_arguments(blobs)

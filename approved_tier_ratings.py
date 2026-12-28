@@ -57,7 +57,7 @@ def validate_public_approved_ratings(payload):
     approved_publication_version(payload)
     maximum = method["centeredMaximumPumbility"]
     half_downward = maximum["version"] == 2
-    expected = {"extendedOfficialClearing": (61, "official-clearer-ability-combined-v3"),
+    expected = {"extendedOfficialClearing": (61, "official-clearer-ability-phoenix2-v1"),
         "observedCappedClearing": (158, "official-clearer-ability-observed-capped-v1"),
         "scopedTierWidth": (159, method["scopedTierWidth"]["method"]),
         "finalFolderCentering": (160, "final-all-rated-folder-median-centering-v1"),

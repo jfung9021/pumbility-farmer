@@ -38,9 +38,8 @@ DEFAULT_PRODUCTION_ATTEMPTS = 3
 MAXIMUM_PRODUCTION_ATTEMPTS = 10
 
 PHOENIX2_ANALYSIS_POINTER = "analysis/phoenix2/latest.json"
-COMBINED_TIER_POINTER = "analysis/combined/latest.json"
-RECOMMENDATION_POINTER = "analysis/recommendations/latest.json"
-PHOENIX1_PRIVATE_SNAPSHOT = "analysis/private/phoenix1.json"
+COMBINED_TIER_POINTER = "analysis/tiers/phoenix2/latest.json"
+RECOMMENDATION_POINTER = "analysis/recommendations/phoenix2/latest.json"
 PHOENIX2_PRIVATE_SNAPSHOT = "analysis/private/phoenix2-current.json"
 BOUNDARY_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 GENERATION_KEY_PATTERN = re.compile(r"^[0-9a-f]{20}$")
@@ -487,51 +486,20 @@ def _public_file_contract(path: Path, *, parse_json: bool = True) -> dict[str, A
 
 
 def _reference_contracts(project_root: Path) -> dict[str, Any]:
-    archive_path = project_root / "public" / "data" / "phoenix1.json"
-    archive = _read_json(archive_path)
-    validate_public_payload(archive, "frozen Phoenix 1 archive")
-    manifest_path = project_root / "public" / "data" / "phoenix1.manifest.json"
-    archive_manifest = _read_json(manifest_path)
-    rerates_path = project_root / "public" / "data" / "phoenix1-rerates.json"
-    rerates = _read_json(rerates_path)
     videos_path = project_root / "lib" / "data" / "nevsister-chart-videos.json"
     videos = _read_json(videos_path)
     overrides_path = project_root / "lib" / "data" / "nevsister-chart-video-overrides.json"
     overrides = _read_json(overrides_path)
     for label, value in (
-        ("Phoenix 1 manifest", archive_manifest),
-        ("Phoenix 1 rerates", rerates),
         ("chart videos", videos),
         ("chart video overrides", overrides),
     ):
         validate_public_payload(value, label)
-    rerate_rows = rerates.get("rerates", []) if isinstance(rerates, dict) else []
     video_rows = videos.get("charts", {}) if isinstance(videos, dict) else {}
     aliases = overrides.get("aliases", {}) if isinstance(overrides, dict) else {}
     manual_charts = overrides.get("charts", {}) if isinstance(overrides, dict) else {}
     notes = overrides.get("notes", {}) if isinstance(overrides, dict) else {}
     return {
-        "frozenPhoenix1Archive": {
-            **_public_file_contract(archive_path),
-            "methodologyVersion": archive_manifest.get("methodologyVersion"),
-            "counts": {
-                "singleChartResults": len(archive.get("singles", [])),
-                "doubleChartResults": len(archive.get("doubles", [])),
-            },
-        },
-        "frozenPhoenix1Manifest": _public_file_contract(manifest_path),
-        "phoenix1Rerates": {
-            **_public_file_contract(rerates_path),
-            "counts": {
-                "rerates": len(rerate_rows),
-                "uprates": sum(
-                    1 for row in rerate_rows if row.get("direction") == "uprated"
-                ),
-                "downrates": sum(
-                    1 for row in rerate_rows if row.get("direction") == "downrated"
-                ),
-            },
-        },
         "chartVideos": {
             **_public_file_contract(videos_path),
             "mappingCount": len(video_rows),
@@ -544,9 +512,6 @@ def _reference_contracts(project_root: Path) -> dict[str, Any]:
                 "notes": len(notes),
             },
         },
-        "scoreOverrideSource": _public_file_contract(
-            project_root / "phoenix1_score_overrides.py", parse_json=False
-        ),
         "pumbilityFormulaSource": _public_file_contract(
             project_root / "phoenix2_pumbility.py", parse_json=False
         ),
@@ -597,7 +562,6 @@ def _code_contract(project_root: Path) -> dict[str, Any]:
     tracked = [
         "analysis_runtime.py",
         "mix_registry.py",
-        "phoenix1_score_overrides.py",
         "phoenix2_pumbility.py",
         "phoenix2_sync.py",
         "piu_misgrade_analyzer.py",
@@ -667,28 +631,19 @@ def capture_local_baseline(
     captured_at_utc: str | None = None,
 ) -> dict[str, Any]:
     boundary_id = _validate_boundary_id(boundary_id)
-    phoenix1 = _snapshot_contract(
-        data_root / "phoenix1" / "current",
-        expected_mix="Phoenix",
-        hmac_key=hmac_key,
-    )
     phoenix2 = _snapshot_contract(
         data_root / "phoenix2" / "current",
         expected_mix="Phoenix2",
         hmac_key=hmac_key,
     )
     derived = {
-        "phoenix1Analysis": _analysis_contract(
-            data_root / "phoenix1" / "analysis" / "web_results.json",
-            "local Phoenix 1 analysis",
-        ),
         "phoenix2Analysis": _analysis_contract(
             data_root / "phoenix2" / "analysis" / "web_results.json",
             "local Phoenix 2 analysis",
         ),
         "combinedTier": _analysis_contract(
-            data_root / "combined" / "analysis" / "web_results.json",
-            "local combined tier",
+            data_root / "phoenix2" / "tiers" / "analysis" / "web_results.json",
+            "local Phoenix 2 tier",
         ),
         "recommendationIndex": _recommendation_contract(data_root, hmac_key),
     }
@@ -703,7 +658,6 @@ def capture_local_baseline(
         },
         "code": _code_contract(project_root),
         "datasets": {
-            "phoenix1Snapshot": phoenix1,
             "phoenix2Snapshot": phoenix2,
         },
         "publicArtifacts": _reference_contracts(project_root),
@@ -808,9 +762,6 @@ def _recommendation_input_shard_path(
     )
 
 
-def _legacy_recommendation_shard_path(generation: str, shard: int) -> str:
-    return f"analysis/recommendations/generations/{generation}/shards/{shard:04d}.json"
-
 
 def _artifact_hmac_record(
     role: str, payload: Mapping[str, Any] | bytes, hmac_key: bytes
@@ -850,7 +801,7 @@ def _read_recommendation_artifacts(
     storage_schema = _bounded_artifact_count(
         index.get("storageSchemaVersion"), "recommendation storage schema"
     )
-    if storage_schema >= 3:
+    if storage_schema == 4:
         expected_model_path = _recommendation_model_path(generation)
         if index.get("modelPath") != expected_model_path:
             raise BaselineCaptureError(
@@ -875,7 +826,6 @@ def _read_recommendation_artifacts(
         )
         for shard in range(shard_count):
             for mix_key, role in (
-                ("phoenix1", "phoenix1InputShard"),
                 ("phoenix2", "phoenix2InputShard"),
             ):
                 payload = _required_production_json(
@@ -884,18 +834,6 @@ def _read_recommendation_artifacts(
                     role,
                 )
                 records.append(_artifact_hmac_record(role, payload, hmac_key))
-        return records
-    if storage_schema == 2:
-        shard_count = _bounded_artifact_count(
-            index.get("shardCount"), "legacy recommendation shard"
-        )
-        for shard in range(shard_count):
-            payload = _required_production_json(
-                store,
-                _legacy_recommendation_shard_path(generation, shard),
-                "legacy recommendation shard",
-            )
-            records.append(_artifact_hmac_record("legacyPublicShard", payload, hmac_key))
         return records
     raise BaselineCaptureError("The active recommendation storage schema is unsupported.")
 
@@ -975,9 +913,6 @@ def capture_production_baseline(
     captured_at = captured_at_utc or utc_now_text()
     for attempt in range(1, max_attempts + 1):
         first_pointers = _read_active_pointers(store)
-        phoenix1_snapshot = _required_production_json(
-            store, PHOENIX1_PRIVATE_SNAPSHOT, "frozen Phoenix 1 private snapshot"
-        )
         phoenix2_snapshot_first = _required_production_json(
             store, PHOENIX2_PRIVATE_SNAPSHOT, "mutable Phoenix 2 private snapshot"
         )
@@ -1003,12 +938,6 @@ def capture_production_baseline(
                 "attempt limit; no evidence was written. Retry after active publication ends."
             )
 
-        phoenix1_contract = _snapshot_payload_contract(
-            phoenix1_snapshot,
-            expected_mix="Phoenix",
-            hmac_key=hmac_key,
-            label="frozen Phoenix 1 private snapshot",
-        )
         phoenix2_contract = _snapshot_payload_contract(
             phoenix2_snapshot_first,
             expected_mix="Phoenix2",
@@ -1027,15 +956,10 @@ def capture_production_baseline(
             },
             "code": _code_contract(project_root),
             "datasets": {
-                "phoenix1Snapshot": phoenix1_contract,
                 "phoenix2Snapshot": phoenix2_contract,
             },
             "publicArtifacts": _reference_contracts(project_root),
             "derivedArtifacts": {
-                "phoenix1Analysis": _analysis_contract(
-                    project_root / "public" / "data" / "phoenix1.json",
-                    "frozen Phoenix 1 analysis",
-                ),
                 "phoenix2Analysis": _analysis_payload_contract(
                     first_pointers["phoenix2Analysis"], "production Phoenix 2 analysis"
                 ),
@@ -1086,12 +1010,6 @@ def capture_production_baseline(
                 ),
             },
             "datasetEvidence": {
-                "phoenix1": {
-                    "snapshotHmacSha256": private_hmac_sha256(
-                        phoenix1_snapshot, hmac_key
-                    ),
-                    "logicalHashes": phoenix1_contract["logicalHashes"],
-                },
                 "phoenix2": {
                     "snapshotHmacSha256": private_hmac_sha256(
                         phoenix2_snapshot_first, hmac_key

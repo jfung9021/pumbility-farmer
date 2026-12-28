@@ -20,8 +20,7 @@ class TierPreparationTests(unittest.TestCase):
         self.context = context_fixture()
         for name, value in (("load_context", self.context), ("pipeline_code_identity", "pipeline"),
                             ("model_code_identity", "model"), ("general_code_identity", "general"),
-                            ("_legacy_general_code_identity", "not-legacy"),
-                            ("numerical_pipeline_recipe", {"numeric": "unchanged"}),
+                                        ("numerical_pipeline_recipe", {"numeric": "unchanged"}),
                             ("goal_input_identity", {"goals": "inputs"}),
                             ("matching_goal_artifacts", {})):
             self.stack.enter_context(patch("production_tiers." + name, return_value=value))
@@ -33,7 +32,7 @@ class TierPreparationTests(unittest.TestCase):
         self.store = MemoryBlobStore()
 
     def advance(self, callback=None):
-        return tiers.build_hosted_tiers([], {}, {}, {}, store=self.store,
+        return tiers.build_hosted_tiers([], {}, {}, store=self.store,
             arguments={"official_scoring_manifest": {"_captures": {"Phoenix2": {}}}},
             generated_at_utc=self.timestamp, on_progress=callback)
 

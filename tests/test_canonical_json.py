@@ -113,7 +113,7 @@ class CanonicalJsonTests(unittest.TestCase):
     def test_complete_historical_fixture_hashes_remain_identical(self):
         directory = Path(__file__).parent / "fixtures"
         for filename in ("sss-target-variants.json", "sssplus-target-tiers.json", "sssplus-median-tiers.json",
-                         "sssplus-spread.json", "combined-official-clearing.json", "source-aware-width.json",
+                         "sssplus-spread.json", "source-aware-width.json",
                          "submitted-sssplus-calibration.json", "scoring-goal-overlays.json", "sss-tail-policy.json"):
             with self.subTest(fixture=filename):
                 value = json.loads((directory / filename).read_text(encoding="utf-8"))

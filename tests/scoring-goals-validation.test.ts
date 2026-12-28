@@ -36,11 +36,11 @@ function fixture(added: Array<"ss" | "ssplus"> = ["ss", "ssplus"]) {
         scoreFetches: 0, recommendationFits: 0,
         compressionApplications: 1, sourceBoundary: { submitted: [16, 19], officialMinimum: 20 },
         fitReferences: ["official", "submitted"].flatMap(source => ["Single", "Double"].map(mode => ({
-          goal, source, mode, identity: { target: targetConfig.score, samples: 200, boards: "c".repeat(64), sourceBoards: "d".repeat(64) },
+          goal, source, mode, identity: { target: targetConfig.score, samples: 200, boards: "c".repeat(64), mix: "Phoenix2" },
         }))) };
       return [goal, { targetConfig, artifactSha256: "b".repeat(64), inputIdentity, method,
         artifact: { schemaVersion: 1, goal, targetConfig, generatedAtUtc: "2026-10-20T00:00:00Z", inputIdentity,
-          method, sourceHashes: { phoenix1: "e".repeat(64), phoenix2: "f".repeat(64), manifest: "1".repeat(64), sourcePolicy: "2".repeat(64) } } }];
+          method, sourceHashes: { phoenix2: "f".repeat(64), manifest: "1".repeat(64) } } }];
     })) };
   for (const row of [...candidate.singles, ...candidate.doubles]) for (const goal of added) {
     const scoring = structuredClone(row.scoringVariants!.sss!);

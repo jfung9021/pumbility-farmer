@@ -1,3 +1,4 @@
+import { isPhoenix2Tier } from "./mixes.ts";
 import { readJsonResponse } from "./api-response.ts";
 import { requireFocalBpmMetadata } from "./song-bpm.ts";
 import type { TierChartDetailsResponse } from "./types";
@@ -17,7 +18,7 @@ export function createTierChartDetailLoader(fetcher: typeof fetch = fetch) {
       .then(response => readJsonResponse<TierChartDetailsResponse>(response))
       .then(payload => {
         if (bpmMetadataRevision) requireFocalBpmMetadata(payload.bpmMetadata);
-        if (payload.generatedAtUtc !== generatedAtUtc || payload.chart?.chartId !== chartId || bpmMetadataRevision && payload.bpmMetadata?.bpmMetadataRevision !== bpmMetadataRevision) throw new Error("Chart details do not match this tier list. Reload the tier list.");
+        if (!isPhoenix2Tier(payload) || payload.generatedAtUtc !== generatedAtUtc || payload.chart?.chartId !== chartId || bpmMetadataRevision && payload.bpmMetadata?.bpmMetadataRevision !== bpmMetadataRevision) throw new Error("Chart details do not match this tier list. Reload the tier list.");
         return payload;
       });
     pending.set(chartId, request);

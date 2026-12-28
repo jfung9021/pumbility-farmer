@@ -43,30 +43,6 @@ def _code_identity() -> str:
     return canonical_json_sha256(target_kernel_recipe())
 
 
-def adopt_compatible_components(store, boards, fit, *, score_target, bootstrap_samples, seed):
-    """Seed new component keys only after a verified f395 outer-fit lookup."""
-    from numeric_recipe import legacy_component_code
-    code = legacy_component_code()
-    if code is None:
-        return False
-    data = model._prepare(boards, score_target)
-    identity = _identity(data, score_target=score_target, bootstrap_samples=bootstrap_samples,
-                         seed=seed, regularization_grid=fit["policy"]["regularizationGrid"])
-    saved = _read(store, "main", {**identity, "code": code})
-    if saved is None or not _usable_main(saved, data, seed) or saved["fit"]["policy"] != fit["policy"]:
-        return False
-    # The legacy record is private, digest verified, and bound to the same
-    # ordered binary observations. Match every numerical chart field while
-    # excluding only the separately refreshed source-removal evidence.
-    for cid, chart in fit["charts"].items():
-        public = copy.deepcopy(chart)
-        public["sensitivity"].pop("sourceRemovalEffects", None)
-        if public != saved["fit"]["charts"][cid]:
-            return False
-    _write(store, "main", identity, saved)
-    return True
-
-
 def _binary_inputs(data: Mapping[str, Any]) -> dict:
     # Include empty charts, non-main components, and ineligible-player counts:
     # they affect the returned eligibility and diagnostics even without a solve.
@@ -155,7 +131,7 @@ class _BootstrapCheckpoint:
 def pending_fit_progress(store, boards, *, score_target=990000,
                          bootstrap_samples=model.DEFAULT_BOOTSTRAP_SAMPLES,
                          seed=20261017, regularization_grid=model.REGULARIZATION_GRID,
-                         source_boards=None, diagnostics_policy="full"):
+                         diagnostics_policy="full"):
     """Recover verified inner work before the enclosing runtime stall audit."""
     _validate_diagnostics_policy(diagnostics_policy)
     data = model._prepare(boards, score_target)
@@ -164,15 +140,6 @@ def pending_fit_progress(store, boards, *, score_target=990000,
     saved = _read(store, "main", identity)
     if saved is not None and _usable_main(saved, data, seed):
         ordinal = bootstrap_samples + 1
-        if diagnostics_policy == "full":
-            source_identity = {"main": canonical_json_sha256(identity), "sources": {
-                name: _binary_inputs(model._prepare(source, score_target))
-                for name, source in sorted((source_boards or {}).items())}}
-            source = _read(store, "source", source_identity)
-            if (source is not None and source["policy"] == saved["fit"]["policy"]
-                    and set(source["charts"]) == set(saved["fit"]["charts"])
-                    and source["diagnostics"]["validation"] == saved["fit"]["diagnostics"]["validation"]):
-                ordinal += 1
     else:
         bootstrap = _BootstrapCheckpoint(store, identity).load()
         if bootstrap is None:
@@ -363,104 +330,32 @@ def _validate_diagnostics_policy(policy):
         raise ValueError("Unknown target diagnostics policy.")
 
 
-def compatible_legacy_components(store, data, identity, *, legacy_producer_identity=None):
-    """Inspect only the reviewed old producer at identical binary inputs/runtime.
-
-    This is a read-only compatibility check. The full identity retains ordered
-    observations, graph, target, samples, seed and regularization grid. An unknown
-    source/kernel/runtime is a cache miss, never a general rekey permission.
-    """
-    from numeric_recipe import legacy_component_code, legacy_outer_identities
-    # The original inner key did not encode Python. Its verified generation's
-    # outer producer receipt supplies that missing numerical-runtime binding.
-    if (identity.get("target") != 995000 or identity.get("samples") != 200
-            or identity.get("seed") != 20261018 or identity.get("grid") != [.01, .05, .2, 1.]
-            or legacy_producer_identity not in legacy_outer_identities()):
-        return None
-    code = legacy_component_code()
-    if code is None or code == identity["code"]:
-        return None
-    candidate = {**identity, "code": code}
-    main = _read(store, "main", candidate)
-    if main is not None:
-        fit = main["fit"]
-        bootstrap = fit["diagnostics"].get("bootstrap", {})
-        if (fit["policy"].get("modelVersion") == model.MODEL_VERSION
-                and fit["policy"].get("minimumPlayerCharts") == model.MINIMUM_PLAYER_CHARTS
-                and fit["policy"].get("weighting") == model.WEIGHTING
-                and fit["diagnostics"].get("validation", {}).get("seed") == identity["seed"]
-                and (not len(data["y"]) or (fit["diagnostics"].get("converged")
-                     and bootstrap.get("completed") == identity["samples"] and bootstrap.get("failed") == 0))
-                and validated_point_context(data, fit, main["context"], identity["seed"])):
-            return {"kind": "main", "identity": candidate, "payload": main}
-    bootstrap = _BootstrapCheckpoint(store, candidate).load()
-    if bootstrap is not None and validated_bootstrap_checkpoint(data, candidate, bootstrap):
-        return {"kind": "bootstrap", "identity": candidate, "payload": bootstrap}
-    return None
-
-
-def adopt_reviewed_retained_components(store, boards, *, score_target=995000,
-                                       bootstrap_samples=200, seed=20261018,
-                                       regularization_grid=model.REGULARIZATION_GRID,
-                                       legacy_producer_identity=None):
-    """Copy verified legacy retained work to its current key; keep originals."""
-    grid = sorted(set(float(value) for value in regularization_grid))
-    if (score_target != 995000 or bootstrap_samples != 200 or seed != 20261018
-            or grid != [.01, .05, .2, 1.]):
-        return False
-    data = model._prepare(boards, score_target)
-    identity = _identity(data, score_target=score_target, bootstrap_samples=bootstrap_samples,
-                         seed=seed, regularization_grid=grid)
-    main = _read(store, "main", identity)
-    if main is not None and _usable_main(main, data, seed):
-        return False
-    saved = compatible_legacy_components(store, data, identity,
-                                         legacy_producer_identity=legacy_producer_identity)
-    if saved is None:
-        return False
-    if saved["kind"] == "bootstrap":
-        existing = _BootstrapCheckpoint(store, identity).load()
-        if (existing is not None and validated_bootstrap_checkpoint(data, identity, existing)
-                and existing["completed"] >= saved["payload"]["completed"]):
-            return False
-    _write(store, saved["kind"], identity, saved["payload"])
-    return True
-
-
 def _product_fit(fit):
     """Keep numerical results while declaring omitted research diagnostics."""
     result = copy.deepcopy(fit)
     diagnostics = result["diagnostics"]
-    diagnostics.pop("sourceRemovalVersion", None)
     diagnostics.pop("generalBenchmarkPolicy", None)
-    diagnostics["sourceRemoval"] = {}
     diagnostics["optionalDiagnostics"] = {
-        "version": 1, "policy": "product-only", "sourceRemoval": "not-computed",
+        "version": 1, "policy": "product-only",
         "generalTargetBenchmark": "not-computed",
     }
     validation = diagnostics["validation"]
     validation["generalTargetBenchmark"] = None
     validation["generalTargetBenchmarkReason"] = "Not computed by the routine product-only diagnostics policy."
     validation.pop("externalGeneralPredictionDiagnostic", None)
-    for chart in result["charts"].values():
-        chart.get("sensitivity", {}).pop("sourceRemovalEffects", None)
     return result
 
 
 def load_or_fit_target(store, boards, *, score_target=990000,
                        bootstrap_samples=model.DEFAULT_BOOTSTRAP_SAMPLES, seed=20261017,
                        regularization_grid=model.REGULARIZATION_GRID,
-                       general_predictor=None, general_predictions=None, source_boards=None,
-                       diagnostics_policy="full", legacy_producer_identity=None):
+                       general_predictor=None, general_predictions=None,
+                       diagnostics_policy="full"):
     """Return the unchanged fit schema, reusing only mathematically identical work."""
     _validate_diagnostics_policy(diagnostics_policy)
     data = model._prepare(boards, score_target)
     identity = _identity(data, score_target=score_target, bootstrap_samples=bootstrap_samples,
                          seed=seed, regularization_grid=regularization_grid)
-    if diagnostics_policy == "product-only" and legacy_producer_identity is not None:
-        adopt_reviewed_retained_components(store, boards, score_target=score_target,
-            bootstrap_samples=bootstrap_samples, seed=seed, regularization_grid=regularization_grid,
-            legacy_producer_identity=legacy_producer_identity)
     saved = _read(store, "main", identity)
     if saved is not None and not _usable_main(saved, data, seed):
         saved = None
@@ -479,19 +374,7 @@ def load_or_fit_target(store, boards, *, score_target=990000,
     _remember_point(data, fit, context)
     if diagnostics_policy == "product-only":
         return _product_fit(fit)
-    source_inputs = source_boards or {}
-    source_identity = {"main": canonical_json_sha256(identity), "sources": {
-        name: _binary_inputs(model._prepare(source, score_target))
-        for name, source in sorted(source_inputs.items())}}
-    result = _read(store, "source", source_identity)
-    if result is not None and (result["policy"] != fit["policy"]
-            or set(result["charts"]) != set(fit["charts"])
-            or result["diagnostics"]["validation"] != fit["diagnostics"]["validation"]):
-        result = None
-    if result is None:
-        result = model.refresh_source_sensitivity(fit, source_inputs, score_target=score_target)
-        _write(store, "source", source_identity, result)
-    _yield_after_component(identity, bootstrap_samples + 2)
+    result = copy.deepcopy(fit)
     heldout = model._holdout(data["p"], data["c"], len(data["players"]), len(data["mainCharts"]), seed)
     if heldout.tolist() != context["heldout"]:
         raise ValueError("The private target validation split differs from its captured context.")

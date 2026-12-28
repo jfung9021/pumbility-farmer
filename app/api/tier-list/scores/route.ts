@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   LocalAnalysisNotFoundError, LocalAnalysisValidationError,
-  localAnalysisEnabled, readLocalCombinedAnalysisPayload,
+  localAnalysisEnabled, readLocalTierPayload,
 } from "../../../../lib/local-analysis";
 import {
   LocalRecommendationsNotFoundError, LocalRecommendationsValidationError,
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "The selected player was not found." }, { status: 404, headers });
     }
     const [tiers, artifact] = await Promise.all([
-      readLocalCombinedAnalysisPayload(), readLocalTierScores(),
+      readLocalTierPayload(), readLocalTierScores(),
     ]);
     const payload = localTierScoresForPlayer(
       artifact, playerKey, mode, new Set((tiers[mode] ?? []).map((chart) => chart.chartId)),

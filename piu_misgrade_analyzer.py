@@ -40,6 +40,7 @@ Dependencies: Python 3.12+, requests, pandas, numpy.
 from __future__ import annotations
 
 import argparse
+import itertools
 import gzip
 import hashlib
 import json
@@ -119,12 +120,8 @@ class AnalysisConfig:
 
     @property
     def minimum_scores_per_player(self) -> int:
-        if resolve_mix(self.mix).key == "phoenix2":
-            return max(
-                self.baseline_end_rank,
-                PHOENIX2_MINIMUM_ANALYSIS_SCORES,
-            )
-        return self.baseline_end_rank
+        resolve_mix(self.mix)
+        return max(self.baseline_end_rank, PHOENIX2_MINIMUM_ANALYSIS_SCORES)
 
 
 class SharedRequestLimiter:
@@ -455,17 +452,20 @@ def load_snapshot(raw_dir: Path, *, mix: str | MixSpec | None = None) -> tuple[l
     if not isinstance(players, list) or not isinstance(charts, list):
         raise ValueError("Cached players.json and charts.json must contain arrays.")
     manifest_path = raw_dir / "snapshot_manifest.json"
-    inferred_mix = mix
-    if inferred_mix is None and manifest_path.exists():
-        inferred_mix = _read_json(manifest_path).get("mix")
-        if isinstance(inferred_mix, Mapping):
-            inferred_mix = inferred_mix.get("key") or inferred_mix.get("apiValue")
-    if inferred_mix is None:
-        inferred_mix = next((part for part in reversed(raw_dir.parts)
-                             if part in ("phoenix1", "phoenix2")), None)
-    if inferred_mix is not None:
-        from song_bpm_metadata import enrich_charts_bpm
-        charts = enrich_charts_bpm(charts, mix=resolve_mix(inferred_mix).api_value)
+    spec = resolve_mix(mix)
+    if not manifest_path.is_file():
+        raise ValueError("A Phoenix 2 snapshot manifest is required.")
+    declared = _read_json(manifest_path).get("mix")
+    if isinstance(declared, Mapping):
+        if declared != spec.as_payload():
+            raise ValueError("Unexpected snapshot mix metadata.")
+    elif not declared or resolve_mix(declared) != spec:
+        raise ValueError("Snapshot mix must be Phoenix2.")
+    for row in itertools.chain(charts, scores):
+        if "mix" in row and row["mix"] != spec.api_value:
+            raise ValueError("Snapshot row has conflicting mix metadata.")
+    from song_bpm_metadata import enrich_charts_bpm
+    charts = enrich_charts_bpm(charts, mix=spec.api_value)
     return players, charts, scores
 
 
@@ -1187,7 +1187,6 @@ def analyze_snapshot(
                 "formula": "min(1, expectedNormalMax(reference) / expectedNormalMax(measured charts in folder))",
                 "expandsFolders": False,
             },
-            "phoenix1ScoreOverrides": [],
             "modeSeparation": "Singles and Doubles use independent eligibility, baselines, calibration, and ranks",
             "usesExistingPiuScoresTierList": False,
             "shrinkage": "mode-wide empirical-Bayes variance ratio" if config.shrinkage_k is None else "configured override",
@@ -1536,7 +1535,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--mix",
             default=DEFAULT_MIX_KEY,
-            help="Supported mix key: phoenix1 or phoenix2.",
+            help="Use the phoenix2 catalog.",
         )
         p.add_argument("--min-contributors", type=int, default=5)
         p.add_argument("--published-contributors", type=int, default=10)

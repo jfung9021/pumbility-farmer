@@ -48,7 +48,7 @@ def score(player_id: str, chart_id: str, pumbility: float) -> dict:
 
 
 class AnalyzerTests(unittest.TestCase):
-    def test_phoenix2_requires_fifty_mode_scores_and_phoenix1_retains_thirty(
+    def test_phoenix2_requires_fifty_mode_scores(
         self,
     ) -> None:
         charts = [
@@ -60,7 +60,7 @@ class AnalyzerTests(unittest.TestCase):
             for player_id, count in (
                 ("at-threshold", 50),
                 ("below-threshold", 49),
-                ("phoenix1-minimum", 30),
+                ("sparse", 30),
             )
             for index, row in enumerate(charts[:count])
         ]
@@ -69,7 +69,7 @@ class AnalyzerTests(unittest.TestCase):
             for player_id in (
                 "at-threshold",
                 "below-threshold",
-                "phoenix1-minimum",
+                "sparse",
             )
         ]
 
@@ -79,19 +79,12 @@ class AnalyzerTests(unittest.TestCase):
         _, phoenix2_baselines, phoenix2_summary, _ = analyze_snapshot(
             players, charts, scores, phoenix2_config
         )
-        phoenix1_config = AnalysisConfig(
-            mix="phoenix1", bootstrap_samples=0, pumbility_per_level=7.3
-        )
-        _, phoenix1_baselines, phoenix1_summary, _ = analyze_snapshot(
-            players, charts, scores, phoenix1_config
-        )
 
         self.assertEqual(phoenix2_config.minimum_scores_per_player, 50)
         self.assertEqual(len(phoenix2_baselines), 1)
         self.assertEqual(phoenix2_summary["method"]["minimumScoresPerPlayer"], 50)
-        self.assertEqual(phoenix1_config.minimum_scores_per_player, 30)
-        self.assertEqual(len(phoenix1_baselines), 3)
-        self.assertEqual(phoenix1_summary["method"]["minimumScoresPerPlayer"], 30)
+        with self.assertRaises(ValueError):
+            analyze_snapshot(players, charts, scores, AnalysisConfig(mix="phoenix1"))
 
     def test_payload_identifies_the_analyzed_mix(self) -> None:
         players, charts, scores, _ = make_synthetic_snapshot(players_per_folder=2)
@@ -99,13 +92,13 @@ class AnalyzerTests(unittest.TestCase):
             players,
             charts,
             scores,
-            AnalysisConfig(mix="phoenix1", bootstrap_samples=0),
+            AnalysisConfig(mix="phoenix2", bootstrap_samples=0),
         )
         payload = build_web_payload(results, summary)
         self.assertEqual(payload["mix"], {
-            "key": "phoenix1",
-            "apiValue": "Phoenix",
-            "label": "Phoenix 1",
+            "key": "phoenix2",
+            "apiValue": "Phoenix2",
+            "label": "Phoenix 2",
         })
         self.assertEqual(
             [

@@ -52,7 +52,7 @@ export function hasScoringGoalVariants(payload: AnalysisPayload | null | undefin
 }
 
 export function scoringTargetForPayload(payload: AnalysisPayload | null | undefined) {
-  return [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 162].includes(payload?.schemaVersion ?? 0) || !payload
+  return [52, 53, 54, 56, 57, 58, 59, 60, 61, 162].includes(payload?.schemaVersion ?? 0) || !payload
     ? { goal: "sssplus" as const, label: "SSS+", score: SSSPLUS_SCORE_TARGET }
     : { goal: "sss" as const, label: "SSS", score: SSS_SCORE_TARGET };
 }
@@ -74,7 +74,7 @@ export function scoringGoalUrl(href: string, goal: ScoringGoal): URL {
 }
 
 export function hasSssScoringVariants(payload: AnalysisPayload | null | undefined): boolean {
-  return [49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+  return [49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
 }
 
 export function isSssScoringChart(chart: ChartResult): boolean {
@@ -120,8 +120,6 @@ export function projectScoringGoal(chart: ChartResult, goal: ScoringGoal, metric
   delete projected.officialContributors;
   delete projected.officialScoringEvidence;
   delete projected.officialScoringContributors;
-  delete projected.phoenix1Contributors;
-  delete projected.phoenix2Contributors;
   delete projected.whatIfEstimates;
   delete projected.initialFit;
   delete projected.intervalMethod;

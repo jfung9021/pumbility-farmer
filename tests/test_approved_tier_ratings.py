@@ -42,7 +42,7 @@ class ApprovedTierRatingsTests(unittest.TestCase):
         for name in ('extendedOfficialClearing','observedCappedClearing','scopedTierWidth','finalFolderCentering','centeredMaximumPumbility'):
             self.assertFalse(self.result['summary']['method'][name]['localOnly'])
 
-    def test_observed_capped_s24_d25_are_distinct_provisional_and_use_both_sources(self):
+    def test_observed_capped_s24_d25_are_distinct_provisional_and_use_phoenix2(self):
         values={}
         for k,level in (('singles',24),('doubles',25)):
             for r in self.result[k]:
@@ -50,7 +50,7 @@ class ApprovedTierRatingsTests(unittest.TestCase):
                 if r['level']==level and c.get('observedAtCap') and c['estimatedDifficulty'] is not None:
                     self.assertEqual(c['evidenceStatus'],'Provisional');self.assertFalse(c['defaultedAtCap'])
                     self.assertTrue(c['clearingEvidence']['sourceStates']['Phoenix2']['possiblyTruncated'])
-                    self.assertEqual(set(c['clearingEvidence']['sourceDates']),{'Phoenix','Phoenix2'})
+                    self.assertEqual(set(c['clearingEvidence']['sourceDates']),{'Phoenix2'})
                     values.setdefault(k,[]).append(c['estimatedDifficulty'])
         self.assertEqual({k:len(set(v)) for k,v in values.items()},{'singles':2,'doubles':2})
 

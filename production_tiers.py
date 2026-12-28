@@ -12,8 +12,9 @@ import math
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Mapping
+
+from pumbility_contract import TIER_CONTRACT, require_current_tiers
 
 VERSION = "6.21.0-submitted-sssplus"
 PREVIOUS_VERSION = "6.20.0-source-aware-sssplus"
@@ -54,11 +55,11 @@ def model_code_identity() -> str:
     return digest({"target": target_kernel_recipe(), "benchmark": benchmark_recipe()})
 
 
-FINISH_STAGES = ("centered-sss", "sssplus", "median", "spread", "combined-clearing",
+FINISH_STAGES = ("centered-sss", "sssplus", "median", "spread",
                  "source-aware", "submitted-calibration")
 RETAINED_FINISH_STAGES = ("official-clearing", *FINISH_STAGES[1:], "retained-width",
     "extended-clearing", "observed-clearing", "scoped-width", "folder-centering", "centered-maximum")
-STAGE_SCHEMAS = dict(zip(FINISH_STAGES, (51, 52, 53, 54, 55, 56, 57)))
+STAGE_SCHEMAS = dict(zip(FINISH_STAGES, (51, 52, 53, 54, 56, 57)))
 STAGE_SCHEMAS["official-clearing"] = 148
 STAGE_SCHEMAS.update({"retained-width":61,"extended-clearing":158,"observed-clearing":159,
     "scoped-width":160,"folder-centering":161,"centered-maximum":162})
@@ -66,8 +67,8 @@ GENERAL_FILES = ("scoring_percentile.py", "official_cross_level_scoring.py", "of
                  "official_scoring_calibration.py", "cross_level_clearing.py", "cross_level_clearing_calibration.py",
                  "hybrid_tiers.py", "pumbility_average.py", "tier_postprocessing.py", "tier_difficulty.py",
                  "piu_recommendations.py", "piu_misgrade_analyzer.py", "player_skill_ratings.py",
-                 "phoenix1_score_overrides.py", "official_score_merge.py", "official_scoring_sources.py",
-                 "official_cross_level_calibration.py", "chart_source_exclusions.py", "pumbility_contract.py",
+                 "official_score_merge.py", "official_scoring_sources.py",
+                 "official_cross_level_calibration.py", "pumbility_contract.py",
                  "score_profile_cache.py", "tier_computation_cache.py")
 STAGE_FILES = {
     "official-clearing": ("retained_tiers.py", "refined_tiers.py", "official_high_level_clearing.py"),
@@ -75,8 +76,7 @@ STAGE_FILES = {
     "sssplus": ("sssplus_tiers.py", "sss_scoring_refinement.py", "target_tail_policy.py"),
     "median": ("sssplus_median_calibration.py", "sssplus_final_curve.py"),
     "spread": ("sssplus_spread.py", "sssplus_rare_continuous.py", "target_tail_policy.py"),
-    "combined-clearing": ("combined_official_clearing.py", "official_high_level_clearing.py"),
-    "source-aware": ("source_aware_tiers.py", "final_folder_width.py"),
+    "source-aware": ("source_aware_tiers.py", "final_folder_width.py", "tier_composites.py"),
     "submitted-calibration": ("submitted_sssplus_calibration.py",),
     "retained-width": ("level20_scoring_width.py",),
     "extended-clearing": ("extended_official_clearing.py", "official_high_level_clearing.py"),
@@ -88,10 +88,6 @@ STAGE_FILES = {
     "public": ("production_tiers.py", "tier_public.py", "config/tier-public-fields.json", "sss_tail_tiers.py",
                "level20_scoring_width.py"),
 }
-# General's numeric sources at the previously deployed, approved generation.
-# This permits a one-time legacy cache adoption without trusting unrelated old
-# artifacts after a future General methodology change.
-LEGACY_GENERAL_CODE_IDENTITY = "cba011919588bcfff6db2a8db79878db23359896d6ed4020aa27750134d9577b"
 
 
 def stage_code_identity(stage):
@@ -108,12 +104,6 @@ def stage_code_identity(stage):
 def general_code_identity():
     from numeric_recipe import general_producer_recipe
     return digest(general_producer_recipe())
-
-
-def _legacy_general_code_identity():
-    root = Path(__file__).resolve().parent
-    return digest({name: hashlib.sha256((root/name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-                   for name in GENERAL_FILES})
 
 
 def pipeline_code_identity(retained=False):
@@ -158,36 +148,32 @@ def numerical_pipeline_recipe(retained=False):
             **({"producer": RETAINED_PRODUCER} if retained else {})}
 
 
-def load_context(first, second, manifest, records=None):
-    from chart_source_exclusions import load_exclusions
+def load_context(snapshot, manifest, records=None):
     from cross_level_clearing import current_clearing_catalog
-    from official_score_merge import merge_official_scores
+    from official_score_merge import project_official_scores
     from sss_scoring import prepare_target_observations
     rows = records or []
     catalog = current_clearing_catalog({key: [r for r in rows if r.get("type") == mode]
-        for mode, key in MODES}, second)
-    policy = load_exclusions(catalog)
-    merged = merge_official_scores(manifest, exclusions=policy)
-    first, second = policy.filter_snapshot(first, "phoenix1"), policy.filter_snapshot(second, "phoenix2")
-    prepared = prepare_target_observations(first, second, merged, catalog)
-    return first, second, catalog, policy, merged, prepared
+        for mode, key in MODES}, snapshot)
+    merged = project_official_scores(manifest)
+    merged["_releasePhoenix2Capture"] = manifest["_captures"]["Phoenix2"]
+    prepared = prepare_target_observations(snapshot, merged, catalog)
+    return snapshot, catalog, merged, prepared
 
 
 def cohort(prepared, goal, source, mode):
     from sss_scoring import payload_sha256
-    boards, sources = _cohort_observations(prepared, source, mode)
-    identity = {"boards": payload_sha256(boards), "sourceBoards": payload_sha256(sources),
+    boards = _cohort_observations(prepared, source, mode)
+    identity = {"boards": payload_sha256(boards), "mix": "Phoenix2",
         "target": _scoring_target(goal).score, "samples": SAMPLES, "seed": SEED}
-    return boards, sources, identity
+    return boards, identity
 
 
 def _cohort_observations(prepared, source, mode):
     minimum = 20 if source == "official" else 16
     boards = {cid: board for cid, board in prepared[source]["boards"].items()
         if prepared["catalog"][cid]["type"] == mode and prepared["catalog"][cid]["level"] >= minimum}
-    sources = {name: {cid: board for cid, board in entries.items() if cid in boards}
-        for name, entries in prepared[source]["sourceBoards"].items()}
-    return boards, sources
+    return boards
 
 
 def fit_path(identity):
@@ -197,44 +183,6 @@ def fit_path(identity):
 def _scoring_target(goal):
     from scoring_targets import get_scoring_target
     return get_scoring_target(goal)
-
-
-def _cached_fit(store, boards, identity):
-    """Narrow-key lookup with one explicit, reviewed legacy producer migration."""
-    from numeric_recipe import legacy_outer_identities
-    from tier_diagnostics import event
-    path = fit_path(identity)
-    cached = store.get_json(path)
-    if cached is not None:
-        return cached
-    candidates = legacy_outer_identities()
-    if not candidates:
-        event("target_fit_cache_migration", stage="legacy-outer", cache_hit=False,
-              outcome="producer-incompatible")
-        return None
-    outcome = "not-found"
-    for legacy in candidates:
-        old_path = PREFIX + "fits/" + digest({"inputs": identity, "code": legacy}) + ".json"
-        old = store.get_json(old_path)
-        if old is None:
-            continue
-        if old.get("identity") != identity:
-            outcome = "input-mismatch"
-            continue
-        validate_fit(old["fit"], identity)
-        if old["fit"].get("diagnostics", {}).get("validation", {}).get("seed") != identity["seed"]:
-            outcome = "seed-mismatch"
-            continue
-        from target_fit_cache import adopt_compatible_components
-        component = adopt_compatible_components(store, boards, old["fit"], score_target=identity["target"],
-                                               bootstrap_samples=identity["samples"], seed=identity["seed"])
-        store.put_json(path, old)
-        event("target_fit_cache_migration", stage="legacy-outer", cache_hit=True, outcome="adopted")
-        event("target_fit_cache_migration", stage="legacy-component", cache_hit=component,
-              outcome="adopted" if component else "not-adopted")
-        return old
-    event("target_fit_cache_migration", stage="legacy-outer", cache_hit=False, outcome=outcome)
-    return None
 
 
 def validate_fit(fit, identity):
@@ -367,10 +315,10 @@ def write_private_audit(store, path, full):
 
 
 def validate_public_tiers(payload):
-    from chart_source_exclusions import load_exclusions
+    require_current_tiers(payload)
     schema = payload.get("schemaVersion")
     if schema not in (56, 57, 58, 59, 60, 61, APPROVED_SCHEMA):
-        raise ValueError("The hosted source-aware tier schema must be 56, 57, 58, 59 or 60.")
+        raise ValueError("The hosted tier schema is unsupported.")
     method = payload["summary"]["method"]
     publication = method.get("productionTierPublication", {})
     from approved_tier_ratings import approved_publication_version
@@ -382,9 +330,11 @@ def validate_public_tiers(payload):
     if schema in (57, 58, 59, 60, 61, APPROVED_SCHEMA) and method.get("submittedSssplusCalibration", {}).get("localOnly") is not False:
         raise ValueError("The hosted submitted SSS+ calibration must declare production use.")
     rows = payload["singles"] + payload["doubles"]
-    policy = load_exclusions([{**r, "id": r["chartId"]} for r in rows])
-    if method["sourceAwareTiers"]["sourcePolicy"]["effectivePolicySha256"] != policy.semantic_hash():
-        raise ValueError("The published tiers use a different source exclusion policy.")
+    source = method["sourceAwareTiers"]["sourcePolicy"]
+    if (set(source.get("sourceDates", {})) != {"Phoenix2"}
+            or set(source.get("correctedSourceHashes", {})) != {"phoenix2", "currentCatalog", "officialManifest"}
+            or any(item.get("identity", {}).get("mix") != "Phoenix2" for item in source.get("targetFits", []))):
+        raise ValueError("The published tiers require Phoenix 2 evidence.")
     goals = ("general", "sss", "sssplus")
     if schema in (61, APPROVED_SCHEMA):
         from retained_tiers import GOALS, validate_marker
@@ -500,12 +450,10 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
     from sssplus_median_calibration import apply_median_calibration
     from sssplus_rare_continuous import build_rare_adjustments
     from sssplus_spread import apply_sssplus_spread
-    from combined_official_clearing import apply_combined_official_clearing
-    from official_high_level_clearing import P1_OBSERVED_CAP_POLICY
     from source_aware_tiers import apply_source_aware_tiers
-    first, second, catalog, policy, merged, prepared = context
+    snapshot, catalog, merged, prepared = context
     hashes = merged.get("_releaseSourceHashes") or {
-        "phoenix1": payload_sha256(first), "phoenix2": payload_sha256(second),
+        "phoenix2": payload_sha256(snapshot),
         "currentCatalog": payload_sha256(catalog), "officialManifest": merged["manifestSha256"]}
     if stage == "official-clearing":
         from retained_tiers import apply_retained_baseline
@@ -523,15 +471,10 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
         boards = {mode: {cid: board for cid, board in merged["boards"].items() if cid in ids[mode]} for mode, _ in MODES}
         adjustments, rare = build_rare_adjustments(result, boards, fits["sssplus"]["official"])
         return apply_sssplus_spread(result, rare_adjustments=adjustments, rare_policy=rare)
-    if stage == "combined-clearing":
-        return apply_combined_official_clearing(result, merged, bootstrap_samples=1000, cap_policy=P1_OBSERVED_CAP_POLICY)[0]
     if stage == "source-aware":
-        exclusions = {cid: {"rules": meta["sourceExclusions"], "capturedSourceStates": meta["capturedSourceStates"],
-            "effectiveSourceStates": meta["sourceStates"]} for cid, meta in merged["charts"].items() if meta.get("sourceExclusions")}
-        provenance = {**policy.public(), "manifestSha256": merged["manifestSha256"],
-            "effectiveInputSha256": merged["effectiveInputSha256"], "sourceDates": merged["sourceDates"],
-            "excludedCharts": exclusions, "targetFits": identities, "correctedSourceHashes": hashes}
-        result = apply_source_aware_tiers(result, result, provenance)
+        provenance = {"manifestSha256": merged["manifestSha256"], "sourceDates": merged["sourceDates"],
+            "targetFits": identities, "correctedSourceHashes": hashes}
+        result = apply_source_aware_tiers(result, provenance)
         # Pin before schema57 records its schema56 predecessor hash. Mutating the
         # timestamp after that hash made timestamped background resumes invalid.
         result["generatedAtUtc"] = result["summary"]["generatedAtUtc"] = generated_at_utc
@@ -584,17 +527,16 @@ def _retained_progress(callback):
     return lambda value: callback({**value, "producer": RETAINED_PRODUCER})
 
 
-def _retained_dependencies(first, second, manifest, records):
+def _retained_dependencies(snapshot, manifest, records):
     """Validate cheap numerical dependencies before preparing merged model rows."""
-    from chart_source_exclusions import load_exclusions
     from cross_level_clearing import current_clearing_catalog
     from official_scoring_identity import scoring_source_numeric_identity
     # This validation includes the capture bytes, scope and all observations.
     # The omitted fetch/check envelope remains in the separate run identity.
     source_numeric = scoring_source_numeric_identity(manifest)
     catalog = current_clearing_catalog({key: [r for r in (records or []) if r.get("type") == mode]
-        for mode, key in MODES}, second)
-    return catalog, load_exclusions(catalog), source_numeric
+        for mode, key in MODES}, snapshot)
+    return catalog, source_numeric
 
 
 def _index_preparation(store, state):
@@ -608,7 +550,7 @@ def _index_preparation(store, state):
             computationIdentity=state["computationIdentity"])
 
 
-def build_hosted_tiers(records, metadata, first, second, *, store, arguments, generated_at_utc=None,
+def build_hosted_tiers(records, metadata, snapshot, *, store, arguments, generated_at_utc=None,
                        on_stage_start=None, input_reference_sha256=None, on_progress=None, retained_goals=False):
     """Advance one validated phase; never capture scores or fit recommendations."""
     from scoring_percentile import build_production_tier_payload
@@ -622,14 +564,13 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
     manifest = arguments["official_scoring_manifest"]
     context = None
     if retained_goals:
-        catalog, policy, source_numeric = _retained_dependencies(first, second, manifest, records)
+        catalog, source_numeric = _retained_dependencies(snapshot, manifest, records)
     else:
-        context = load_context(first, second, manifest, records)
-        p1, p2, catalog, policy, merged, prepared = context
-        merged["_releasePhoenix2Capture"] = manifest["_captures"]["Phoenix2"]
-    identity = {"version": RETAINED_VERSION if retained_goals else VERSION, "phoenix1": digest(first), "phoenix2": digest(second),
+        context = load_context(snapshot, manifest, records)
+        _, catalog, merged, prepared = context
+    identity = {"version": RETAINED_VERSION if retained_goals else VERSION, "phoenix2": digest(snapshot),
         "catalog": digest(catalog), "officialManifest": canonical_scoring_manifest_sha256(manifest),
-        "sourcePolicy": policy.semantic_hash(), "modelCode": model_code_identity(),
+        "tierContract": TIER_CONTRACT, "modelCode": model_code_identity(),
         "generationTimestamp": generated_at_utc, "pipelineCode": pipeline_code_identity(retained_goals)}
     if retained_goals:
         identity["producer"] = RETAINED_PRODUCER
@@ -644,7 +585,7 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
     cached = store.get_json(public_path)
     if cached is not None:
         validate_public_tiers(cached)
-        _report_progress(on_progress, generation, (5 if retained_goals else 9) + len(FINISH_STAGES) + 2, "public")
+        _report_progress(on_progress, generation, (5 if retained_goals else 9) + len(RETAINED_FINISH_STAGES if retained_goals else FINISH_STAGES) + 2, "public")
         return cached
     state_path = generation_prefix + "state.json"
     state = store.get_json(state_path)
@@ -660,14 +601,14 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
             raise ValueError("The tier generation is bound to different pinned inputs.")
         state["pinnedInputsSha256"] = input_reference_sha256
     created = state["createdAtUtc"]
-    semantic_inputs = input_identity(first, second, records=records, metadata=metadata,
+    semantic_inputs = input_identity(snapshot, records=records, metadata=metadata,
         catalog=catalog, manifest_sha256=source_numeric if retained_goals else identity["officialManifest"],
-        policy=policy.public(), model_code=identity["modelCode"])
+        model_code=identity["modelCode"])
     if retained_goals:
         semantic_inputs["version"] = 2
         semantic_inputs["officialSourceNumeric"] = semantic_inputs.pop("officialManifest")
-        state["preparationDescriptor"] = preparation_descriptor(first, second,
-            records=records, metadata=metadata, catalog=catalog, policy=policy.public(),
+        state["preparationDescriptor"] = preparation_descriptor(snapshot,
+            records=records, metadata=metadata, catalog=catalog,
             general_arguments=general_arguments, source_numeric_hash=source_numeric,
             model_code=identity["modelCode"], pipeline_code=identity["pipelineCode"],
             producer=RETAINED_PRODUCER)
@@ -679,14 +620,14 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
                                  "numericalRecipe": numerical_pipeline_recipe(retained_goals)}
     if REQUIRED_REFRESH_GOALS:
         if context is None:
-            context = load_context(first, second, manifest, records)
-            p1, p2, catalog, policy, merged, prepared = context
-        goal_inputs = goal_input_identity(first, second, catalog=catalog,
-            manifest_sha256=identity["officialManifest"], policy=policy.public())
+            context = load_context(snapshot, manifest, records)
+            _, catalog, merged, prepared = context
+        goal_inputs = goal_input_identity(snapshot, catalog=catalog,
+            manifest_sha256=identity["officialManifest"])
         goal_artifacts = matching_goal_artifacts(store, goal_inputs)
         state["goalInputIdentity"] = goal_inputs
         state["goalArtifacts"] = goal_artifacts
-        state["goalSourceHashes"] = {"phoenix1": digest(p1), "phoenix2": digest(p2)}
+        state["goalSourceHashes"] = {"phoenix2": digest(snapshot)}
         if goal_artifacts:
             computation_identity["goalArtifacts"] = {goal: ref["payloadSha256"] for goal, ref in goal_artifacts.items()}
     state["computationIdentity"] = computation_identity
@@ -740,11 +681,10 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
             return _advance_finish(store, state, on_stage_start=on_stage_start, on_progress=on_progress,
                                    verified_computation=original)
     if context is None:
-        context = load_context(first, second, manifest, records)
-        p1, p2, prepared_catalog, prepared_policy, merged, prepared = context
-        if digest(prepared_catalog) != digest(catalog) or prepared_policy.public() != policy.public():
+        context = load_context(snapshot, manifest, records)
+        _, prepared_catalog, merged, prepared = context
+        if digest(prepared_catalog) != digest(catalog):
             raise ValueError("The prepared numerical source dependencies changed.")
-        merged["_releasePhoenix2Capture"] = manifest["_captures"]["Phoenix2"]
     general_identity = digest({key: value for key, value in identity.items()
         if key not in {"version", "generationTimestamp", "pipelineCode"}} | {
             "generalCode": general_code_identity(), "records": digest(records), "metadata": digest(metadata)})
@@ -766,15 +706,6 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
     if general_reference is None:
         try:
             general_cached = read_index(store, "general", general_computation_identity)
-            if general_cached is None:
-                from numeric_recipe import legacy_outer_identity
-                legacy_code = legacy_outer_identity()
-                if legacy_code is not None:
-                    old_identity = {**semantic_inputs, "modelCode": legacy_code, "generalCode": general_code_identity()}
-                    general_cached = read_index(store, "general", old_identity)
-                    if general_cached is not None:
-                        write_index(store, "general", general_computation_identity,
-                                    reference=general_cached["reference"], provenance=general_cached["provenance"])
             if general_cached is not None:
                 reference = general_cached.get("reference")
                 if (not isinstance(reference, dict) or reference.get("stage") != "general"
@@ -790,47 +721,17 @@ def build_hosted_tiers(records, metadata, first, second, *, store, arguments, ge
             raise ValueError("The cached General checkpoint is incompatible.")
         state.setdefault("componentComputations", {})["general"] = general_cached["provenance"]
     if general_reference is None:
-        legacy_reference = store.get_json(PREFIX + "general/" + general_identity + ".json")
-        if legacy_reference is not None:
-            try:
-                if (not isinstance(legacy_reference, dict) or legacy_reference.get("stage") != "general"
-                        or legacy_reference.get("schemaVersion") != 48):
-                    raise TierComputationCacheError("The cached General checkpoint is incompatible.")
-                legacy_general = read_checkpoint(store, legacy_reference, stage="general",
-                                                 identity=legacy_reference.get("identity"))
-                general_reference = legacy_reference
-                state.setdefault("componentComputations", {})["general"] = {
-                    "computedAtUtc": legacy_general.get("generatedAtUtc"),
-                    "checkpointSha256": legacy_reference["payloadSha256"], "legacy": True}
-            except (TierComputationCacheError, CheckpointValidationError):
-                pass
-    if general_reference is None:
         _report_progress(on_progress, generation, 0, "general")
         if on_stage_start: on_stage_start("general")
-        general = None
-        if _legacy_general_code_identity() == LEGACY_GENERAL_CODE_IDENTITY:
-            # The old tier-only path used a None timestamp. Pinning a new job time
-            # must not cause the exact same approved General fit to be rebuilt.
-            legacy = {key: value for key, value in identity.items() if key != "pipelineCode"}
-            for version in (VERSION, PREVIOUS_VERSION):
-                old = digest({**legacy, "version": version, "generationTimestamp": None})
-                general = store.get_json(PREFIX + "generations/" + old + "/general.json")
-                if general is not None:
-                    break
-        if general is None:
-            _check_preparation_budget("general")
-            with phase("general", generation=generation):
-                general = build_production_tier_payload(records, metadata, p1, p2,
-                    generated_at_utc=created, source_exclusions=policy, cache_store=store, **arguments)
-            provenance = {"computedAtUtc": general.get("generatedAtUtc", created),
-                          "inputs": identity}
-        else:
-            provenance = {"computedAtUtc": general.get("generatedAtUtc"), "legacy": True}
+        _check_preparation_budget("general")
+        with phase("general", generation=generation):
+            general = build_production_tier_payload(records, metadata, snapshot,
+                generated_at_utc=created, cache_store=store, **arguments)
+        provenance = {"computedAtUtc": general.get("generatedAtUtc", created), "inputs": identity}
         general_reference = write_checkpoint(store, general, stage="general", identity=general_identity,
             recovery_path=_preparation_receipt_path(generation, "general"))
         from tier_pipeline_checkpoints import verified_checkpoint_bytes
         verified_checkpoint_bytes(store, general_reference, stage="general", identity=general_identity)
-        store.put_json(PREFIX + "general/" + general_identity + ".json", general_reference)
         provenance["checkpointSha256"] = general_reference["payloadSha256"]
         state.setdefault("componentComputations", {})["general"] = provenance
         write_index(store, "general", general_computation_identity,
@@ -969,7 +870,7 @@ def _advance_preparation(store, state, *, context=None, on_stage_start=None, on_
         prepared = (context[-1] if context is not None else read_checkpoint(store, phases["model"],
             stage="phase-inputs-model", identity=digest({"generation": generation, "kind": "model"}))["prepared"])
         goal, source, mode = _preparation_cohorts(state)[len(cohorts)]
-        boards, sources, fit_identity = cohort(prepared, goal, source, mode)
+        boards, fit_identity = cohort(prepared, goal, source, mode)
         unit = "cohort-" + str(len(cohorts) + 1)
         identity = digest({"generation": generation, "goal": goal, "source": source,
                            "mode": mode, "identity": fit_identity})
@@ -977,7 +878,7 @@ def _advance_preparation(store, state, *, context=None, on_stage_start=None, on_
         if reference is None:
             if on_stage_start: on_stage_start(unit)
             event("tier_preparation_started", generation=generation, stage=unit)
-            reference = write_checkpoint(store, {"boards": boards, "sources": sources},
+            reference = write_checkpoint(store, {"boards": boards},
                 stage="cohort-inputs", identity=identity,
                 recovery_path=_preparation_receipt_path(generation, unit))
             verified_checkpoint_bytes(store, reference, stage="cohort-inputs", identity=identity)
@@ -996,8 +897,8 @@ def _pin_cohorts(store, generation, prepared, goals):
     for goal in goals:
         for source in ("official", "submitted"):
             for mode, _ in MODES:
-                boards, sources, identity = cohort(prepared, goal, source, mode)
-                reference = write_checkpoint(store, {"boards": boards, "sources": sources},
+                boards, identity = cohort(prepared, goal, source, mode)
+                reference = write_checkpoint(store, {"boards": boards},
                     stage="cohort-inputs", identity=digest({"generation": generation, "goal": goal,
                         "source": source, "mode": mode, "identity": identity}))
                 result.append({"goal": goal, "source": source, "mode": mode, "identity": identity,
@@ -1027,22 +928,23 @@ def _advance_prepared_fits(store, state, *, on_stage_start=None, on_progress=Non
             expected = digest({"generation": generation, "goal": goal, "source": source,
                                "mode": mode, "identity": identity})
             payload = read_checkpoint(store, ref, stage="cohort-inputs", identity=expected)
-            cached = _cached_fit(store, payload["boards"], identity)
+            if product_policy:
+                cached = store.get_json(fit_path(identity))
         computed = cached is None
         if computed:
             inner = pending_fit_progress(store, payload["boards"], score_target=identity["target"],
-                bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"], **product_policy)
+                bootstrap_samples=SAMPLES, seed=SEED, **product_policy)
             if inner is not None:
                 _report_inner_fit(on_progress, generation, len(references), inner)
             if on_stage_start: on_stage_start(f"target-fit-{goal}-{source}-{mode.lower()}")
             try:
                 fit = load_or_fit_target(store, payload["boards"], score_target=identity["target"],
-                    bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"],
+                    bootstrap_samples=SAMPLES, seed=SEED,
                     general_predictor=training_predictor(identity["target"], store)
                         if source == "official" and not product_policy else None, **product_policy)
             except TargetFitPending as pending:
                 recovered = pending_fit_progress(store, payload["boards"], score_target=identity["target"],
-                    bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"], **product_policy)
+                    bootstrap_samples=SAMPLES, seed=SEED, **product_policy)
                 if (recovered is None or recovered["identity"] != pending.progress["identity"]
                         or recovered["ordinal"] < pending.progress["ordinal"]):
                     raise ValueError("The pending target fit has no matching durable progress.")
@@ -1119,7 +1021,6 @@ def inventory_retained_fits(store, generation):
     """
     import target_fit_cache as cache
     import sss_scoring_model as model
-    from numeric_recipe import legacy_component_code, legacy_outer_identities
     from pumbility_store import PumbilityArtifactIntegrityError
     from tier_pipeline_checkpoints import read_checkpoint
     if (not isinstance(generation, str) or len(generation) != 64
@@ -1142,17 +1043,14 @@ def inventory_retained_fits(store, generation):
         except (PumbilityArtifactIntegrityError, json.JSONDecodeError):
             return None
 
-    def retain(kind, path, component, record, *, adoption=False):
+    def retain(kind, path, component, record):
         # Hash exactly the object that was validated. A concurrent bootstrap
         # advance makes a later bundle copy reject/retry instead of blessing
         # unvalidated replacement bytes.
         artifacts.append({"kind": kind, "path": path, "sha256": digest(record),
-                          "componentIdentity": digest(component), "adoptionRequired": adoption,
-                          "source": item["source"], "mode": item["mode"],
-                          **({"legacyProducerIdentity": state["identity"]["modelCode"]} if adoption else {})})
+                          "componentIdentity": digest(component), "adoptionRequired": False,
+                          "source": item["source"], "mode": item["mode"]})
 
-    legacy_producer = state["identity"].get("modelCode")
-    old_component = legacy_component_code() if legacy_producer in legacy_outer_identities() else None
     for item in items:
         identity = item["identity"]
         expected = digest({"generation": generation, "goal": "sssplus", "source": item["source"],
@@ -1160,73 +1058,61 @@ def inventory_retained_fits(store, generation):
         payload = read_checkpoint(store, item["inputs"], stage="cohort-inputs", identity=expected)
         from sss_scoring import payload_sha256
         if identity != {"boards": payload_sha256(payload["boards"]),
-                "sourceBoards": payload_sha256(payload["sources"]), "target": 995000,
+                "mix": "Phoenix2", "target": 995000,
                 "samples": SAMPLES, "seed": SEED}:
             raise ValueError("The captured retained target observations or policy differ.")
         data = model._prepare(payload["boards"], 995000)
         component = cache._identity(data, score_target=995000, bootstrap_samples=SAMPLES,
                                    seed=SEED, regularization_grid=model.REGULARIZATION_GRID)
-        outer = main = bootstrap = point = adoption = False
+        outer = main = bootstrap = point = False
         completed = 0
         warnings = []
         if not len(data["y"]):
             warnings.append("no-eligible-comparison-component")
-        for code in dict.fromkeys([model_code_identity(), *legacy_outer_identities()]):
-            path = PREFIX + "fits/" + digest({"inputs": identity, "code": code}) + ".json"
-            for candidate in (path.replace("/fits/", "/fits/product-only/"), path):
-                saved = optional(candidate)
-                if not isinstance(saved, dict) or saved.get("identity") != identity:
+        path = fit_path(identity)
+        for candidate in (path.replace("/fits/", "/fits/product-only/"), path):
+            saved = optional(candidate)
+            if not isinstance(saved, dict) or saved.get("identity") != identity:
+                continue
+            try:
+                validate_fit(saved["fit"], identity)
+                if saved["fit"]["diagnostics"]["validation"].get("seed") != SEED:
                     continue
-                try:
-                    validate_fit(saved["fit"], identity)
-                    if saved["fit"]["diagnostics"]["validation"].get("seed") != SEED:
-                        continue
-                except (KeyError, TypeError, ValueError):
-                    warnings.append("invalid-optional-outer")
-                    continue
-                outer = True
-                retain("outer", candidate, component, saved)
-                break
-            if outer:
-                break
-        candidates = [component]
-        if old_component is not None and old_component != component["code"]:
-            candidates.append({**component, "code": old_component})
-        bootstrap_candidates = []
-        for candidate in candidates:
-            legacy = candidate != component
-            saved = cache._read(store, "main", candidate)
-            if saved is not None:
-                try:
-                    validate_fit(saved["fit"], identity)
-                    valid = (saved["fit"]["diagnostics"]["validation"].get("seed") == SEED
-                             and _inventory_point_context(data, saved["fit"], saved["context"]))
-                except (KeyError, TypeError, ValueError):
-                    valid = False
-                if valid:
-                    main, point, adoption = True, bool(len(data["y"])), legacy
-                    retain("main", cache._path("main", candidate), component,
-                        {"version": cache.VERSION, "identity": candidate, "payload": saved,
-                         "payloadSha256": digest(saved)}, adoption=legacy)
-                    break
-            saved_bootstrap = cache._BootstrapCheckpoint(store, candidate).load()
-            if saved_bootstrap is not None:
-                if _inventory_bootstrap(data, candidate, saved_bootstrap):
-                    bootstrap_candidates.append((candidate, saved_bootstrap))
+            except (KeyError, TypeError, ValueError):
+                warnings.append("invalid-optional-outer")
+                continue
+            outer = True
+            retain("outer", candidate, component, saved)
+            break
+        saved = cache._read(store, "main", component)
+        if saved is not None:
+            try:
+                validate_fit(saved["fit"], identity)
+                main = (saved["fit"]["diagnostics"]["validation"].get("seed") == SEED
+                        and _inventory_point_context(data, saved["fit"], saved["context"]))
+            except (KeyError, TypeError, ValueError):
+                main = False
+            if main:
+                point = bool(len(data["y"]))
+                retain("main", cache._path("main", component), component,
+                    {"version": cache.VERSION, "identity": component, "payload": saved,
+                     "payloadSha256": digest(saved)})
+        if not main:
+            partial = cache._BootstrapCheckpoint(store, component).load()
+            if partial is not None:
+                if _inventory_bootstrap(data, component, partial):
+                    bootstrap, completed, point = True, partial["completed"], True
+                    retain("bootstrap", cache._path("bootstrap", component), component,
+                        {"version": cache.VERSION, "identity": component, "payload": partial,
+                         "payloadSha256": digest(partial)})
                 else:
                     warnings.append("invalid-optional-bootstrap")
-        if not main and bootstrap_candidates:
-            candidate, saved_bootstrap = max(bootstrap_candidates, key=lambda value: value[1]["completed"])
-            bootstrap, completed, point, adoption = True, saved_bootstrap["completed"], True, candidate != component
-            retain("bootstrap", cache._path("bootstrap", candidate), component,
-                {"version": cache.VERSION, "identity": candidate, "payload": saved_bootstrap,
-                 "payloadSha256": digest(saved_bootstrap)}, adoption=adoption)
         summary.append({"goal": "sssplus", "source": item["source"], "mode": item["mode"],
             "target": 995000, "samples": SAMPLES, "seed": SEED, "componentIdentity": digest(component),
             "fitObservations": len(data["y"]),
             "outerComplete": outer, "mainComplete": main, "bootstrapCheckpoint": bootstrap,
             "bootstrapCompleted": SAMPLES if main else completed, "pointContext": point,
-            "adoptionRequired": adoption, "adoptable": adoption,
+            "adoptionRequired": False, "adoptable": False,
             "remainingInitialSolves": 0 if outer or main or bootstrap or not len(data["y"]) else 8,
             "remainingBootstrapAttempts": 0 if outer or main or not len(data["y"]) else SAMPLES - completed,
             "pointReplayPossible": bool(outer and not point), "warnings": sorted(set(warnings))})
@@ -1713,17 +1599,16 @@ def _pin_phase_inputs(store, generation, context):
 
 def _phase_input_payload(context, name):
     from sss_scoring import payload_sha256
-    first, second, catalog, policy, merged, prepared = context
+    snapshot, catalog, merged, prepared = context
     if name == "model":
         return {"prepared": prepared}
-    hashes = {"phoenix1": payload_sha256(first), "phoenix2": payload_sha256(second),
+    hashes = {"phoenix2": payload_sha256(snapshot),
               "currentCatalog": payload_sha256(catalog), "officialManifest": merged["manifestSha256"]}
     official = {**merged, "_releaseSourceHashes": hashes}
     small = {key: value for key, value in official.items() if key in
-        {"manifestSha256", "effectiveInputSha256", "sourceDates", "_releaseSourceHashes"}}
-    small["charts"] = {cid: chart for cid, chart in merged.get("charts", {}).items() if chart.get("sourceExclusions")}
+        {"manifestSha256", "sourceDates", "_releaseSourceHashes"}}
     return {"official": {"merged": official},
-            "provenance": {"policy": policy.public(), "merged": small}}[name]
+            "provenance": {"tierContract": TIER_CONTRACT, "merged": small}}[name]
 
 
 def _load_phase_inputs(store, state, stage):
@@ -1736,7 +1621,7 @@ def _load_phase_inputs(store, state, stage):
     merged, prepared = provenance["merged"], {}
     if stage in ("centered-sss", "sssplus"):
         prepared = load("model")["prepared"]
-    if stage in ("official-clearing", "centered-sss", "spread", "combined-clearing", "extended-clearing"):
+    if stage in ("official-clearing", "centered-sss", "spread", "extended-clearing"):
         merged = load("official")["merged"]
     fits, identities = {}, []
     for item in state["fitReferences"]:
@@ -1754,17 +1639,18 @@ def _load_phase_inputs(store, state, stage):
         validate_fit(cached["fit"], item["identity"])
         if prepared:
             from target_fit_cache import hydrate_point_context
-            boards, _, _ = cohort(prepared, item["goal"], item["source"], item["mode"])
+            boards, _ = cohort(prepared, item["goal"], item["source"], item["mode"])
             hydrate_point_context(store, boards, cached["fit"], score_target=item["identity"]["target"])
         fits.setdefault(item["goal"], {}).setdefault(item["source"], {})[item["mode"]] = cached["fit"]
-    policy = SimpleNamespace(public=lambda: provenance["policy"])
-    return (None, None, None, policy, merged, prepared), fits, identities
+    if provenance.get("tierContract") != TIER_CONTRACT:
+        raise ValueError("The pinned tier inputs have an incompatible contract.")
+    return (None, None, merged, prepared), fits, identities
 
 
-def pin_tier_publication_inputs(store, *, first, second, manifest, records, metadata, generated_at_utc):
+def pin_tier_publication_inputs(store, *, snapshot, manifest, records, metadata, generated_at_utc):
     """Pin the captured inputs once; the durable job stores only this small ref."""
     from tier_pipeline_checkpoints import write_checkpoint
-    payload = {"first": first, "second": second, "manifest": manifest, "records": records,
+    payload = {"snapshot": snapshot, "manifest": manifest, "records": records,
                "metadata": metadata, "generatedAtUtc": generated_at_utc,
                "producer": RETAINED_PRODUCER, "pipelineCode": pipeline_code_identity(True)}
     return write_checkpoint(store, payload, stage="pinned-inputs", identity=digest(payload))
@@ -1801,7 +1687,7 @@ def advance_tier_publication(store, state, *, on_stage_start=None):
     if inputs.get("pipelineCode") != current_code:
         raise ValueError("The pinned tier job uses different pipeline code; start a compatible generation.")
     try:
-        candidate = build_retained_hosted_tiers(inputs["records"], inputs["metadata"], inputs["first"], inputs["second"],
+        candidate = build_retained_hosted_tiers(inputs["records"], inputs["metadata"], inputs["snapshot"],
             store=store, generated_at_utc=created, on_stage_start=on_stage_start,
             input_reference_sha256=state["inputs"]["payloadSha256"],
             arguments={"official_scoring_manifest": inputs["manifest"],
@@ -1847,7 +1733,7 @@ def _ready_worker_result(state, candidate):
         ("generation", "stage", "progressOrdinal", "candidatePath", "candidateSha256", "archivePath", "archiveSha256")}}}
 
 
-def goal_input_identity(first, second, *, catalog, manifest_sha256, policy):
+def goal_input_identity(snapshot, *, catalog, manifest_sha256):
     """Bind goal artifacts to consumed sources, independently of General DTOs.
 
     Operator backfills reconstruct stripped chart records, whereas global jobs
@@ -1863,9 +1749,9 @@ def goal_input_identity(first, second, *, catalog, manifest_sha256, policy):
         and isinstance(value, float) and value.is_integer() else value)
         for key, value in row.items()} for row in catalog]
     return {"version": 1, "method": "independent-scoring-goal-inputs-v1",
-            "phoenix1": snapshot_identity(first), "phoenix2": snapshot_identity(second),
+            "phoenix2": snapshot_identity(snapshot),
             "catalog": digest(catalog_identity), "officialManifest": manifest_sha256,
-            "sourcePolicy": digest(policy)}
+            "tierContract": TIER_CONTRACT}
 
 
 def _goal_recipe(goal):
@@ -1992,7 +1878,7 @@ def _advance_required_goals(store, state, *, on_progress=None, on_stage_start=No
                 identity=digest({"generation": fit_generation, "goal": goal,
                     "source": item["source"], "mode": item["mode"], "identity": item["identity"]}))
             inner = pending_fit_progress(store, payload["boards"], score_target=item["identity"]["target"],
-                bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"])
+                bootstrap_samples=SAMPLES, seed=SEED)
         progress(inner)
         if on_stage_start:
             on_stage_start("scoring-goals")
@@ -2000,8 +1886,8 @@ def _advance_required_goals(store, state, *, on_progress=None, on_stage_start=No
         if len(cohorts) < 4:
             prepared = phase_input("model")["prepared"]
             source, mode = expected[len(cohorts)]
-            boards, sources, identity = cohort(prepared, goal, source, mode)
-            reference = write_checkpoint(store, {"boards": boards, "sources": sources},
+            boards, identity = cohort(prepared, goal, source, mode)
+            reference = write_checkpoint(store, {"boards": boards},
                 stage="cohort-inputs", identity=digest({"generation": fit_generation, "goal": goal,
                     "source": source, "mode": mode, "identity": identity}))
             cohorts.append({"goal": goal, "source": source, "mode": mode, "identity": identity,
@@ -2012,7 +1898,7 @@ def _advance_required_goals(store, state, *, on_progress=None, on_stage_start=No
                 reference, _ = _build_goal_fit(store, cohorts[len(fits)], fit_generation)
             except TargetFitPending as pending:
                 recovered = pending_fit_progress(store, payload["boards"], score_target=item["identity"]["target"],
-                    bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"])
+                    bootstrap_samples=SAMPLES, seed=SEED)
                 if (recovered is None or recovered["identity"] != pending.progress["identity"]
                         or recovered["ordinal"] < pending.progress["ordinal"]):
                     raise ValueError("The pending scoring-goal fit has no matching durable progress.")
@@ -2023,8 +1909,7 @@ def _advance_required_goals(store, state, *, on_progress=None, on_stage_start=No
         prepared = phase_input("model")["prepared"]
         provenance = phase_input("provenance")
         reference = _store_goal_artifact(store, goal=goal, inputs=state["goalInputIdentity"],
-            prepared=prepared, policy=provenance["policy"],
-            policy_semantic_sha256=state["identity"]["sourcePolicy"],
+            prepared=prepared,
             source_hashes=state["goalSourceHashes"],
             manifest_sha256=provenance["merged"]["manifestSha256"],
             fit_references=fits, created_at_utc=state["createdAtUtc"])
@@ -2036,7 +1921,7 @@ def _advance_required_goals(store, state, *, on_progress=None, on_stage_start=No
         committed()
 
 
-def _store_goal_artifact(store, *, goal, inputs, prepared, policy, policy_semantic_sha256,
+def _store_goal_artifact(store, *, goal, inputs, prepared,
                          source_hashes, manifest_sha256, fit_references, created_at_utc):
     """Share the exact operator-backfill recipe with normal refreshes."""
     from scoring_goal_tiers import build_goal_artifact
@@ -2047,12 +1932,10 @@ def _store_goal_artifact(store, *, goal, inputs, prepared, policy, policy_semant
         cached = store.get_json(item["path"])
         if cached is None or cached.get("identity") != item["identity"] or digest(cached.get("fit")) != item["fitSha256"]:
             raise ValueError("A pinned scoring-goal fit changed during calibration.")
-        boards, _, _ = cohort(prepared, goal, item["source"], item["mode"])
+        boards, _ = cohort(prepared, goal, item["source"], item["mode"])
         hydrate_point_context(store, boards, cached["fit"], score_target=item["identity"]["target"])
         fits[item["source"]][item["mode"]] = cached["fit"]
-    context = (None, None, None,
-        SimpleNamespace(public=lambda: policy, semantic_hash=lambda: policy_semantic_sha256),
-        {"manifestSha256": manifest_sha256}, prepared)
+    context = (None, None, {"manifestSha256": manifest_sha256}, prepared)
     artifact = build_goal_artifact(context, fits, fit_references, created_at_utc, goal=goal,
                                    source_hashes=source_hashes)
     artifact["inputIdentity"] = inputs
@@ -2078,16 +1961,15 @@ def advance_goal_backfill(store, *, pinned_inputs_reference, goal, on_progress=N
     state = store.get_json(task_path)
     if state is None:
         captured = read_checkpoint(store, pinned_inputs_reference, stage="pinned-inputs", identity=pinned_inputs_reference["identity"])
-        context = load_context(captured["first"], captured["second"], captured["manifest"], captured["records"])
-        first, second, catalog, policy, merged, prepared = context
-        inputs = goal_input_identity(captured["first"], captured["second"], catalog=catalog,
-            manifest_sha256=canonical_scoring_manifest_sha256(captured["manifest"]), policy=policy.public())
+        context = load_context(captured["snapshot"], captured["manifest"], captured["records"])
+        snapshot, catalog, merged, prepared = context
+        inputs = goal_input_identity(captured["snapshot"], catalog=catalog,
+            manifest_sha256=canonical_scoring_manifest_sha256(captured["manifest"]))
         generation = digest(task_identity)
         # Raw captures are already pinned. Retain their exact filtered hashes,
         # not duplicate snapshot/provenance trees beside prepared observations.
         context_ref = write_checkpoint(store, {"catalog": catalog,
-            "policy": policy.public(), "policySemanticSha256": policy.semantic_hash(),
-            "sourceHashes": {"phoenix1": digest(first), "phoenix2": digest(second)},
+            "sourceHashes": {"phoenix2": digest(snapshot)},
             "merged": {"manifestSha256": merged.get("manifestSha256")}, "prepared": prepared},
             stage="goal-context", identity=generation)
         state = {"version": 1, "identity": task_identity, "inputIdentity": inputs,
@@ -2120,7 +2002,6 @@ def advance_goal_backfill(store, *, pinned_inputs_reference, goal, on_progress=N
             return progress
     captured = read_checkpoint(store, state["context"], stage="goal-context", identity=digest(task_identity))
     reference = _store_goal_artifact(store, goal=goal, inputs=inputs, prepared=captured["prepared"],
-        policy=captured["policy"], policy_semantic_sha256=captured["policySemanticSha256"],
         source_hashes=captured["sourceHashes"], manifest_sha256=captured["merged"].get("manifestSha256"),
         fit_references=state["fits"], created_at_utc=state["createdAtUtc"])
     return {"done": True, "goal": goal, "inputIdentity": digest(inputs), "completedTargetFits": 4,
@@ -2135,11 +2016,11 @@ def _build_goal_fit(store, item, generation):
     expected = digest({"generation": generation, "goal": item["goal"], "source": item["source"],
                        "mode": item["mode"], "identity": identity})
     payload = read_checkpoint(store, item["inputs"], stage="cohort-inputs", identity=expected)
-    cached = _cached_fit(store, payload["boards"], identity)
+    cached = store.get_json(fit_path(identity))
     computed = cached is None
     if computed:
         fit = load_or_fit_target(store, payload["boards"], score_target=identity["target"],
-            bootstrap_samples=SAMPLES, seed=SEED, source_boards=payload["sources"],
+            bootstrap_samples=SAMPLES, seed=SEED,
             general_predictor=training_predictor(identity["target"], store) if item["source"] == "official" else None)
         validate_fit(fit, identity)
         cached = {"identity": identity, "fit": fit}

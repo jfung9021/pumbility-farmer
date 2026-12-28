@@ -16,7 +16,7 @@ from general_pumbility import GeneralPumbilityModel, METHOD  # noqa: E402
 from piu_recommendations import public_player_key  # noqa: E402
 from pumbility_contract import RECOMMENDATION_SCHEMA_VERSION  # noqa: E402
 from scripts.build_local_recommendations import (  # noqa: E402
-    COMBINED_OUTPUT_PATH, GENERATIONS_PATH, OUTPUT_PATH, _read_snapshot,
+    GENERATIONS_PATH, OUTPUT_PATH, _read_snapshot, _read_tiers,
 )
 
 
@@ -46,12 +46,26 @@ def verify_ranking(result: dict) -> None:
     assert result["topRecommendations"] == rows[:50]
 
 
-def verify() -> dict:
-    snapshot = _read_snapshot("phoenix2")
-    index = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
-    assert index["schemaVersion"] == RECOMMENDATION_SCHEMA_VERSION == 30
+def verify(run: Path | None = None) -> dict:
+    if run is None:
+        output, generations = OUTPUT_PATH, GENERATIONS_PATH
+        snapshot = _read_snapshot()
+        tiers = _read_tiers()
+        annotations = [row for key in ("singles", "doubles", "coop") for row in tiers.get(key, [])]
+    else:
+        from scripts.rebuild_phoenix2 import submitted_snapshot, validate_receipt
+        from piu_recommendations import build_combined_chart_results
+        run = run.resolve(strict=True)
+        validate_receipt(run)
+        snapshot = submitted_snapshot(run)
+        root = ROOT / ".local-data/phoenix2-candidates" / run.name / "piu-scores/recommendations"
+        output, generations = root / "latest.json", root / "generations"
+        annotations, _, _ = build_combined_chart_results(snapshot)
+    index = json.loads(output.read_text(encoding="utf-8"))
+    assert index["schemaVersion"] == RECOMMENDATION_SCHEMA_VERSION
+    assert index["method"]["mix"] == "Phoenix2"
     assert index["method"]["id"] == METHOD
-    generation = GENERATIONS_PATH / index["generationKey"]
+    generation = generations / index["generationKey"]
     restored = GeneralPumbilityModel.from_npz_bytes((generation / "peer-model.npz").read_bytes())
     fresh = GeneralPumbilityModel.from_snapshot(
         snapshot, peer_windows=restored.peer_windows, minimum_peers=restored.minimum_peers,
@@ -60,8 +74,6 @@ def verify() -> dict:
     assert restored.facts == fresh.facts
     assert restored.metadata == fresh.metadata
     assert restored.source_timestamp == snapshot["generatedAtUtc"]
-    tiers = json.loads(COMBINED_OUTPUT_PATH.read_text(encoding="utf-8"))
-    annotations = [row for key in ("singles", "doubles", "coop") for row in tiers.get(key, [])]
     accounts = {public_player_key(row["playerId"]): row for row in snapshot["players"]}
     scores = defaultdict(list)
     for row in snapshot["scores"]:
@@ -132,8 +144,9 @@ def verify() -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--run", type=Path, help="Validate a fresh candidate from this capture.")
     args = parser.parse_args()
-    summary = verify()
+    summary = verify(args.run)
     encoded = json.dumps(summary, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

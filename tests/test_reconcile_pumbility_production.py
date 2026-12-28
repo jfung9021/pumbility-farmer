@@ -110,7 +110,7 @@ class ProductionReconciliationTargetTests(unittest.TestCase):
         source.list.return_value = []
         target.list.side_effect = lambda prefix: (
             [SimpleNamespace(pathname=f"{prefix}revoked.json")]
-            if prefix == "analysis/recommendations/players/"
+            if prefix == "analysis/recommendations/players/phoenix2/"
             else []
         )
         target.get_json.return_value = {"same": True}

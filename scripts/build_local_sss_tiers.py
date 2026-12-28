@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from cross_level_clearing import current_clearing_catalog
 from official_player_scoring import fit_cross_level_player_comparisons
-from official_score_merge import merge_official_scores
+from official_score_merge import project_official_scores
 from official_scoring_sources import load_official_scoring_manifest
 from scripts.build_local_recommendations import _read_snapshot
 from sss_scoring import (MODES, apply_sss_variants, payload_sha256, prepare_target_observations,
@@ -28,7 +28,7 @@ from sss_scoring_model import fit_target_model
 
 
 def _core_code_identity() -> str:
-    """Fingerprint numeric helpers separately from source-only diagnostics."""
+    """Fingerprint the numeric fit helpers."""
     names = ("_prepare", "_fit", "_holdout", "_sigmoid", "_losses", "_calibration_bins")
     return hashlib.sha256(b"".join(marshal.dumps(getattr(target_model, name).__code__) for name in names)).hexdigest()
 
@@ -72,8 +72,8 @@ def _write(path: Path, value: object) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, default=ROOT / ".local-data/sss-scoring-experiment/general-baseline.json")
-    parser.add_argument("--manifest", type=Path, default=ROOT / ".local-data/piu-scores/official/scoring/manifest.json")
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/sss/web_results.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / ".local-data/piu-scores/official/scoring/phoenix2/manifest.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/sss/web_results.json")
     parser.add_argument("--private-output", type=Path, default=ROOT / ".local-data/sss-scoring-experiment")
     parser.add_argument("--bootstrap-samples", type=int, default=200)
     parser.add_argument("--seed", type=int, default=20261017)
@@ -81,12 +81,12 @@ def main() -> int:
     args = parser.parse_args()
     started = time.monotonic()
     base = json.loads(args.base.read_text(encoding="utf-8"))
-    first, second = _read_snapshot("phoenix1"), _read_snapshot("phoenix2")
+    second = _read_snapshot()
     catalog = current_clearing_catalog(base, second)
     # Clearing's display catalog has extra derived metadata. Validate the pinned
     # capture itself, then require matching chart identity/mode/level below.
     manifest = load_official_scoring_manifest(args.manifest)
-    merged = merge_official_scores(manifest)
+    merged = project_official_scores(manifest)
     if base["summary"]["method"]["officialCrossLevelScoring"].get("manifestSha256") != merged["manifestSha256"]:
         raise ValueError("SSS must use the same pinned official manifest as the General baseline.")
     captured = {str(c["id"]): c for c in merged["currentCatalog"]}
@@ -96,17 +96,15 @@ def main() -> int:
             if (not reference or any(reference.get(k) != chart.get(k) for k in ("type", "level"))
                     or chart.get("noteCount") is not None and reference.get("noteCount") != chart.get("noteCount")):
                 raise ValueError("Pinned official capture does not match the General chart catalog.")
-    prepared = prepare_target_observations(first, second, merged, catalog)
-    source_hashes = {"phoenix1": payload_sha256(first), "phoenix2": payload_sha256(second),
+    prepared = prepare_target_observations(second, merged, catalog)
+    source_hashes = {"phoenix2": payload_sha256(second),
                      "currentCatalog": payload_sha256(catalog), "officialManifest": merged["manifestSha256"]}
     fits = {"submitted": {}, "official": {}}
     for source, minimum in (("official", 20), ("submitted", 16)):
         for mode, _ in MODES:
             boards = {cid: scores for cid, scores in prepared[source]["boards"].items()
                       if prepared["catalog"][cid]["type"] == mode and prepared["catalog"][cid]["level"] >= minimum}
-            source_boards = {name: {cid: entries for cid, entries in mix.items() if cid in boards}
-                             for name, mix in prepared[source]["sourceBoards"].items()}
-            identity = {"boards": payload_sha256(boards), "sourceBoards": payload_sha256(source_boards),
+            identity = {"boards": payload_sha256(boards), "mix": "Phoenix2",
                 "bootstrapSamples": args.bootstrap_samples, "seed": args.seed, "modelVersion": "target-rasch-observed-best-v1",
                 "generalBenchmark": "strict-training-additive-cost-fixed-10000-logistic-v1" if source == "official" else None}
             fit_path = args.private_output / f"{source}-{mode.lower()}-fit.json"
@@ -120,18 +118,13 @@ def main() -> int:
                 fit = cached["fit"]
             else:
                 fit = fit_target_model(boards, bootstrap_samples=args.bootstrap_samples, seed=args.seed,
-                    source_boards=source_boards,
                     general_predictor=training_general_predictor if source == "official" else None)
                 if source == "official":
                     fit["diagnostics"]["generalBenchmarkPolicy"] = {"method": "training-only-General-additive-score-cost",
                         "logisticScoreScale": 10000, "scaleSelection": "fixed-before-holdout", "heldoutRecordsUsedInFit": False}
                 else:
                     fit["diagnostics"]["validation"]["generalTargetBenchmarkReason"] = "Submitted General uses score profiles rather than additive score costs; no equivalent training-only target predictor."
-            sensitivity_code = hashlib.sha256(marshal.dumps(target_model.refresh_source_sensitivity.__code__)).hexdigest()
-            code_identity = {"coreCodeSha256": _core_code_identity(), "sourceSensitivityCodeSha256": sensitivity_code}
-            if (not cached or cached.get("codeIdentity") != code_identity
-                    or fit["diagnostics"].get("sourceRemovalVersion") != "fixed-reference-location-aligned-source-refit-v1"):
-                fit = target_model.refresh_source_sensitivity(fit, source_boards)
+            code_identity = {"coreCodeSha256": _core_code_identity()}
             _write(fit_path, {"identity": identity, "codeIdentity": code_identity, "fit": fit})
             fits[source][mode] = fit
             print(json.dumps({"stage": "fit-complete", "source": source, "mode": mode,

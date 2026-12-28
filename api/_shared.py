@@ -28,12 +28,6 @@ def start_or_reuse_analysis(
     mix: str | MixSpec = DEFAULT_MIX_KEY,
 ) -> tuple[int, dict[str, Any]]:
     mix_spec = resolve_mix(mix)
-    if mix_spec.archived:
-        return 409, {
-            "outcome": "archived",
-            "error": f"{mix_spec.label} is an archived snapshot and cannot be refreshed.",
-            "archiveUrl": mix_spec.archive_url,
-        }
     return request_refresh(
         PrivateBlobStore(),
         RuntimeJobStore(),
