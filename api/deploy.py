@@ -73,7 +73,7 @@ async def deployment_promoted(
             status_code=202,
             content={
                 "outcome": "ignored",
-                "reason": "Population models are refreshed by the daily cron or protected administrator trigger.",
+                "reason": "Population models are refreshed by the weekly schedule or protected administrator trigger.",
                 "deploymentId": deployment_id,
             },
         )

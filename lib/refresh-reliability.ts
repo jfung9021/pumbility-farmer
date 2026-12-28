@@ -1,7 +1,8 @@
 import { ApiResponseError } from "./api-response.ts";
 import type { PlayerRecommendationsResponse, PlayerRefreshJob, RecommendationPlayersResponse } from "./types.ts";
 
-export const MODEL_DELAY_THRESHOLD_MS = 26 * 60 * 60 * 1000;
+// Allow two hours for publication even in the 169-hour week when Eastern time falls back.
+export const MODEL_DELAY_THRESHOLD_MS = (7 * 24 + 1 + 2) * 60 * 60 * 1000;
 
 export interface RefreshStatus {
   checkedAtUtc: string;
@@ -32,12 +33,12 @@ export function globalRefreshMessage(status: RefreshStatus, surface: "tier" | "m
     ? !Number.isFinite(generatedMs) || latestMs >= generatedMs
     : !newerPublicationLoaded;
   if (latest?.status === "failed" && latestRelevant) {
-    return "The latest daily refresh failed. Showing saved data while the update is restored.";
+    return "The latest weekly refresh failed. Showing saved data while the update is restored.";
   }
   if (Number.isFinite(generatedMs) && nowMs - generatedMs > MODEL_DELAY_THRESHOLD_MS) {
     return latestRelevant && (latest?.status === "queued" || latest?.status === "running")
-      ? "The daily refresh is delayed and is still updating. Showing saved data."
-      : "The daily data refresh is delayed. Showing saved data.";
+      ? "The weekly refresh is delayed and is still updating. Showing saved data."
+      : "The weekly data refresh is delayed. Showing saved data.";
   }
   return null;
 }

@@ -1060,7 +1060,7 @@ test("recommendation refresh metadata distinguishes the model from player scores
     readFile(path.join(process.cwd(), "app", "globals.css"), "utf8"),
   ]);
 
-  assert.equal(MODEL_DELAY_THRESHOLD_MS, 26 * 60 * 60 * 1000);
+  assert.equal(MODEL_DELAY_THRESHOLD_MS, 171 * 60 * 60 * 1000);
   assert.match(page, /const modelGeneratedAt = displayedRecommendationModel\(playerPayload, playersPayload\)/);
   assert.match(page, /delayedAfterMs=\{MODEL_DELAY_THRESHOLD_MS\}/);
   assert.match(page, /playerPayload\?\.stale[\s\S]*These saved recommendations use an older model/);

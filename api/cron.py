@@ -1,4 +1,4 @@
-"""Secured daily Vercel Cron route using the standard refresh rules."""
+"""Secured weekly Vercel schedule using the standard refresh rules."""
 
 from __future__ import annotations
 

@@ -24,7 +24,7 @@ Keep the production policy and the workspace experiments separate throughout ver
 
 - The current Phoenix 2 catalog defines every playable chart. Submitted scores, official leaderboards, clearing histories, personal bests, calibration, recommendation inputs and event scores all come from Phoenix 2. No reads, writes, background fetches, seed steps, dummy snapshots or empty shards for the retired version.
 - Keep the distinction between **submitted and official** data. Preserve Singles and Doubles independence, Overall Top 50, Co-op, General, SSS, SSS+, Clearing, Pumbility, Pro, Skill Radar, official comparison, local tools and exports. Existing rules for combining modes or metrics still apply.
-- A clean install, a daily sync, an individual refresh, a resumed job and a tier-only publication all work without historical files. Old mixed artifacts cannot be served, resumed, restored through the app or silently relabeled.
+- A clean install, a weekly sync, an individual refresh, a resumed job and a tier-only publication all work without historical files. Old mixed artifacts cannot be served, resumed, restored through the app or silently relabeled.
 - No version chooser, old archive, rerate annotations, paired source counts, comparison policies or instructions to provision the old version remain in the application. Historical release records and negative test inputs can identify what was retired. No rewrite of version-control history is needed.
 
 **Recommended event decision.** Keep the local preview's 80 provisional song variants and 592 playable Phoenix 2 chart IDs. Replace the historical debut test with a pinned roster validated against the Phoenix 2 catalog. Keep the RISE and current Premium exclusions, qualifier marks and preview warning. A Phoenix 2 *debut-only* event would have 27 variants and 200 charts, removing 53 variants and 392 charts. That is a separate change to the competition. Apply no debut filter to the normal app.
@@ -139,7 +139,7 @@ The schema is owned by the adjacent `bite-open-card-draw` repository. Its `supab
 ## Retention after cutover
 
 Keep one verified Phoenix 2 snapshot. Continue serving it while the next refresh
-runs. The initial cutover fetches all data from scratch. Routine daily refreshes
+runs. The initial cutover fetches all data from scratch. Routine weekly refreshes
 merge score deltas into the current complete snapshot. A failed or cancelled
 refresh must leave the published snapshot intact.
 
