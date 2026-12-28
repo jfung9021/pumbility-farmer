@@ -23,7 +23,7 @@ TAIL_VERSION = "6.23.0-sss-bounded-tails"
 WIDTH_VERSION = "6.24.0-level20-target-width"
 RETAINED_VERSION = "6.25.0-retained-goals"
 RETAINED_PRODUCER = "retained-goals-v1"
-APPROVED_VERSION = "6.29.0-scoring-concentration"
+APPROVED_VERSION = "6.30.0-clearing-range"
 APPROVED_SCHEMA = 162
 PREFIX = "analysis/private/source-aware-tiers/"
 SEED = 20261018
@@ -84,7 +84,7 @@ STAGE_FILES = {
     "scoped-width": ("scoped_tier_width.py",),
     "folder-centering": ("final_folder_centering.py",),
     "centered-maximum": ("centered_maximum_pumbility.py", "approved_tier_ratings.py",
-                         "scoring_calibration.py", "config/phoenix2-debut-charts.json"),
+                         "scoring_calibration.py", "clearing_calibration.py", "config/phoenix2-debut-charts.json"),
     "archive": ("tier_pipeline_checkpoints.py",),
     "public": ("production_tiers.py", "tier_public.py", "config/tier-public-fields.json", "sss_tail_tiers.py",
                "level20_scoring_width.py"),
@@ -507,7 +507,9 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
     if stage == "centered-maximum":
         from centered_maximum_pumbility import apply_centered_maximum_pumbility
         from scoring_calibration import apply_scoring_calibration
+        from clearing_calibration import apply_clearing_calibration
         result = apply_scoring_calibration(result, prepared["submitted"]["boards"])
+        result = apply_clearing_calibration(result)
         return apply_centered_maximum_pumbility(result)[0]
     raise ValueError("Unknown tier publication phase.")
 

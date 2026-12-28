@@ -29,6 +29,7 @@
     "scopedTierWidth",
     "finalFolderCentering",
     "scoringCalibration",
+    "clearingCalibration",
     "centeredMaximumPumbility"
   ],
   "browserMethodFields": {
@@ -212,6 +213,7 @@
     "scopedTierWidth",
     "finalFolderCentering",
     "scoringCalibration",
+    "clearingCalibration",
     "centeredMaximumPumbility"
   ]
 }

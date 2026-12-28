@@ -4,7 +4,7 @@ from statistics import median
 
 from approved_tier_ratings import approved_publication_version, validate_public_approved_ratings
 from centered_maximum_pumbility import apply_centered_maximum_pumbility
-from production_tiers import APPROVED_VERSION, _public_copy
+from production_tiers import _public_copy
 from scoring_calibration import (
     NAME, GOALS, apply_scoring_calibration, debut_shift, in_level, matched_evidence,
     validate_public_calibration, validate_scoring_calibration, width,
@@ -79,7 +79,7 @@ class CalibrationTests(unittest.TestCase):
                             mid = b["level"] + .5
                             self.assertAlmostEqual(now[field], mid + (prev[field] - mid) * now[NAME]["scale"])
         result, _ = apply_centered_maximum_pumbility(calibrated)
-        self.assertEqual(approved_publication_version(result), APPROVED_VERSION)
+        self.assertEqual(approved_publication_version(result), "6.29.0-scoring-concentration")
         compact = compact_tier_payload(_public_copy(result))
         validate_public_approved_ratings(compact)
         browser = tier_browser_payload(compact)

@@ -26,9 +26,13 @@ def approved_publication_version(payload):
                 or maximum.get("downwardAdjustmentScale") != .5
                 or maximum.get("upwardAdjustmentScale") != 1):
             raise ValueError("Approved half-downward Pumbility policy differs.")
-        if "scoringCalibration" in method:
+        if "clearingCalibration" in method:
+            if "scoringCalibration" not in method:
+                raise ValueError("Clearing calibration requires calibrated Scoring.")
             from production_tiers import APPROVED_VERSION
             return APPROVED_VERSION
+        if "scoringCalibration" in method:
+            return "6.29.0-scoring-concentration"
         return "6.28.0-half-downward-pumbility"
     if (maximum.get("version") != 1
             or maximum.get("method") != "folder-centered-maximum-pumbility-v1"):
@@ -46,6 +50,9 @@ def validate_approved_rating_chain(payload):
     if payload.get("schemaVersion") != SCHEMA_VERSION:
         raise ValueError("Approved ratings require schema 162.")
     base = validate_centered_maximum_pumbility(payload)
+    if "clearingCalibration" in base["summary"]["method"]:
+        from clearing_calibration import validate_clearing_calibration
+        base = validate_clearing_calibration(base)
     if "scoringCalibration" in base["summary"]["method"]:
         from scoring_calibration import validate_scoring_calibration
         base = validate_scoring_calibration(base)
@@ -61,6 +68,9 @@ def validate_approved_rating_chain(payload):
 def validate_public_approved_ratings(payload):
     method = payload["summary"]["method"]
     approved_publication_version(payload)
+    if "clearingCalibration" in method:
+        from clearing_calibration import validate_public_clearing
+        validate_public_clearing(payload)
     if "scoringCalibration" in method:
         from scoring_calibration import validate_public_calibration
         validate_public_calibration(payload)

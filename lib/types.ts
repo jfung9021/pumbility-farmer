@@ -254,6 +254,7 @@ export interface TierMetricResult {
 }
 
 export interface ClearingTierMetric extends TierMetricResult {
+  clearingCalibration?: { before: number; usesScoring: boolean };
   finalFolderWidth?: FinalFolderWidthEvidence;
   method?: "submitted-cross-level-clearing-v1" | "submitted-cross-level-clearing-v2" | "submitted-folder-centered-clearing-v1" | "official-d26-clearer-ability-v1";
   clearingEvidence?: OfficialClearingEvidence;
