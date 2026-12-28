@@ -1875,7 +1875,7 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(blobs.get_json(recommendation_player_state_path("revoked")))
         self.assertIsNone(blobs.get_json(recommendation_player_path("revoked")))
 
-    def test_retention_keeps_at_least_two_generations(self) -> None:
+    def test_retention_keeps_only_the_current_generation(self) -> None:
         blobs = MemoryBlobStore()
         for number, generation in enumerate(("generation-one", "generation-two"), 1):
             index_path = recommendation_index_path(generation)
@@ -1915,7 +1915,7 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(
             blobs.get_json("analysis/recommendations/models/generation-one.json")
         )
-        self.assertIsNotNone(
+        self.assertIsNone(
             blobs.get_json("analysis/recommendations/models/generation-two.json")
         )
         self.assertIsNotNone(
@@ -3101,7 +3101,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertIsNotNone(blobs.get_json(LATEST_BLOB_PATH))
 
-    def test_retention_keeps_latest_ten_aggregate_runs(self) -> None:
+    def test_retention_keeps_latest_aggregate_run(self) -> None:
         blobs = MemoryBlobStore()
         snapshot = {"players": [], "charts": [], "scores": []}
         for index in range(12):
@@ -3112,7 +3112,8 @@ class WorkerTests(unittest.TestCase):
                 snapshot=snapshot,
                 payload=latest_payload(generated),
             )
-        self.assertEqual(len(blobs.list(RUNS_PREFIX)), 10)
+        self.assertEqual(len(blobs.list(RUNS_PREFIX)), 1)
+        self.assertTrue(blobs.list(RUNS_PREFIX)[0].pathname.endswith("-job-11.json"))
 
     def test_staging_cleanup_removes_only_objects_older_than_24_hours(self) -> None:
         blobs = MemoryBlobStore()

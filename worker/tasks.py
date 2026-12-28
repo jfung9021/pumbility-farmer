@@ -149,6 +149,34 @@ def refresh_one_player(*args: Any, **kwargs: Any) -> Any:
     return implementation(*args, **kwargs)
 
 
+@app.task(queue=QUEUE_NAME, name="worker.tasks.retain_latest_snapshot")
+def retain_latest_snapshot(scope: str) -> dict[str, int]:
+    """Retry maintenance independently of the already committed refresh."""
+    from celery.exceptions import Retry
+    from psycopg.errors import LockNotAvailable
+    from phoenix2_retention import RetentionBusy, retain_latest
+
+    try:
+        counts = retain_latest(PrivateBlobStore(), scope=scope)
+    except (RetentionBusy, LockNotAvailable) as error:
+        raise Retry("A writer is still active. Keep the cleanup delivery.", when=60) from error
+    print(json.dumps({"event": "phoenix2_retention", "scope": scope, "removed": counts}))
+    return counts
+
+
+def _after_success(job_id: str, result: dict[str, Any], scope: str) -> None:
+    import os
+    from pumbility_store import DATABASE_URL_ENV
+
+    if result.get("status") != "completed" or not os.getenv(DATABASE_URL_ENV):
+        return
+    # A retry of this delivery uses the same idempotency key. The cleanup worker
+    # always resolves the current verified pointers, never trusts an old task ID.
+    retain_latest_snapshot.apply_async(
+        args=[scope], task_id=f"{job_id}-retain-latest-{scope}", queue=QUEUE_NAME,
+    )
+
+
 @app.task(queue=QUEUE_NAME, name="worker.tasks.refresh_analysis")
 def refresh_analysis(job_id: str) -> dict[str, Any]:
     from analysis_budget import invocation_budget
@@ -198,6 +226,8 @@ def refresh_analysis(job_id: str) -> dict[str, Any]:
             ),
             queue=QUEUE_NAME,
         )
+    elif continuation is None:
+        _after_success(job_id, result, "analysis")
     _complete_topology_worker_invocation_best_effort(cold_claim)
     return result
 
@@ -212,6 +242,8 @@ def publish_tiers(job_id: str) -> dict[str, Any]:
     if sequence is not None:
         publish_tiers.apply_async(args=[job_id],
             task_id=f"{job_id}-phase-{sequence}-attempt-{result.get('attempt', 0)}", queue=QUEUE_NAME)
+    else:
+        _after_success(job_id, result, "tiers")
     _complete_topology_worker_invocation_best_effort(cold_claim)
     return result
 

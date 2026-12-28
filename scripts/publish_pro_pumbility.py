@@ -42,4 +42,8 @@ def publish_bundle(path: Path, store: Any = None) -> dict:
     read_pro_profile(store, keys[0], generation)
     if published["generation"] != generation:
         raise RuntimeError("The Pro index did not advance to the staged generation.")
+    from pumbility_store import PumbilityArtifactStore
+    if isinstance(store, PumbilityArtifactStore):
+        from phoenix2_retention import retain_latest
+        retain_latest(store, scope="pro")
     return {"generation": generation, "profiles": len(profiles)}

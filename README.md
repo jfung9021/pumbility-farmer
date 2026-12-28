@@ -533,14 +533,14 @@ Every continuation validates immutable generation and input digests before reusi
 - `analysis/tiers/phoenix2/latest.json` — current Phoenix 2 tier-list aggregate.
 - `analysis/private/phoenix2-current.json` — private, privacy-minimized incremental snapshot.
 - `analysis/recommendations/phoenix2/latest.json` — compact player index and atomic pointer to the current daily model generation.
-- `analysis/recommendations/indexes/<generation>.json` — immutable rollback pointer for a published or shadow generation.
+- `analysis/recommendations/indexes/<generation>.json` — immutable index for the active generation.
 - `analysis/recommendations/models/<generation>.json` — daily catalog, plate-population, recommendation-method, and score-model metadata.
 - `analysis/recommendations/models/<generation>.npz` — compressed, non-pickle population score surfaces and chart-indexed all-score peer cohorts.
 - `analysis/private/recommendation-inputs/<generation>/phoenix2/*.json` — private ten-player input shards used by player-only refreshes.
 - `analysis/private/recommendation-player-state/phoenix2/<playerKey>.json` — newest incrementally merged Phoenix 2 state for one player.
 - `analysis/recommendations/players/phoenix2/<playerKey>.json` — cached public-safe top-50 result and bounded mode-specific chart pools for one player; Overall stores ordered references to the canonical Singles and Doubles rows rather than duplicate chart objects. Each bounded Top 50 row includes its exact display score, while private IDs and complete raw score histories are not stored.
 - `analysis/phoenix2/staging/<job>.json` — resumable 50-player checkpoints.
-- `analysis/phoenix2/runs/*.json` — the latest ten immutable Phoenix 2 aggregate runs.
+- `analysis/phoenix2/runs/*.json` — the current aggregate run, when published by a refresh.
 
 Recommendation schema 31 uses model schema 10 and hosted storage schema 4. Each generation contains an index, a model description, a numeric peer model and one set of Phoenix 2 player input shards. Account eligibility, plate codes and live score updates use the current generation. Old cached responses need a fresh player refresh.
 
@@ -560,14 +560,23 @@ The browser shows a pending message after 30 seconds and stops active polling af
 the job continues independently. Worker logs include queue wait, model load, upstream fetch, merge, compute, publish, and
 end-to-end timings for percentile monitoring.
 
-The interactive path is guarded by `PLAYER_RECOMMENDATION_REFRESH_ENABLED`, which defaults to
-disabled in source and is enabled explicitly in the production project after the all-player parity
-check passes. While disabled, schema-3 runs build immutable shadow artifacts but do not replace the
-stable schema-2 recommendation pointer. The next daily or protected administrator run after
-activation promotes the new pointer. The previous schema-2 generation and at least two schema-3
-generations (plus every schema-3 generation younger than 48 hours) remain available. Player state
-and cached results are deleted during a promoted daily run when that player is no longer present in
-the consented index.
+### Latest verified snapshot
+
+The daily refresh fetches the current chart and consent lists and merges changed scores
+into the complete Phoenix 2 snapshot. A full sync refetches every consenting player's
+entire score history. The published snapshot stays available while its replacement builds.
+
+After a completed publication, the worker queues cleanup independently. A full analysis
+checks the active tier, score, recommendation and profile references before retiring
+superseded runs, models, expired revisions, input shards, checkpoints and chart details.
+Tier-only and independent Pro publications clean up their own data. Active jobs and
+captured recovery defer cleanup. Shared players, consent history, videos, song aliases
+and any source records still referenced by the live snapshot stay in place.
+
+Private Storage objects are deleted in batches after the database commit. A durable
+pending list allows retries and each batch skips objects that have become live again.
+The worker logs counts under `phoenix2_retention`. A previous generation is unavailable
+for rollback after retirement. Restore a verified backup or rebuild to recover it.
 
 Rollback uses the same `CRON_SECRET` as the protected analysis trigger:
 
