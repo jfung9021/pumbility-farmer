@@ -1994,6 +1994,21 @@ class RecommendationArtifactBoundaryTests(unittest.TestCase):
             },
         }
 
+    def test_overall_options_exclude_levels_with_only_mode_specific_gain(self) -> None:
+        payload = self._payload()
+        overall = payload["player"]["modes"]["overall"]
+        for field in ("filterCandidates", "topRecommendations"):
+            overall[field] = [r for r in overall[field] if r["chartId"] != "d16"]
+        for cache in (payload, compact_player_recommendation_cache(payload)):
+            response = materialize_player_recommendation_cache(cache, mode="overall")
+            self.assertEqual(response["player"]["modes"]["overall"]["difficultyOptions"],
+                             ["S18", "S22", "D20"])
+            with self.assertRaises(RecommendationArtifactQueryError):
+                materialize_player_recommendation_cache(cache, mode="overall", difficulty="D16")
+            doubles = materialize_player_recommendation_cache(cache, mode="doubles")
+            self.assertIn("d16", [row["chartId"] for row in
+                                  doubles["player"]["modes"]["doubles"]["filterCandidates"]])
+
     def test_compact_v3_and_legacy_caches_clip_to_the_same_public_payload(self) -> None:
         payload = self._payload()
         expected = materialize_player_recommendation_cache(payload)
