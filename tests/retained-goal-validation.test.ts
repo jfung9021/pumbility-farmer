@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { compactTierPayload, tierChartDetails } from "../lib/tier-browser-payload.ts";
 import { validateRetainedAnalysisPayload, validateLevel20WidthPublicPayload } from "../lib/level20-width-validation.ts";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { hasScoringGoalVariants, projectScoringGoal } from "../lib/scoring-variants.ts";
 import type { AnalysisPayload } from "../lib/types";
 
@@ -13,7 +13,7 @@ const load = (key: "full" | "compact") => structuredClone(fixture[key]) as Analy
 test("retained producer validates full and compact data and keeps lazy details consistent", () => {
   const full = load("full"), frozen = structuredClone(full);
   assert.equal(validateRetainedAnalysisPayload(full), full);
-  assert.equal(validateLocalAnalysisPayload(full, "combined"), full);
+  assert.equal(validateLocalTierPayload(full), full);
   const compact = compactTierPayload(full);
   const expected = load("compact");
   // Python's stored list has its own envelope hash; JS keeps its source hash.

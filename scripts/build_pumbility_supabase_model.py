@@ -49,22 +49,19 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(database_url) as connection:
         with connection.cursor() as cursor:
             _assert_schema(cursor)
-        phoenix1 = _database_snapshot(connection, "phoenix1")
         phoenix2 = _database_snapshot(connection, "phoenix2")
-    combined_charts, slopes, metadata = build_combined_chart_results(phoenix1, phoenix2)
+    combined_charts, _, metadata = build_combined_chart_results(phoenix2)
     official_arguments = {}
     if args.official_snapshot is not None:
         official_arguments["official_snapshot"] = json.loads(args.official_snapshot.read_text(encoding="utf-8"))
     combined_payload = build_combined_tier_payload(
-        combined_charts, metadata, phoenix1, phoenix2, **official_arguments,
+        combined_charts, metadata, phoenix2, **official_arguments,
     )
     generated_at = str(combined_payload["generatedAtUtc"])
     generation_key = recommendation_generation_key(generated_at)
-    index, model, score_bytes, p1_shards, p2_shards = build_recommendation_model_artifacts(
-        phoenix1,
+    index, model, score_bytes, p2_shards = build_recommendation_model_artifacts(
         phoenix2,
         combined_charts=combined_charts,
-        phoenix2_slopes=slopes,
         generation_key=generation_key,
         generated_at_utc=generated_at,
     )
@@ -74,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         index=index,
         model=model,
         score_model_bytes=score_bytes,
-        phoenix1_shards=p1_shards,
         phoenix2_shards=p2_shards,
         index_path=recommendation_blob_path(),
         publish_index=False,
@@ -87,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         f"Published local recommendation generation {generation_key} for "
-        f"{len(index['players']):,} players across {len(p1_shards):,} input shards."
+        f"{len(index['players']):,} players across {len(p2_shards):,} input shards."
     )
     return 0
 

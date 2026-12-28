@@ -47,7 +47,7 @@ test("Pro contracts accept independent modes and reject legacy or mixed calculat
   assert.throws(()=>validateProRecommendationsResponse({...profile,method:"pro-pumbility-p50-modes-overall-top50-phoenix2-v6"}));
   assert.throws(()=>validateProRecommendationsResponse({...profile,method:"pro-pumbility-p50-modes-overall-top50-phoenix2-v7"}));
   assert.throws(()=>validateProRecommendationsResponse({...profile,scope:"overall"}));
-  assert.throws(()=>validateProRecommendationsResponse({...profile,mix:"Phoenix"}));
+  assert.throws(()=>validateProRecommendationsResponse({...profile,mix:"unsupported"}));
   assert.throws(()=>validateProRecommendationsResponse({...profile,baseline:{}}));
   assert.throws(()=>validateProRecommendationsResponse({...profile,player:{...profile.player,overallRank:501}}));
   assert.throws(()=>validateProRecommendationsResponse(withRow(profile,{...profile.modes.singles.recommendations[0],level:22})));

@@ -70,24 +70,24 @@ class ClearingSkillTests(unittest.TestCase):
         current = [
             {"id": "zero", "type": "Single", "level": 10},
             {"id": "rerated", "type": "Single", "level": 22},
-            {"id": "mode-changed", "type": "Double", "level": 23},
+            {"id": "wrong-mode", "type": "CoOp", "level": 23},
             {"id": "invalid-level", "type": "Single", "level": float("nan")},
             {"id": "malformed", "type": "Single", "level": "bad"},
             {"id": "broken", "type": "Single", "level": 20},
             {"id": "missing-pb", "type": "Single", "level": 20},
         ]
-        old = [{**row, "level": 30, "type": "Single"} for row in current] + [{"id": "removed", "type": "Single", "level": 20}]
-        scores = [{"playerId": "player", "chartId": row["id"], "pumbility": 0} for row in old]
+        scored = current + [{"id": "removed", "type": "Single", "level": 20}]
+        scores = [{"playerId": "player", "chartId": row["id"], "pumbility": 0} for row in scored]
         scores += [dict(scores[0])]
         next(row for row in scores if row["chartId"] == "broken")["isBroken"] = True
         next(row for row in scores if row["chartId"] == "missing-pb").pop("pumbility")
-        snapshot = {"charts": old, "scores": scores}
-        self.assertEqual(cleared_chart_ids_by_player(snapshot, current), {"player": {"zero", "rerated"}})
+        snapshot = {"charts": current, "scores": scores}
+        self.assertEqual(cleared_chart_ids_by_player(snapshot), {"player": {"zero", "rerated"}})
         updated = deepcopy(snapshot)
         for row in updated["scores"]:
             if row["chartId"] in {"zero", "rerated"}:
                 row.update(pumbility=1000, score=999_999, letterGrade="SSS+")
-        self.assertEqual(cleared_chart_ids_by_player(updated, current), cleared_chart_ids_by_player(snapshot, current))
+        self.assertEqual(cleared_chart_ids_by_player(updated), cleared_chart_ids_by_player(snapshot))
 
     def test_current_rerates_and_sub_sixteen_clears_supply_official_levels(self):
         charts = [{**row, "level": 12} for row in charts_for_mode(count=50)]

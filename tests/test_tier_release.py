@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pumbility_contract import TIER_CONTRACT, TIER_MIX
+
 import copy
 import os
 import unittest
@@ -13,7 +15,7 @@ from analysis_runtime import MemoryBlobStore, current_snapshot_path
 from api.jonathan import router
 from cross_level_clearing import clearing_input_identity, current_clearing_catalog
 from phoenix2_sync import sanitize_snapshot
-from pumbility_contract import combined_tier_blob_path, phoenix1_snapshot_path, official_scoring_manifest_path, recommendation_blob_path
+from pumbility_contract import combined_tier_blob_path, official_scoring_manifest_path, recommendation_blob_path
 from tier_release import rebuild_submitted_profile, rebuild_tiers_only, TierReleaseBusyError
 
 
@@ -23,15 +25,14 @@ FLAGS = {name: "1" for name in ("PIU_HYBRID_TIERS", "PIU_PUMBILITY_AVERAGE", "PI
 
 def fixture():
     store = MemoryBlobStore()
-    p1 = sanitize_snapshot({"charts": [], "players": [], "scores": []}, mix="phoenix1")
     p2 = sanitize_snapshot({"charts": [], "players": [], "scores": []}, mix="phoenix2")
     dated = {**p2, "generatedAtUtc": "2026-10-17T00:00:00Z"}
-    base = {"schemaVersion": 44, "generatedAtUtc": dated["generatedAtUtc"],
+    base = {"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "schemaVersion": 44, "generatedAtUtc": dated["generatedAtUtc"],
         "summary": {"method": {"officialCrossLevelScoring": {"manifestSha256": "official"},
-            "crossLevelClearing": {"sourceDates": {"phoenix1": None, "phoenix2": dated["generatedAtUtc"]}}}},
+            "crossLevelClearing": {"sourceDates": {"phoenix2": dated["generatedAtUtc"]}}}},
         "singles": [], "doubles": [], "coop": []}
-    base["summary"]["method"]["crossLevelClearing"]["inputHashes"] = clearing_input_identity(p1, dated, current_clearing_catalog(base, dated))
-    store.put_json_bundle({combined_tier_blob_path(): base, phoenix1_snapshot_path(): p1,
+    base["summary"]["method"]["crossLevelClearing"]["inputHashes"] = clearing_input_identity(dated, current_clearing_catalog(base, dated))
+    store.put_json_bundle({combined_tier_blob_path(): base,
         current_snapshot_path("phoenix2"): p2, official_scoring_manifest_path(): {"source": "same"},
         recommendation_blob_path(): {"generationKey": "unchanged", "data": [1, 2, 3]}})
     jobs = SimpleNamespace(active_job_id=lambda: None, get=lambda key: None)
@@ -50,7 +51,7 @@ class TierReleaseTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "tiers-rebuilt")
         self.assertEqual(result["scoreFetches"], 0)
         self.assertEqual(result["recommendationFits"], 0)
-        self.assertEqual(build.call_args.args[3]["generatedAtUtc"], base["generatedAtUtc"])
+        self.assertEqual(build.call_args.args[2]["generatedAtUtc"], base["generatedAtUtc"])
         profile.assert_called_once()
         for key, value in previous.items():
             if key != combined_tier_blob_path():
@@ -78,16 +79,15 @@ class TierReleaseTests(unittest.TestCase):
 
     def test_explicit_source_date_does_not_replace_an_already_matching_undated_input(self):
         store, jobs, base = fixture()
-        first = store.get_json(phoenix1_snapshot_path())
         second = store.get_json(current_snapshot_path("phoenix2"))
         base["summary"]["method"]["crossLevelClearing"]["inputHashes"] = clearing_input_identity(
-            first, second, current_clearing_catalog(base, second))
+            second, current_clearing_catalog(base, second))
         store.put_json(combined_tier_blob_path(), base)
         with patch.dict(os.environ, FLAGS), patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"), \
              patch("tier_release.rebuild_submitted_profile", return_value={"schemaVersion": 26}), \
              patch("hybrid_tiers.build_release_hybrid_tiers", return_value={**copy.deepcopy(base), "schemaVersion": 48}) as build:
             rebuild_tiers_only(store, jobs)
-        self.assertEqual(build.call_args.args[3]["generatedAtUtc"], "")
+        self.assertEqual(build.call_args.args[2]["generatedAtUtc"], "")
 
     def test_profile_inputs_follow_submitted_catalog_and_skip_recommendation_fits(self):
         base = {"coop": [{"chartId": "coop", "type": "CoOp"}], "summary": {"method": {}, "modes": {}}}
@@ -95,7 +95,7 @@ class TierReleaseTests(unittest.TestCase):
                          {"id": "low", "type": "Single", "level": 10}]}
         with patch("scoring_percentile.build_production_tier_payload", return_value={"schemaVersion": 26}) as fit, \
              patch("piu_recommendations.build_combined_chart_results") as recommendations:
-            rebuild_submitted_profile(base, {}, p2)
+            rebuild_submitted_profile(base, p2)
         records = fit.call_args.args[0]
         self.assertEqual([row["chartId"] for row in records], ["x", "coop"])
         self.assertEqual(records[0]["level"], 19)

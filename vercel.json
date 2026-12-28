@@ -12,7 +12,7 @@
       "functions": {
         "**/*.py": {
           "maxDuration": 800,
-          "excludeFiles": "{piu_live_run/**,piu_phoenix_run/**,synthetic_demo/**,tests/**,__pycache__/**}"
+          "excludeFiles": "{piu_*_run/**,synthetic_demo/**,tests/**,__pycache__/**}"
         }
       }
     }

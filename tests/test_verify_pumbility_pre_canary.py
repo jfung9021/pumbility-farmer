@@ -51,7 +51,6 @@ def _passing_reconciliation_output(*, backend: str = "shadow") -> str:
             "unexplainedMismatchCount": 0,
             "productionBackend": backend,
             "mixes": {
-                "phoenix1": {"exactMatches": 3, "unexplainedMismatchCount": 0},
                 "phoenix2": {"exactMatches": 4, "unexplainedMismatchCount": 0},
             },
             "artifacts": {
@@ -109,33 +108,14 @@ class ArtifactIntegritySafetyTests(unittest.TestCase):
 
 
 class PreCanaryGateTests(unittest.TestCase):
-    @staticmethod
-    def _safe_environment() -> dict[str, str]:
-        return {
-            "PUMBILITY_DATA_BACKEND": "shadow",
-            "PUMBILITY_SHADOW_STRICT": "false",
-            "PUMBILITY_CANONICAL_SNAPSHOT_WRITE_ENABLED": "true",
-            "PUMBILITY_BLOB_MIRROR_ENABLED": "false",
-            "PUMBILITY_BLOB_READ_FALLBACK_ENABLED": "false",
-            "PUMBILITY_SUPABASE_READ_CANARY": "",
-            "PLAYER_RECOMMENDATION_REFRESH_ENABLED": "false",
-        }
-
-    def test_accepts_only_the_documented_pre_canary_flag_state(self) -> None:
-        result = assert_pre_canary_environment(self._safe_environment())
-        self.assertTrue(result["vercelAuthoritative"])
+    def test_retired_controls_cannot_reactivate_pre_canary_backends(self) -> None:
+        clean = {"PLAYER_RECOMMENDATION_REFRESH_ENABLED": "false"}
+        result = assert_pre_canary_environment(clean)
+        self.assertFalse(result["canonicalShadowWrites"])
         self.assertFalse(result["readCanary"])
-
-        rollback = {
-            **self._safe_environment(),
-            "PUMBILITY_DATA_BACKEND": "vercel",
-            "PUMBILITY_CANONICAL_SNAPSHOT_WRITE_ENABLED": "false",
-        }
-        rollback_result = assert_pre_canary_environment(rollback)
-        self.assertEqual(rollback_result["productionBackend"], "vercel")
-        self.assertFalse(rollback_result["canonicalShadowWrites"])
-
         unsafe_updates = (
+            {"PUMBILITY_DATA_BACKEND": "shadow"},
+            {"PUMBILITY_DATA_BACKEND": "vercel"},
             {"PUMBILITY_DATA_BACKEND": "supabase"},
             {"PUMBILITY_SHADOW_STRICT": "true"},
             {"PUMBILITY_CANONICAL_SNAPSHOT_WRITE_ENABLED": "false"},
@@ -146,7 +126,7 @@ class PreCanaryGateTests(unittest.TestCase):
         )
         for update in unsafe_updates:
             with self.subTest(update=update), self.assertRaises(RuntimeError):
-                assert_pre_canary_environment({**self._safe_environment(), **update})
+                assert_pre_canary_environment({**clean, **update})
 
     def test_requires_complete_exact_private_safe_reconciliation_evidence(self) -> None:
         result = verify_reconciliation_output(_passing_reconciliation_output())

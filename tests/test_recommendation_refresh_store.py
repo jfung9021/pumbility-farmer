@@ -4,7 +4,7 @@ import copy
 import unittest
 from unittest.mock import MagicMock, patch
 
-from pumbility_contract import recommendation_blob_path, recommendation_index_path
+from pumbility_contract import combined_tier_blob_path, recommendation_blob_path, recommendation_index_path
 from pumbility_store import EXPECTED_PUMBILITY_MIGRATION, JobLeaseLostError, PumbilityArtifactStore
 
 ANALYSIS = "00000000-0000-0000-0000-000000000001"
@@ -41,16 +41,16 @@ class RecommendationRefreshStoreTests(unittest.TestCase):
     def test_boundary_resolves_published_model_analysis_and_pins_heads_without_writes(self):
         connection, cursor = database(("previous-generation",),
             (OLD_MODEL, ANALYSIS, "published", "published", "analysis/recommendations/models/previous-generation.json"))
-        paths = ("analysis/phoenix2/latest.json", "analysis/combined/latest.json", recommendation_blob_path(),
+        paths = ("analysis/phoenix2/latest.json", combined_tier_blob_path(), recommendation_blob_path(),
                  "analysis/recommendations/models/previous-generation.json",
-                 "analysis/private/source-revisions/phoenix1.json", "analysis/private/source-revisions/phoenix2.json")
+                 "analysis/private/source-revisions/phoenix2.json")
         cursor.fetchall.return_value = [(path, f"hash-{index}", index + 1, str(index + 10)) for index, path in enumerate(paths)]
         with patch("pumbility_store._connect", return_value=connection):
             result = self.store.recommendation_refresh_boundary()
         self.assertEqual(result["analysisRunId"], ANALYSIS)
         self.assertEqual(result["previousModelGenerationId"], OLD_MODEL)
         self.assertEqual(result["previousGenerationKey"], "previous-generation")
-        self.assertEqual(result["artifactPaths"]["phoenix1"], "analysis/private/phoenix1.json")
+        self.assertEqual(set(result["artifactPaths"]), {"base", "tiers", "recommendations", "phoenix2", "model"})
         self.assertEqual(result["artifactPaths"]["phoenix2"], "analysis/private/phoenix2-current.json")
         self.assertIn("analysis/private/phoenix2-current.json", result["expectedRevisions"])
         self.assertIsNone(result["expectedRevisions"]["analysis/private/phoenix2-current.json"])

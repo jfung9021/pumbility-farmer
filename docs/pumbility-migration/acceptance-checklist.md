@@ -1,3 +1,5 @@
+> Historical Supabase migration record. For the current source policy, rollout and cleanup, use the [Phoenix 2 plan](../phoenix2-only-implementation-plan.md).
+
 # Pumbility migration acceptance checklist
 
 Every item requires an owner, UTC date, result, evidence reference, and approved variance if applicable. A checked box without evidence is incomplete. Private evidence links must identify a secured artifact without revealing its path or contents.

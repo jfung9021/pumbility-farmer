@@ -70,9 +70,9 @@ def summary_for(payload: dict, base: dict) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/source-aware-width/web_results.json")
-    parser.add_argument("--fit", type=Path, default=ROOT / ".local-data/configurable-tier-experiment/sssplus/submitted-double-fit.json")
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/submitted-sssplus-calibration/web_results.json")
+    parser.add_argument("--base", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/source-aware-width/web_results.json")
+    parser.add_argument("--fit", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/fits/sssplus/submitted-double-fit.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/submitted-sssplus-calibration/web_results.json")
     parser.add_argument("--report", type=Path, default=ROOT / ".local-data/submitted-sssplus-calibration/summary.json")
     args = parser.parse_args()
     if args.output.resolve() in {args.base.resolve(), args.fit.resolve()}:

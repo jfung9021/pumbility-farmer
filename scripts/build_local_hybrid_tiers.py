@@ -19,10 +19,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, default=ROOT / ".local-data/hybrid-tier-experiment/before-maximum.json")
     parser.add_argument("--submitted-base", type=Path, default=ROOT / ".local-data/hybrid-tier-experiment/submitted-profile.json")
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/hybrid/maximum.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/hybrid/maximum.json")
     args = parser.parse_args()
     candidate = build_local_hybrid_tiers(json.loads(args.base.read_text(encoding="utf-8")),
-        json.loads(args.submitted_base.read_text(encoding="utf-8")), _read_snapshot("phoenix1"), _read_snapshot("phoenix2"))
+        json.loads(args.submitted_base.read_text(encoding="utf-8")), _read_snapshot())
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix(".tmp")
     temporary.write_text(json.dumps(candidate, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")

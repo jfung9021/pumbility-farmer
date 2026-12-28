@@ -228,11 +228,11 @@ class TierPublicationJobTests(unittest.TestCase):
         self.assertEqual(self.store.promotions, 0)
         self.assertEqual(self.jobs.get(old_id)['status'], 'failed')
 
-    def test_new_job_uses_retained_producer_and_twenty_one_outer_stages(self):
+    def test_new_job_uses_retained_producer_and_twenty_outer_stages(self):
         result = self.request()
         stored = self.jobs.get(result['id'])
         self.assertEqual(stored['producer'], 'retained-goals-v1')
-        self.assertEqual(result['totalStages'], 21)
+        self.assertEqual(result['totalStages'], 20)
 
     def test_legacy_jobs_fail_terminally_before_pinning_or_advancing(self):
         for pinned in (False, True):
@@ -317,10 +317,10 @@ class TierPublicationJobTests(unittest.TestCase):
         def advance(_store, _state, *, on_stage_start):
             on_stage_start('spread')
             self.assertEqual(get_tier_publication_status(identity, jobs=self.jobs)['stage'], 'spread')
-            return {'done': False, 'stage': 'spread', 'progressOrdinal': 9, 'totalStages': 20}
+            return {'done': False, 'stage': 'spread', 'progressOrdinal': 9, 'totalStages': 19}
         with patch('production_tiers.advance_tier_publication', side_effect=advance):
             result = execute_tier_publication_job(identity, jobs=self.jobs, store=self.store)
-        self.assertEqual(result['totalStages'], 21)
+        self.assertEqual(result['totalStages'], 20)
 
     def test_expired_worker_lease_can_resume(self):
         identity, _ = self.pin()

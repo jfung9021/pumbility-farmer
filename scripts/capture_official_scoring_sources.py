@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from official_score_merge import merge_official_scores
+from official_score_merge import project_official_scores
 from official_scoring_sources import (
     DEFAULT_OFFICIAL_SCORING_MANIFEST_PATH,
     capture_official_scoring_sources, fetch_official_scoring_catalogs, import_research_scoring_sources,
@@ -25,7 +25,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_OFFICIAL_SCORING_MANIFEST_PATH)
     parser.add_argument("--import-research", type=Path, help="Migrate an existing complete capture without any API calls.")
-    parser.add_argument("--restart", action="store_true", help="Restart partial live capture; always retain the frozen Phoenix source.")
+    parser.add_argument("--restart", action="store_true", help="Restart partial live capture.")
     args = parser.parse_args()
     try:
         _ensure_git_ignored(args.output)
@@ -33,14 +33,14 @@ def main() -> int:
             manifest = import_research_scoring_sources(args.import_research, args.output)
         else:
             client = PiuScoresClient(api_key=_api_key())
-            catalogs = fetch_official_scoring_catalogs(client, args.output)
+            catalogs = fetch_official_scoring_catalogs(client)
 
             def progress(mix: str, done: int, total: int) -> None:
                 if done % 25 == 0 or done == total:
                     print(f"Official Scoring {mix}: {done}/{total}", flush=True)
 
             manifest = capture_official_scoring_sources(client, catalogs, args.output, restart=args.restart, progress=progress)
-        merged = merge_official_scores(manifest)
+        merged = project_official_scores(manifest)
         # Diagnostics are aggregate only. Raw tags/provenance stay in ignored inputs.
         print(json.dumps({"manifest": str(args.output.resolve()), "manifestSha256": merged["manifestSha256"],
                           "sourceDates": merged["sourceDates"], "diagnostics": merged["diagnostics"]}, indent=2))

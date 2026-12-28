@@ -49,8 +49,7 @@ export function enrichBpmChart<T extends Row>(chart: T): T {
 }
 
 /** The base numerical generation stays intact; the revision pins its metadata view. */
-export function enrichBpmPayload<T>(payload: T, mix: string = "phoenix2"): T {
-  if (mix === "phoenix1" || mix === "Phoenix") return payload;
+export function enrichBpmPayload<T>(payload: T): T {
   function visit(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(visit);
     if (!value || typeof value !== "object") return value;
@@ -84,6 +83,6 @@ export function legacyBpmPayload<T>(payload: T): T {
   return result as T;
 }
 
-export function selectBpmPayload<T>(payload: T, policy?: string | null, mix?: string): T {
-  return validateBpmPolicy(policy) ? enrichBpmPayload(payload, mix) : legacyBpmPayload(payload);
+export function selectBpmPayload<T>(payload: T, policy?: string | null): T {
+  return validateBpmPolicy(policy) ? enrichBpmPayload(payload) : legacyBpmPayload(payload);
 }

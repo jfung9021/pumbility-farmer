@@ -20,7 +20,7 @@ from analysis_runtime import (
     read_latest_payload,
 )
 from api_service import app
-from pumbility_contract import combined_tier_blob_path
+from pumbility_contract import TIER_MIX, TIER_CONTRACT, combined_tier_blob_path
 
 
 API_CLIENT = TestClient(app)
@@ -63,7 +63,7 @@ class LargeJsonResponseTests(unittest.TestCase):
     def test_tier_response_matches_fastapi_dict_contract_exactly(self) -> None:
         blobs = MemoryBlobStore()
         payload = {
-            "mix": {"key": "combined", "label": "Phoenix"},
+            "mix": TIER_MIX, "tierContract": TIER_CONTRACT, "tierListView": {"kind": "list"},
             "tiers": [
                 {
                     "name": "S",
@@ -75,7 +75,8 @@ class LargeJsonResponseTests(unittest.TestCase):
             ],
         }
         blobs.put_json(combined_tier_blob_path(), payload)
-        expected = JSONResponse(content=jsonable_encoder(payload))
+        from tier_public import tier_browser_payload
+        expected = JSONResponse(content=jsonable_encoder(tier_browser_payload(payload)))
 
         with patch("api.tier_list.PrivateBlobStore", return_value=blobs):
             response = API_CLIENT.get("/api/tier-list")

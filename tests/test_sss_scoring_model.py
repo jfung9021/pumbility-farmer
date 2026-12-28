@@ -5,7 +5,7 @@ from collections import Counter
 import numpy as np
 
 from official_player_scoring import fit_cross_level_player_comparisons
-from sss_scoring_model import fit_target_model, refresh_source_sensitivity
+from sss_scoring_model import fit_target_model
 
 
 def observed_boards(players=60, charts=8, seed=31):
@@ -114,32 +114,6 @@ class TargetModelTests(unittest.TestCase):
         for value in [float('nan'), -1, 1000001, True]:
             with self.assertRaises(ValueError):
                 fit_target_model({'a': {'p': value}}, bootstrap_samples=0)
-
-    def test_source_removal_is_aligned_and_reports_unsupported_cohorts(self):
-        boards = observed_boards()
-        result = fit_target_model(boards, bootstrap_samples=0,
-                                  source_boards={'same': boards, 'sparse': {'0': {'p': 995000}}})
-        self.assertTrue(result['diagnostics']['sourceRemoval']['same']['converged'])
-        self.assertEqual(result['diagnostics']['sourceRemoval']['sparse']['reason'],
-                         'no-eligible-comparison-component')
-        for chart in result['charts'].values():
-            self.assertAlmostEqual(chart['effect'], chart['sensitivity']['sourceRemovalEffects']['same'])
-
-    def test_sensitivity_only_refresh_preserves_main_fit_and_bootstrap_exactly(self):
-        boards = observed_boards()
-        original = fit_target_model(boards, bootstrap_samples=20)
-        preserved = copy.deepcopy(original)
-        refreshed = refresh_source_sensitivity(original, {'same': boards})
-        self.assertEqual(original, preserved)  # The helper never mutates cached input.
-        self.assertTrue(refreshed['diagnostics']['sourceRemoval']['same']['converged'])
-        self.assertEqual(refreshed['diagnostics']['bootstrap'], original['diagnostics']['bootstrap'])
-        for chart in refreshed['charts'].values():
-            chart['sensitivity'].pop('sourceRemovalEffects', None)
-        refreshed['diagnostics']['sourceRemoval'] = {}
-        original['diagnostics'].pop('sourceRemovalVersion', None)
-        refreshed['diagnostics'].pop('sourceRemovalVersion', None)
-        self.assertEqual(refreshed, original)
-
 
 if __name__ == '__main__':
     unittest.main()

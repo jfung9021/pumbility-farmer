@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 
 from scoring_percentile import collect_percentile_scores  # noqa: E402
 from scripts.build_local_recommendations import (  # noqa: E402
-    COMBINED_OUTPUT_PATH, DATA_ROOT, _read_snapshot,
+    TIER_OUTPUT_PATH, DATA_ROOT, _read_snapshot,
 )
 
 MINIMUM_SHARED_PLAYERS = 10
@@ -55,20 +55,16 @@ def difference_summary(values: Sequence[float]) -> dict[str, Any]:
 
 
 def shared_player_comparison(
-    target: Mapping[str, tuple[str, float]],
-    references: Sequence[Mapping[str, tuple[str, float]]],
+    target: Mapping[str, float],
+    references: Sequence[Mapping[str, float]],
 ) -> dict[str, Any]:
     """Aggregate once per target player; never expose identities or histories."""
-    differences, same_source = [], []
-    for player, (source, score) in target.items():
+    differences = []
+    for player, score in target.items():
         matches = [reference[player] for reference in references if player in reference]
         if matches:
-            differences.append(float(score - np.median([value for _, value in matches])))
-        compatible = [value for reference_source, value in matches if reference_source == source]
-        if compatible:
-            same_source.append(float(score - np.median(compatible)))
-    return {'allSources': difference_summary(differences),
-            'sameSourceOnly': difference_summary(same_source)}
+            differences.append(float(score - np.median(matches)))
+    return difference_summary(differences)
 
 
 def _chart_label(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -130,7 +126,7 @@ def folder_diagnostics(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def build_report(
-    payload: Mapping[str, Any], records: Mapping[tuple[str, str], tuple[str, float]],
+    payload: Mapping[str, Any], records: Mapping[tuple[str, str], float],
     baseline: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if payload.get('schemaVersion') not in (23, 24, 25, 26):
@@ -212,10 +208,9 @@ def build_report(
         'tierGeneratedAtUtc': payload.get('generatedAtUtc'),
         'localExperiment': payload['summary']['method'].get('localExperiment'),
         'policy': {
-            'data': 'cached successful best scores; shared production-experiment normalization and Phoenix 2 overlap precedence',
+            'data': 'one successful Phoenix 2 best per player and chart',
             'selection': 'easiest, upper-median, hardest raw match per official folder plus EMS D26; adjacent levels only; up to three greatest-overlap chart pairs with at least three shared players',
             'differenceSign': 'target score minus each shared player\'s median score on reference charts; negative means lower target scores',
-            'sameSourceOnly': 'for each target player, retain reference records from the target record\'s Phoenix source before taking their median',
             'sparseEvidence': f'fewer than {MINIMUM_SHARED_PLAYERS} shared players; folder reference sparse below five charts with at least 20 contributors',
             'rawPumbilityDiagnostic': 'arithmetic average of uncalibrated raw profile-match difficulty and clearing; not an exported tier rating',
             'limitations': 'selection and practice/attempt biases remain; adjacent profiles compare different populations; raw extrapolation is not an established grade; aggregate comparisons are diagnostics only and do not tune the estimator',
@@ -253,8 +248,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         lines.append(f"| {row['mode'][0]}{row['level']} | {scales} | {row['ratedCharts']} | {support if support is not None else '—'} | {describe(row['finalScoring'])} | {describe(row['finalPumbility'])} | {row['twoGradeScoringMoves']} |")
     lines.extend(['', '## Extreme Music School illustrative comparisons', ''])
     for row in report['emsExamples']:
-        all_sources, same_source = row['allSources'], row['sameSourceOnly']
-        lines.append(f"- D{row['targetChart']['level']} against D{row['referenceLevel']}: {all_sources['sharedPlayers']} unique shared players, median score difference {all_sources['medianScoreDifference']}; lower/tied/higher {all_sources['lower']}/{all_sources['tied']}/{all_sources['higher']}. Same-source subset: {same_source['sharedPlayers']} players, median {same_source['medianScoreDifference']}. Sparse evidence: {all_sources['sparseEvidence']}.")
+        lines.append(f"- D{row['targetChart']['level']} against D{row['referenceLevel']}: {row['sharedPlayers']} unique shared players, median score difference {row['medianScoreDifference']}; lower/tied/higher {row['lower']}/{row['tied']}/{row['higher']}. Sparse evidence: {row['sparseEvidence']}.")
     lines.extend(['', '## Interpretation and bounded selection', ''])
     lines.extend(f'- {key}: {value}' for key, value in report['policy'].items())
     lines.extend(['', 'Complete raw/final distributions, baseline comparisons (when provided), adjacent profiles, and aggregate shared-player comparisons are in diagnostics.json.', ''])
@@ -263,20 +257,20 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--tiers', type=Path, default=COMBINED_OUTPUT_PATH)
+    parser.add_argument('--tiers', type=Path, default=TIER_OUTPUT_PATH)
     parser.add_argument('--baseline', type=Path, help='Optional previous schema-23/24/25/26 tier artifact.')
     parser.add_argument('--output-dir', type=Path, default=None,
                         help='Defaults to a timestamped private local verification directory.')
     args = parser.parse_args(argv)
     output_dir = args.output_dir or DATA_ROOT / 'verification' / datetime.now(timezone.utc).strftime('scoring-profile-diagnostics-%Y%m%dT%H%M%S%fZ')
-    input_paths = {args.tiers.resolve(), COMBINED_OUTPUT_PATH.resolve()}
+    input_paths = {args.tiers.resolve(), TIER_OUTPUT_PATH.resolve()}
     if args.baseline:
         input_paths.add(args.baseline.resolve())
     if any((output_dir / name).resolve() in input_paths for name in ('diagnostics.json', 'diagnostics.md')):
         parser.error('Report outputs must not overwrite a tier or baseline input.')
     payload = json.loads(args.tiers.read_text(encoding='utf-8'))
     baseline = json.loads(args.baseline.read_text(encoding='utf-8')) if args.baseline else None
-    records = collect_percentile_scores(_read_snapshot('phoenix1'), _read_snapshot('phoenix2'))
+    records = collect_percentile_scores(_read_snapshot())
     report = build_report(payload, records, baseline)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / 'diagnostics.json').write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + '\n', encoding='utf-8')

@@ -6,7 +6,7 @@ import copy
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from combined_official_clearing import _rank_pumbility, _refresh_general
+from tier_composites import _rank_pumbility, _refresh_general
 from extended_official_clearing import _need
 from sss_scoring import MODES, _composite, _derived, payload_sha256
 from tier_postprocessing import FIT_FIELDS, _rank_secondary, compression_factor

@@ -75,7 +75,7 @@ export default function JonathanControls() {
         setJob(status);
         if (status.status === "completed") {
           window.localStorage.removeItem(JOB_STORAGE_KEY);
-          setMessage("Phoenix 2 refresh and combined analysis completed.");
+          setMessage("Phoenix 2 refresh and analysis completed.");
           return;
         }
         if (status.status === "failed") {

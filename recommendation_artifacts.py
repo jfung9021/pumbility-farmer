@@ -160,11 +160,7 @@ def _bounded_standard_mode(
         mode[field] = candidates
     if "filterCandidateCount" in raw_mode:
         mode["filterCandidateCount"] = len(bounded_lists["filterCandidates"])
-    # Current payloads have already counted the standard ceiling plus qualifying
-    # Phoenix 1 top-50 exceptions. That exception flag is intentionally private,
-    # so preserve the authoritative count rather than trying to infer it here.
     return mode
-
 
 
 def _bounded_modes(raw_modes: Mapping[str, Any]) -> dict[str, Any]:
@@ -292,7 +288,6 @@ def compact_player_recommendation_cache(
     return result
 
 
-
 def _materialized_overall(
     modes: Mapping[str, Any],
     *,
@@ -401,7 +396,6 @@ def _materialized_overall(
         overall["filterCandidateCount"] = len(valid_filter_reference_ids)
     overall["filterCandidates"] = candidates
     return overall
-
 
 
 def _project_legacy_overall(

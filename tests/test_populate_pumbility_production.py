@@ -26,8 +26,8 @@ class HostedPopulationSafetyTests(unittest.TestCase):
     def _recommendation_index(self, player_keys: list[str]) -> dict[str, object]:
         shard_size = 2
         return {
-            "schemaVersion": 21,
-            "storageSchemaVersion": 3,
+            "schemaVersion": 31,
+            "storageSchemaVersion": 4,
             "generationKey": "generation",
             "modelGeneratedAtUtc": "2026-08-15T00:00:00Z",
             "generatedAtUtc": "2026-08-15T00:00:00Z",
@@ -61,18 +61,14 @@ class HostedPopulationSafetyTests(unittest.TestCase):
             "generationKey": "generation",
             "catalog": ["same"],
             "recommendationCharts": ["same"],
-            "phoenix2Slopes": {"singles": 1.0},
             "scoreProjectionMetadata": {"players": 3},
-            "plateModel": {"players": 3},
             "method": active["method"],
         }
         candidate_model = {
             **active_model,
             "catalog": ["live"],
             "recommendationCharts": ["live"],
-            "phoenix2Slopes": {"singles": 2.0},
             "scoreProjectionMetadata": {"players": 4},
-            "plateModel": {"players": 4},
             "method": candidate["method"],
         }
         _assert_recommendation_model_live_drift(candidate_model, active_model)
@@ -157,12 +153,12 @@ class HostedPopulationSafetyTests(unittest.TestCase):
             _combined_payload_for_active_generation(current_combined, active_v4)
 
         current_index = {
-            "schemaVersion": 21,
+            "schemaVersion": 31,
             "players": [
                 {"playerKey": "a", "scoreProgress": {"singles": {"valid": 1}}}
             ],
         }
-        active_index = {"schemaVersion": 21, "players": [{"playerKey": "a"}]}
+        active_index = {"schemaVersion": 31, "players": [{"playerKey": "a"}]}
         self.assertEqual(
             _recommendation_index_for_active_generation(current_index, active_index),
             active_index,
@@ -191,7 +187,7 @@ class HostedPopulationSafetyTests(unittest.TestCase):
 
     def test_recommendation_index_evidence_is_aggregate_only(self) -> None:
         actual = {
-            "schemaVersion": 21,
+            "schemaVersion": 31,
             "method": {"catalog": "private-actual", "unknown": "private"},
             "players": [
                 {
@@ -203,7 +199,7 @@ class HostedPopulationSafetyTests(unittest.TestCase):
             ],
         }
         expected = {
-            "schemaVersion": 21,
+            "schemaVersion": 31,
             "method": {"catalog": "private-expected"},
             "players": [
                 {

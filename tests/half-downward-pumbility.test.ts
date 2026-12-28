@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { validateCenteredMaximumPayload } from "../lib/centered-maximum-pumbility-validation.ts";
 import { pumbilityReference, resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
 import { SCORING_GOALS, projectScoringGoal, scoringGoalFromSearchParams, scoringGoalUrl } from "../lib/scoring-variants.ts";
@@ -14,6 +15,9 @@ const candidate = fixture.candidate as AnalysisPayload;
 const legacy = JSON.parse(readFileSync(new URL("./fixtures/approved-tier-ratings.json", import.meta.url), "utf8")).candidate as AnalysisPayload;
 
 test("independent TypeScript calculation validates half downward and immutable full-offset generations", () => {
+  const local = { ...candidate, relativeGroups: [], effectBands: [] };
+  assert.equal(validateLocalTierPayload(local), local);
+  assert.throws(() => validateLocalTierPayload({ ...local, tierContract: undefined }), /contract/);
   assert.equal(validateCenteredMaximumPayload(candidate), candidate);
   assert.equal(validateCenteredMaximumPayload(legacy), legacy);
   assert.equal(resolvePumbilityPolicy(candidate)?.downwardAdjustmentScale, .5);

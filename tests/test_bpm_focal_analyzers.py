@@ -52,14 +52,16 @@ def score(cid="t"):
 
 
 def tiers(charts):
-    return {"generatedAtUtc": STAMP, "singles": [{**row, "chartId": row["id"], "difficulty": "S24",
+    from pumbility_contract import TIER_CONTRACT, TIER_MIX
+    return {"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "generatedAtUtc": STAMP, "singles": [{**row, "chartId": row["id"], "difficulty": "S24",
         "pumbilityVariants": {"sssplus": {"estimatedDifficulty": 24.5}}} for row in charts], "doubles": []}
 
 
 class Store:
     def __init__(self, charts):
         self.values = {
-            recommendation_blob_path(): {"generationKey": "g", "players": [{"playerKey": KEY,
+            recommendation_blob_path(): {"schemaVersion":31, "modelArtifactSchemaVersion":10,
+                "storageSchemaVersion":4,"method":{"mix":"Phoenix2"}, "generationKey": "g", "players": [{"playerKey": KEY,
                 "internalPlayerId": "private", "inputShard": 0, "displayName": "PLAYER"}]},
             recommendation_phoenix2_shard_path("g", 0): {"players": [{"playerId": "private", "scores": [score()]}]},
             combined_tier_blob_path(): tiers(charts),
@@ -197,14 +199,13 @@ class FocalAnalyzerTests(unittest.TestCase):
     def test_official_versioned_generation_changes_and_readers_reject_mixed_revision(self):
         rows = [chart()]
         canonical = "player:" + "1" * 64
-        merged = {"manifestSha256": "m", "sourceDates": {}, "boards": {"t": {canonical: 1_000_000}},
-            "_privateProvenance": {"t": {canonical: {"observations": []}}}}
-        source = {"_currentCharts": {"t": rows[0]}, "_captures": {}}
-        with patch("official_player_comparison.merge_official_scores", return_value=merged):
+        merged = {"manifestSha256": "m", "sourceDates": {"Phoenix2":"2026-10-11T00:00:00Z"}, "boards": {"t": {canonical: 1_000_000}}}
+        source = {"_currentCharts": {"t": rows[0]}, "_captures": {"Phoenix2": {"boards": {}}}}
+        with patch("official_player_comparison.project_official_scores", return_value=merged):
             old, _ = build_official_comparison(source, chart_metadata=rows)
             index, profiles = build_official_comparison(source, chart_metadata=rows, bpm_policy=POLICY)
         self.assertNotEqual(index["generation"], old["generation"])
-        self.assertEqual((old["schemaVersion"], index["schemaVersion"]), (2, 3))
+        self.assertEqual((old["schemaVersion"], index["schemaVersion"]), (4, 5))
         self.assertNotIn("bpmFocal", old["charts"][0])
         self.assertEqual(index["charts"][0]["bpmFocal"], 169)
         key = next(iter(profiles))

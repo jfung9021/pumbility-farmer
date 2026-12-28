@@ -1,10 +1,11 @@
+import { validateCenteredMaximumPayload } from "./centered-maximum-pumbility-validation.ts";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { enrichBpmPayload } from "./server-song-bpm.ts";
 import { cachedFileReader } from "./local-file-cache.ts";
 
 import type { AnalysisPayload, CrossLevelClearingCurve, OfficialCrossLevelCurve, OfficialScoringSpread } from "./types";
-import { COMBINED_MIX, DEFAULT_MIX, isMixKey, MIXES, type MixKey } from "./mixes.ts";
+import { PHOENIX2, isPhoenix2, isPhoenix2Tier } from "./mixes.ts";
 import { pumbilityReference as aggregatePumbility, resolvePumbilityPolicy } from "./pumbility-policy.ts";
 import { HYBRID_INITIAL_SCHEMA, HYBRID_POSTPROCESSED_SCHEMA, POSTPROCESSED_SCHEMA, recoverInitialFitPayload } from "./tier-postprocessing.ts";
 import { LOCAL_AVERAGE_PUMBILITY_SCHEMA, recoverMaximumPumbility } from "./pumbility-experiment.ts";
@@ -14,7 +15,6 @@ import { validateCenteredAnalysisPayload } from "./sss-centering-validation.ts";
 import { validateSssPlusAnalysisPayload } from "./sssplus-analysis-validation.ts";
 import { validateMedianAnalysisPayload } from "./sssplus-median-validation.ts";
 import { validateSpreadAnalysisPayload } from "./sssplus-spread-validation.ts";
-import { validateCombinedClearingPayload } from "./combined-clearing-validation.ts";
 import { validateSourceAwarePayload } from "./source-aware-validation.ts";
 import { validateSubmittedSssplusCalibrationPayload } from "./submitted-sssplus-calibration-validation.ts";
 import { validateScoringGoalsPayload } from "./scoring-goals-validation.ts";
@@ -24,62 +24,38 @@ import { validateLevel20WidthAnalysisPayload, validateRetainedAnalysisPayload } 
 
 const SECRET_PATTERN = /(?:piu_scores_live_|pst_live_)[0-9a-f]{16,}/i;
 const FORBIDDEN_KEYS = new Set(["playerId", "username", "gameTag", "authorization", "apiKey", "token"]);
-export const LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION = 26;
+export const LOCAL_TIER_ANALYSIS_SCHEMA_VERSION = 26;
 export const LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION = 41;
 export const LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION = 42;
 export const LOCAL_CROSS_LEVEL_CLEARING_SCHEMA_VERSION = 43;
 export const LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION = 25;
 
-export const LEGACY_LOCAL_RESULTS_PATH = path.join(
-  process.cwd(),
-  ".local-data",
-  "piu-scores",
-  "analysis",
-  "web_results.json",
-);
+const SCORE_ROOT = path.join(process.cwd(), ".local-data", "piu-scores", PHOENIX2.key);
+export const DEFAULT_LOCAL_RESULTS_PATH = path.join(SCORE_ROOT, "analysis", "web_results.json");
+export const TIER_LOCAL_RESULTS_PATH = path.join(SCORE_ROOT, "tiers", "analysis", "web_results.json");
 
-export function localResultsPath(mix: MixKey = DEFAULT_MIX): string {
-  return path.join(
-    process.cwd(),
-    ".local-data",
-    "piu-scores",
-    mix,
-    "analysis",
-    "web_results.json",
-  );
+function experimentPath(name: string): string {
+  return path.join(SCORE_ROOT, "tiers", "experiments", name, "web_results.json");
 }
 
-export const DEFAULT_LOCAL_RESULTS_PATH = localResultsPath(DEFAULT_MIX);
-export const COMBINED_LOCAL_RESULTS_PATH = path.join(
-  process.cwd(),
-  ".local-data",
-  "piu-scores",
-  "combined",
-  "analysis",
-  "web_results.json",
-);
-export const AVERAGE_PUMBILITY_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "average", "web_results.json");
-export const HYBRID_PUMBILITY_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "hybrid", "web_results.json");
-export const SSS_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sss", "web_results.json");
-export const REFINED_SSS_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sss-refined", "web_results.json");
-export const CENTERED_SSS_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sss-centered", "web_results.json");
+export const AVERAGE_PUMBILITY_LOCAL_RESULTS_PATH = experimentPath("average");
+export const HYBRID_PUMBILITY_LOCAL_RESULTS_PATH = experimentPath("hybrid");
+export const SSS_LOCAL_RESULTS_PATH = experimentPath("sss");
+export const REFINED_SSS_LOCAL_RESULTS_PATH = experimentPath("sss-refined");
+export const CENTERED_SSS_LOCAL_RESULTS_PATH = experimentPath("sss-centered");
 
-export const SSSPLUS_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus", "web_results.json");
-export const SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-median", "web_results.json");
-export const SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-median-v2", "web_results.json");
-export const SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-median-v3", "web_results.json");
-export const SSSPLUS_SPREAD_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-spread", "web_results.json");
-export const SSSPLUS_COMBINED_CLEARING_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-spread-combined-clearing", "web_results.json");
-export const SSSPLUS_P1_OBSERVED_CLEARING_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "sssplus-spread-p1-observed-clearing", "web_results.json");
-export const SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH = path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "submitted-sssplus-calibration", "web_results.json");
+export const SSSPLUS_LOCAL_RESULTS_PATH = experimentPath("sssplus");
+export const SSSPLUS_MEDIAN_LOCAL_RESULTS_PATH = experimentPath("sssplus-median");
+export const SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH = experimentPath("sssplus-median-v2");
+export const SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH = experimentPath("sssplus-median-v3");
+export const SSSPLUS_SPREAD_LOCAL_RESULTS_PATH = experimentPath("sssplus-spread");
+export const SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH = experimentPath("submitted-sssplus-calibration");
 
-export function localCombinedResultsPath(
+export function localTierResultsPath(
   environment: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
   if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "submitted-sssplus-calibration") return SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH;
-  if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "source-aware-width") return path.join(process.cwd(), ".local-data", "piu-scores", "combined", "experiments", "source-aware-width", "web_results.json");
-  if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sssplus-spread-p1-observed-clearing") return SSSPLUS_P1_OBSERVED_CLEARING_LOCAL_RESULTS_PATH;
-  if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sssplus-spread-combined-clearing") return SSSPLUS_COMBINED_CLEARING_LOCAL_RESULTS_PATH;
+  if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "source-aware-width") return experimentPath("source-aware-width");
   if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sssplus-spread") return SSSPLUS_SPREAD_LOCAL_RESULTS_PATH;
   if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sssplus-median-v3") return SSSPLUS_STABLE_SCALE_LOCAL_RESULTS_PATH;
   if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sssplus-median-v2") return SSSPLUS_REFINED_ANCHORS_LOCAL_RESULTS_PATH;
@@ -90,7 +66,7 @@ export function localCombinedResultsPath(
   if (localAnalysisEnabled(environment) && environment.PIU_LOCAL_SCORING_VARIANT_EXPERIMENT === "sss") return SSS_LOCAL_RESULTS_PATH;
   const experiment = localAnalysisEnabled(environment) ? environment.PIU_LOCAL_PUMBILITY_EXPERIMENT : undefined;
   return experiment === "hybrid" ? HYBRID_PUMBILITY_LOCAL_RESULTS_PATH
-    : experiment === "average" ? AVERAGE_PUMBILITY_LOCAL_RESULTS_PATH : COMBINED_LOCAL_RESULTS_PATH;
+    : experiment === "average" ? AVERAGE_PUMBILITY_LOCAL_RESULTS_PATH : TIER_LOCAL_RESULTS_PATH;
 }
 
 export class LocalAnalysisNotFoundError extends Error {}
@@ -434,7 +410,7 @@ function hasValidCrossLevelScoring(payload: Partial<AnalysisPayload>, hybrid = f
   if (!method || method.version !== 1 || method.minimumOfficialLevel !== 20
     || method.intervalMethod !== "conditional-player-bootstrap-fixed-fit-v1"
     || !/^[0-9a-f]{64}$/.test(method.manifestSha256)
-    || !method.sourceDates || Object.keys(method.sourceDates).length !== 2
+    || !method.sourceDates || Object.keys(method.sourceDates).join() !== "Phoenix2"
     || Object.values(method.sourceDates).some((date) => typeof date !== "string" || !Number.isFinite(Date.parse(date)))
     || !method.calibration || scoring?.version !== 1
     || scoring.population !== "official-max-per-player-chart"
@@ -463,14 +439,17 @@ function hasValidCrossLevelScoring(payload: Partial<AnalysisPayload>, hybrid = f
       if (!evidence || evidence.mergedPlayerCount !== chart.officialScoringContributors
         || !evidence.sourceDates || Object.keys(evidence.sourceDates).length !== Object.keys(method.sourceDates).length
         || Object.entries(method.sourceDates).some(([mix, date]) => evidence.sourceDates[mix] !== date)
-        || !evidence.sourceCounts || Object.values(evidence.sourceCounts).some((value) => !Number.isInteger(value) || value < 0)
-        || !evidence.sourceStates || (Object.keys(evidence.sourceStates).length !== 2
+        || !evidence.sourceCounts
+        || (Object.keys(evidence.sourceCounts).length === 0
+          ? Object.keys(evidence.sourceStates ?? {}).length > 0
+          : Object.keys(evidence.sourceCounts).join() !== "Phoenix2" || !Number.isInteger(evidence.sourceCounts.Phoenix2)
+            || evidence.sourceCounts.Phoenix2 < evidence.mergedPlayerCount)
+        || !evidence.sourceStates || (Object.keys(evidence.sourceStates).join() !== "Phoenix2"
           && !(Object.keys(evidence.sourceStates).length === 0 && evidence.mergedPlayerCount === 0
             && evidence.comparability === "no-evidence" && Object.values(evidence.sourceCounts).every((count) => count === 0)))
         || (Object.keys(evidence.sourceStates).length > 0 && Object.keys(method.sourceDates).some((mix) => {
           const state = evidence.sourceStates[mix];
-          return !state || !["available", "empty", "absent-from-catalog", "not-mirrored", "not-captured"].includes(state.status)
-            || (state.status === "not-captured" && mix !== "Phoenix")
+          return !state || !["available", "empty", "absent-from-catalog", "not-mirrored"].includes(state.status)
             || (state.asOf !== null && (typeof state.asOf !== "string" || !Number.isFinite(Date.parse(state.asOf))))
             || !Number.isInteger(state.rawRowCount) || state.rawRowCount < 0
             || state.rawRowCount !== evidence.sourceCounts[mix]
@@ -479,7 +458,7 @@ function hasValidCrossLevelScoring(payload: Partial<AnalysisPayload>, hybrid = f
             || typeof state.possiblyTruncated !== "boolean"
             || (state.status !== "available" && (state.rawRowCount !== 0 || state.possiblyTruncated));
         }))
-        || typeof evidence.comparability !== "string" || typeof evidence.anchorEligible !== "boolean"
+        || !["single-source-known", "single-source-unknown", "no-evidence"].includes(evidence.comparability) || typeof evidence.anchorEligible !== "boolean"
         || !(evidence.component === null || Number.isInteger(evidence.component))
         || typeof chart.scoringProvisional !== "boolean") return false;
       if (chart.estimatedDifficulty === null) {
@@ -523,7 +502,7 @@ function inverseClearingThreshold(threshold: number, curve: CrossLevelClearingCu
 export const CROSS_LEVEL_CLEARING_POLICY = {
   version: 1, source: "piuscores-submitted", minimumOfficialLevel: 16,
   skillMethod: { version: 2, topClearCount: 30, minimumScoreRecords: 100, minimumUniqueClears: 30,
-    difficultyBasis: "current-official-level", scope: "same-mode-current-catalog", recordDeduplication: "account-chart-across-mixes" },
+    difficultyBasis: "current-official-level", scope: "same-mode-current-catalog", recordDeduplication: "account-chart" },
   percentile: .10, percentileMethod: "linear", calibrationMethod: "median-anchored-piecewise-linear",
   calibrationVersion: 1, referenceMinimumClearers: 20, referenceMinimumCharts: 5,
   minimumAnchors: 3, tailPolicy: "boundary-linear", intervalMethod: "none",
@@ -542,7 +521,7 @@ export const HYBRID_TIER_POLICY = {
 } as const;
 
 export const SUBMITTED_PROFILE_POLICY_V2 = {
-  version: 2, population: "combined", calibration: "folder-scaled-score-profile", percentiles: [.5, .75, .9], profileWeights: [1, 1, 2],
+  version: 2, population: "phoenix2", calibration: "folder-scaled-score-profile", percentiles: [.5, .75, .9], profileWeights: [1, 1, 2],
   percentileMethod: "linear interpolation", scoreUnit: 10000, referenceSmoothing: 4, minimumReferencePlayers: 20,
   minimumReferenceCharts: 5, fullReferenceWeightCharts: 20, folderCenter: "median-profile-match", scaleStep: .01, maximumScale: 1,
   preferredCentralWidth: 1, spreadQuantiles: [.1, .9], minimumSpreadCharts: 10, minimumSpreadMedianPlayers: 10,
@@ -566,9 +545,9 @@ function hasValidCrossLevelClearing(payload: Partial<AnalysisPayload>, hybrid = 
     || tiers?.version !== (hybrid ? 12 : 11) || !matchesClearingPolicy(tiers.clearing, policy)
     || ![26, 41, 42].includes(method.baseScoringSchemaVersion)
     || (hybrid && method.baseScoringSchemaVersion !== 42)
-    || !method.inputHashes || Object.keys(method.inputHashes).sort().join() !== "currentCatalog,phoenix1,phoenix2"
+    || !method.inputHashes || Object.keys(method.inputHashes).sort().join() !== "currentCatalog,phoenix2"
     || Object.values(method.inputHashes).some((hash) => !/^[0-9a-f]{64}$/.test(hash))
-    || !method.sourceDates || Object.keys(method.sourceDates).sort().join() !== "phoenix1,phoenix2"
+    || !method.sourceDates || Object.keys(method.sourceDates).sort().join() !== "phoenix2"
     || Object.values(method.sourceDates).some((date) => date !== null && (typeof date !== "string" || !Number.isFinite(Date.parse(date))))
     || !method.calibration) return false;
   for (const mode of ["Single", "Double"] as const) {
@@ -601,10 +580,8 @@ function hasValidCrossLevelClearing(payload: Partial<AnalysisPayload>, hybrid = 
       if (!c || !p || c.method !== (lower ? "submitted-folder-centered-clearing-v1" : hybrid ? "submitted-cross-level-clearing-v2" : "submitted-cross-level-clearing-v1") || row.level < 16
         || !Number.isInteger(c.clearCount) || !Number.isInteger(c.ratedClearCount) || c.ratedClearCount < 0
         || c.clearCount < c.ratedClearCount || c.missingSkillCount !== c.clearCount - c.ratedClearCount
-        || !c.sourceCounts || Object.keys(c.sourceCounts).sort().join() !== "phoenix1,phoenix2"
-        || Object.values(c.sourceCounts).some((n) => !Number.isInteger(n) || n < 0)
-        || c.clearCount > c.sourceCounts.phoenix1 + c.sourceCounts.phoenix2
-        || c.clearCount < Math.max(c.sourceCounts.phoenix1, c.sourceCounts.phoenix2)
+        || !c.sourceCounts || Object.keys(c.sourceCounts).sort().join() !== "phoenix2"
+        || c.clearCount !== c.sourceCounts.phoenix2
         || !["comparable", "changed", "unknown", "no-evidence"].includes(c.comparability ?? "")
         || !c.qualificationExclusions || Object.values(c.qualificationExclusions).some((n) => !Number.isInteger(n) || n < 0)
         || Object.values(c.qualificationExclusions).reduce((sum, n) => sum + n, 0) !== c.missingSkillCount
@@ -719,138 +696,153 @@ function hasValidHybridScoring(payload: Partial<AnalysisPayload>): boolean {
   return true;
 }
 
-export function validateLocalAnalysisPayload(
-  value: unknown,
-  expectedMix: MixKey | "combined" = DEFAULT_MIX,
-): AnalysisPayload {
+function validateAggregate(value: unknown): AnalysisPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new LocalAnalysisValidationError("The local analysis payload must be an object.");
   }
   const payload = value as Partial<AnalysisPayload>;
-  if (expectedMix === "combined" && payload.schemaVersion === 61) {
+  if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) {
+    throw new LocalAnalysisValidationError("The local aggregate contains private fields or a credential-shaped value.");
+  }
+  if (!isPhoenix2(payload.mix)) {
+    throw new LocalAnalysisValidationError("The local aggregate does not contain Phoenix 2 data.");
+  }
+  if (typeof payload.generatedAtUtc !== "string" || !payload.summary || typeof payload.summary !== "object"
+    || !Array.isArray(payload.singles) || !Array.isArray(payload.doubles)
+    || !Array.isArray(payload.relativeGroups) || !Array.isArray(payload.effectBands)) {
+    throw new LocalAnalysisValidationError("The local analysis payload has an invalid shape.");
+  }
+  return payload as AnalysisPayload;
+}
+
+export function validateLocalAnalysisPayload(value: unknown): AnalysisPayload {
+  const payload = validateAggregate(value);
+  if (payload.tierContract !== undefined) {
+    throw new LocalAnalysisValidationError("A tier list cannot be used as raw analysis.");
+  }
+  return payload;
+}
+
+export function validateLocalTierPayload(value: unknown): AnalysisPayload {
+  const payload = validateAggregate(value);
+  if (!isPhoenix2Tier(payload) || !Array.isArray(payload.coop)) {
+    throw new LocalAnalysisValidationError("The local Phoenix 2 tier contract is incompatible.");
+  }
+  return validateTierStages(payload);
+}
+
+// The outer contract is checked once, then each stage verifies its recovered predecessor.
+function validateTierStages(payload: AnalysisPayload): AnalysisPayload {
+  if (payload.schemaVersion === 162) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The retained aggregate contains private fields or a credential-shaped value.");
+      return validateCenteredMaximumPayload(payload);
+    } catch (error) {
+      throw new LocalAnalysisValidationError((error as Error).message);
+    }
+  }
+  if (payload.schemaVersion === 61) {
+    try {
       return validateRetainedAnalysisPayload(payload as AnalysisPayload);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The retained aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 60) {
+  if (payload.schemaVersion === 60) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The level-20 aggregate contains private fields or a credential-shaped value.");
-      return validateLevel20WidthAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateLevel20WidthAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The level-20 aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 59) {
+  if (payload.schemaVersion === 59) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The SSS tail aggregate contains private fields or a credential-shaped value.");
-      return validateSssTailAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSssTailAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The SSS tail aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 58) {
+  if (payload.schemaVersion === 58) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The scoring-goal aggregate contains private fields or a credential-shaped value.");
-      return validateScoringGoalsPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateScoringGoalsPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The scoring-goal aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 57) {
+  if (payload.schemaVersion === 57) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The submitted SSS+ aggregate contains private fields or a credential-shaped value.");
-      return validateSubmittedSssplusCalibrationPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSubmittedSssplusCalibrationPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The submitted SSS+ aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 56) {
+  if (payload.schemaVersion === 56) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The source-aware aggregate contains private fields or a credential-shaped value.");
-      return validateSourceAwarePayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSourceAwarePayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The source-aware aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 55) {
+  if (payload.schemaVersion === 54) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The combined Clearing aggregate contains private player fields or a credential-shaped value.");
-      return validateCombinedClearingPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
-    } catch (error) {
-      throw new LocalAnalysisValidationError(`The combined Clearing aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
-    }
-  }
-  if (expectedMix === "combined" && payload.schemaVersion === 54) {
-    try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The spread aggregate contains private player fields or a credential-shaped value.");
-      return validateSpreadAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSpreadAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The spread aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 53) {
+  if (payload.schemaVersion === 53) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The final median aggregate contains private player fields or a credential-shaped value.");
-      return validateMedianAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateMedianAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The final median aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 52) {
+  if (payload.schemaVersion === 52) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The SSS+ aggregate contains private player fields or a credential-shaped value.");
-      return validateSssPlusAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSssPlusAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The SSS+ aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 51) {
+  if (payload.schemaVersion === 51) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The centered aggregate contains private player fields or a credential-shaped value.");
-      return validateCenteredAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateCenteredAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The centered aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 50) {
+  if (payload.schemaVersion === 50) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The refined aggregate contains private player fields or a credential-shaped value.");
-      return validateRefinedAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateRefinedAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The refined aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && payload.schemaVersion === 49) {
+  if (payload.schemaVersion === 49) {
     try {
-      if (containsForbiddenKey(payload) || SECRET_PATTERN.test(JSON.stringify(payload))) throw new Error("The SSS aggregate contains private player fields or a credential-shaped value.");
-      return validateSssAnalysisPayload(payload as AnalysisPayload, base => validateLocalAnalysisPayload(base, expectedMix));
+      return validateSssAnalysisPayload(payload, validateTierStages);
     } catch (error) {
       throw new LocalAnalysisValidationError(`The SSS aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && [LOCAL_AVERAGE_PUMBILITY_SCHEMA, 48].includes(payload.schemaVersion ?? 0)) {
+  if ([LOCAL_AVERAGE_PUMBILITY_SCHEMA, 48].includes(payload.schemaVersion ?? 0)) {
     try {
-      validateLocalAnalysisPayload(recoverMaximumPumbility(payload as AnalysisPayload), expectedMix);
+      validateTierStages(recoverMaximumPumbility(payload));
       return payload as AnalysisPayload;
     } catch (error) {
       throw new LocalAnalysisValidationError(`The local Pumbility experiment is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
-  if (expectedMix === "combined" && [POSTPROCESSED_SCHEMA, HYBRID_POSTPROCESSED_SCHEMA].includes(payload.schemaVersion ?? 0)) {
+  if ([POSTPROCESSED_SCHEMA, HYBRID_POSTPROCESSED_SCHEMA].includes(payload.schemaVersion ?? 0)) {
     try {
       const raw = recoverInitialFitPayload(payload as AnalysisPayload);
-      validateLocalAnalysisPayload(raw, expectedMix);
+      validateTierStages(raw);
       return payload as AnalysisPayload;
     } catch (error) {
       throw new LocalAnalysisValidationError(`The midpoint-compressed aggregate is incompatible: ${error instanceof Error ? error.message : "invalid contract"}`);
     }
   }
   if (
-    expectedMix === "combined"
-    && payload.schemaVersion !== LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION
+    payload.schemaVersion !== LOCAL_TIER_ANALYSIS_SCHEMA_VERSION
     && payload.schemaVersion !== LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION
     && payload.schemaVersion !== LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION
     && payload.schemaVersion !== LOCAL_CROSS_LEVEL_CLEARING_SCHEMA_VERSION
@@ -858,214 +850,157 @@ export function validateLocalAnalysisPayload(
     && payload.schemaVersion !== LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION
   ) {
     throw new LocalAnalysisValidationError(
-      "The local combined aggregate uses an unsupported schema.",
+      "The local tier aggregate uses an unsupported schema.",
     );
   }
-  if (
-    typeof payload.generatedAtUtc !== "string"
-    || !payload.summary
-    || typeof payload.summary !== "object"
-    || !Array.isArray(payload.singles)
-    || !Array.isArray(payload.doubles)
-    || (expectedMix === "combined" && !Array.isArray(payload.coop))
-    || !Array.isArray(payload.relativeGroups)
-    || !Array.isArray(payload.effectBands)
-  ) {
-    throw new LocalAnalysisValidationError("The local analysis payload has an invalid shape.");
+  if (!resolvePumbilityPolicy(payload)) {
+    throw new LocalAnalysisValidationError("The local scoring or clearing-skill method is incompatible: unrecognized Pumbility policy.");
   }
-  if (expectedMix === "combined") {
-    if (!resolvePumbilityPolicy(payload)) {
-      throw new LocalAnalysisValidationError("The local combined scoring or clearing-skill method is incompatible: unrecognized Pumbility policy.");
-    }
-    const hybrid = payload.schemaVersion === HYBRID_INITIAL_SCHEMA;
-    const newClearing = payload.schemaVersion === LOCAL_CROSS_LEVEL_CLEARING_SCHEMA_VERSION || hybrid;
-    if (newClearing && !hasValidCrossLevelClearing(payload, hybrid)) {
-      throw new LocalAnalysisValidationError("The cross-level Clearing method, evidence, or calibration is incompatible.");
-    }
-    const scoringPayload = newClearing ? { ...payload, schemaVersion: payload.summary.method.crossLevelClearing!.baseScoringSchemaVersion } : payload;
-    const scoring = payload.summary.method?.scoring as {
-      version?: number;
-      population?: string;
-      calibration?: string;
-      percentiles?: number[];
-      profileWeights?: number[];
-      percentileMethod?: string;
-      scoreUnit?: number;
-      referenceSmoothing?: number;
-      minimumReferencePlayers?: number;
-      minimumReferenceCharts?: number;
-      fullReferenceWeightCharts?: number;
-      folderCenter?: string;
-      difficultyDeltaScale?: number;
-      maxTwoGradeMoves?: number;
-      scaleStep?: number;
-      maximumScale?: number;
-      preferredCentralWidth?: number;
-      spreadQuantiles?: number[];
-      minimumSpreadCharts?: number;
-      minimumSpreadMedianPlayers?: number;
-      spreadReliabilityCharts?: number;
-      spreadReliabilityPlayers?: number;
-      neighborSmoothing?: number;
-      rarityThreshold?: number;
-      rarityPenalty?: number;
-    } | undefined;
-    const tiers = payload.summary.method?.tierMetrics as {
-      version?: number;
-      clearing?: { skillMethod?: {
-        methodVersion?: number;
-        difficultyBasis?: string;
-        ranks?: number[];
-        requiredClearCount?: number;
-      } };
-    } | undefined;
-    const clearing = tiers?.clearing?.skillMethod;
-    const crossLevel = scoringPayload.schemaVersion === LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION;
-    const validScoring = hybrid ? hasValidHybridScoring(payload) : crossLevel ? hasValidCrossLevelScoring(payload) : scoring?.calibration === "folder-scaled-score-profile"
-      ? (scoringPayload.schemaVersion === LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION
-          || scoringPayload.schemaVersion === LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION
-          || scoringPayload.schemaVersion === LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION)
-        && ((scoring.version === 1
-          && JSON.stringify(scoring.percentiles) === "[0.1,0.25,0.5,0.75,0.9]"
-          && JSON.stringify(scoring.profileWeights) === "[1,1,1,1,2]")
-          || (scoring.version === 2
-            && JSON.stringify(scoring.percentiles) === "[0.5,0.75,0.9]"
-            && JSON.stringify(scoring.profileWeights) === "[1,1,2]"))
-        && scoring.percentileMethod === "linear interpolation" && scoring.scoreUnit === 10000
-        && scoring.referenceSmoothing === 4 && scoring.minimumReferencePlayers === 20
-        && scoring.minimumReferenceCharts === 5 && scoring.fullReferenceWeightCharts === 20
-        && scoring.folderCenter === "median-profile-match"
-        && scoring.scaleStep === 0.01 && scoring.maximumScale === 1
-        && scoring.preferredCentralWidth === 1.0 && JSON.stringify(scoring.spreadQuantiles) === "[0.1,0.9]"
-        && scoring.minimumSpreadCharts === 10 && scoring.minimumSpreadMedianPlayers === 10
-        && scoring.spreadReliabilityCharts === 30 && scoring.spreadReliabilityPlayers === 20
-        && scoring.neighborSmoothing === 0.05 && scoring.rarityThreshold === 10 && scoring.rarityPenalty === 0.05
-        && scoring.difficultyDeltaScale === undefined && scoring.maxTwoGradeMoves === undefined
-        && (payload.schemaVersion !== LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION
-          ? payload.summary.method.localExperiment === undefined
-          : payload.summary.method.localExperiment === "scoring-profile-level-scales")
-        && hasValidFolderScales(scoringPayload)
-      : scoringPayload.schemaVersion === LOCAL_COMBINED_ANALYSIS_SCHEMA_VERSION
-        && scoring?.version === 1
-        && scoring?.calibration === "original-residual-centering";
-    if ((!crossLevel && scoring?.population !== "combined") || !validScoring
-      || (!newClearing && (![10, 11].includes(tiers?.version ?? 0) || clearing?.methodVersion !== 2
-      || clearing.difficultyBasis !== "current-official-level"
-      || clearing.requiredClearCount !== 50
-      || !Array.isArray(clearing.ranks) || clearing.ranks.length !== 2
-      || clearing.ranks[0] !== 1 || clearing.ranks[1] !== 50))) {
-      throw new LocalAnalysisValidationError("The local combined scoring or clearing-skill method is incompatible.");
-    }
-    if ((scoringPayload.schemaVersion === LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION || (crossLevel && !newClearing))
-      && !hasValidOfficialTiers(scoringPayload, !crossLevel, !newClearing)) {
-      throw new LocalAnalysisValidationError("The local official tier source, calibration, or truncation policy is incompatible.");
-    }
-    if (!hasValidPumbilityMethod(payload)) {
-      throw new LocalAnalysisValidationError("The Pumbility aggregation method or component values are incompatible.");
-    }
+  const hybrid = payload.schemaVersion === HYBRID_INITIAL_SCHEMA;
+  const newClearing = payload.schemaVersion === LOCAL_CROSS_LEVEL_CLEARING_SCHEMA_VERSION || hybrid;
+  if (newClearing && !hasValidCrossLevelClearing(payload, hybrid)) {
+    throw new LocalAnalysisValidationError("The cross-level Clearing method, evidence, or calibration is incompatible.");
   }
-  const payloadMix = payload.mix;
-  if (payloadMix === undefined && expectedMix !== DEFAULT_MIX) {
-    throw new LocalAnalysisValidationError("The local aggregate has no Phoenix version metadata.");
+  const scoringPayload = newClearing ? { ...payload, schemaVersion: payload.summary.method.crossLevelClearing!.baseScoringSchemaVersion } : payload;
+  const scoring = payload.summary.method?.scoring as {
+    version?: number;
+    population?: string;
+    calibration?: string;
+    percentiles?: number[];
+    profileWeights?: number[];
+    percentileMethod?: string;
+    scoreUnit?: number;
+    referenceSmoothing?: number;
+    minimumReferencePlayers?: number;
+    minimumReferenceCharts?: number;
+    fullReferenceWeightCharts?: number;
+    folderCenter?: string;
+    difficultyDeltaScale?: number;
+    maxTwoGradeMoves?: number;
+    scaleStep?: number;
+    maximumScale?: number;
+    preferredCentralWidth?: number;
+    spreadQuantiles?: number[];
+    minimumSpreadCharts?: number;
+    minimumSpreadMedianPlayers?: number;
+    spreadReliabilityCharts?: number;
+    spreadReliabilityPlayers?: number;
+    neighborSmoothing?: number;
+    rarityThreshold?: number;
+    rarityPenalty?: number;
+  } | undefined;
+  const tiers = payload.summary.method?.tierMetrics as {
+    version?: number;
+    clearing?: { skillMethod?: {
+      methodVersion?: number;
+      difficultyBasis?: string;
+      ranks?: number[];
+      requiredClearCount?: number;
+    } };
+  } | undefined;
+  const clearing = tiers?.clearing?.skillMethod;
+  const crossLevel = scoringPayload.schemaVersion === LOCAL_CROSS_LEVEL_ANALYSIS_SCHEMA_VERSION;
+  const validScoring = hybrid ? hasValidHybridScoring(payload) : crossLevel ? hasValidCrossLevelScoring(payload) : scoring?.calibration === "folder-scaled-score-profile"
+    ? (scoringPayload.schemaVersion === LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION
+        || scoringPayload.schemaVersion === LOCAL_TIER_ANALYSIS_SCHEMA_VERSION
+        || scoringPayload.schemaVersion === LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION)
+      && ((scoring.version === 1
+        && JSON.stringify(scoring.percentiles) === "[0.1,0.25,0.5,0.75,0.9]"
+        && JSON.stringify(scoring.profileWeights) === "[1,1,1,1,2]")
+        || (scoring.version === 2
+          && JSON.stringify(scoring.percentiles) === "[0.5,0.75,0.9]"
+          && JSON.stringify(scoring.profileWeights) === "[1,1,2]"))
+      && scoring.percentileMethod === "linear interpolation" && scoring.scoreUnit === 10000
+      && scoring.referenceSmoothing === 4 && scoring.minimumReferencePlayers === 20
+      && scoring.minimumReferenceCharts === 5 && scoring.fullReferenceWeightCharts === 20
+      && scoring.folderCenter === "median-profile-match"
+      && scoring.scaleStep === 0.01 && scoring.maximumScale === 1
+      && scoring.preferredCentralWidth === 1.0 && JSON.stringify(scoring.spreadQuantiles) === "[0.1,0.9]"
+      && scoring.minimumSpreadCharts === 10 && scoring.minimumSpreadMedianPlayers === 10
+      && scoring.spreadReliabilityCharts === 30 && scoring.spreadReliabilityPlayers === 20
+      && scoring.neighborSmoothing === 0.05 && scoring.rarityThreshold === 10 && scoring.rarityPenalty === 0.05
+      && scoring.difficultyDeltaScale === undefined && scoring.maxTwoGradeMoves === undefined
+      && (payload.schemaVersion !== LOCAL_PERCENTILE_ANALYSIS_SCHEMA_VERSION
+        ? payload.summary.method.localExperiment === undefined
+        : payload.summary.method.localExperiment === "scoring-profile-level-scales")
+      && hasValidFolderScales(scoringPayload)
+    : scoringPayload.schemaVersion === LOCAL_TIER_ANALYSIS_SCHEMA_VERSION
+      && scoring?.version === 1
+      && scoring?.calibration === "original-residual-centering";
+  if ((!crossLevel && scoring?.population !== "phoenix2") || !validScoring
+    || (!newClearing && (![10, 11].includes(tiers?.version ?? 0) || clearing?.methodVersion !== 2
+    || clearing.difficultyBasis !== "current-official-level"
+    || clearing.requiredClearCount !== 50
+    || !Array.isArray(clearing.ranks) || clearing.ranks.length !== 2
+    || clearing.ranks[0] !== 1 || clearing.ranks[1] !== 50))) {
+    throw new LocalAnalysisValidationError("The local scoring or clearing-skill method is incompatible.");
   }
-  const expectedInfo = expectedMix === "combined" ? COMBINED_MIX : MIXES[expectedMix];
-  if (payloadMix !== undefined && (
-    !payloadMix
-    || typeof payloadMix !== "object"
-    || payloadMix.key !== expectedMix
-    || payloadMix.apiValue !== expectedInfo.apiValue
-    || payloadMix.label !== expectedInfo.label
-  )) {
-    throw new LocalAnalysisValidationError(
-      `The local aggregate does not contain ${expectedInfo.label} data.`,
-    );
+  if ((scoringPayload.schemaVersion === LOCAL_OFFICIAL_ANALYSIS_SCHEMA_VERSION || (crossLevel && !newClearing))
+    && !hasValidOfficialTiers(scoringPayload, !crossLevel, !newClearing)) {
+    throw new LocalAnalysisValidationError("The local official tier source, calibration, or truncation policy is incompatible.");
   }
-  if (containsForbiddenKey(payload)) {
-    throw new LocalAnalysisValidationError("The local aggregate contains private player fields.");
+  if (!hasValidPumbilityMethod(payload)) {
+    throw new LocalAnalysisValidationError("The Pumbility aggregation method or component values are incompatible.");
   }
-  return {
-    ...payload,
-    mix: payloadMix || MIXES[DEFAULT_MIX],
-  } as AnalysisPayload;
+  return payload;
 }
 
-export async function readLocalAnalysisPayload(
-  mixOrResultsPath: MixKey | string = DEFAULT_MIX,
-  explicitResultsPath?: string,
-): Promise<AnalysisPayload> {
-  const mix = isMixKey(mixOrResultsPath) ? mixOrResultsPath : DEFAULT_MIX;
-  const resultsPath = explicitResultsPath
-    ?? (isMixKey(mixOrResultsPath) ? localResultsPath(mix) : mixOrResultsPath);
+export async function readLocalAnalysisPayload(resultsPath = DEFAULT_LOCAL_RESULTS_PATH): Promise<AnalysisPayload> {
   let raw: string;
   try {
     raw = await readFile(resultsPath, "utf8");
   } catch (error) {
-    if (
-      (error as NodeJS.ErrnoException).code === "ENOENT"
-      && mix === DEFAULT_MIX
-      && explicitResultsPath === undefined
-      && isMixKey(mixOrResultsPath)
-    ) {
-      try {
-        raw = await readFile(LEGACY_LOCAL_RESULTS_PATH, "utf8");
-      } catch (legacyError) {
-        if ((legacyError as NodeJS.ErrnoException).code === "ENOENT") {
-          throw new LocalAnalysisNotFoundError("No local analysis has been generated yet.");
-        }
-        throw legacyError;
-      }
-    } else if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new LocalAnalysisNotFoundError("No local analysis has been generated yet.");
-    } else {
-      throw error;
     }
+    throw error;
   }
   if (SECRET_PATTERN.test(raw)) {
     throw new LocalAnalysisValidationError("The local aggregate contains a credential-shaped value.");
   }
   try {
-    return enrichBpmPayload(validateLocalAnalysisPayload(JSON.parse(raw), mix), mix);
+    return enrichBpmPayload(validateLocalAnalysisPayload(JSON.parse(raw)));
   } catch (error) {
     if (error instanceof LocalAnalysisValidationError) throw error;
     throw new LocalAnalysisValidationError("The local analysis file is not valid JSON.");
   }
 }
 
-async function readValidatedCombinedAnalysisPayload(resultsPath: string): Promise<AnalysisPayload> {
+async function readValidatedTierPayload(resultsPath: string): Promise<AnalysisPayload> {
   let raw: string;
   try {
     raw = await readFile(resultsPath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new LocalAnalysisNotFoundError(
-        "No local combined tier list has been generated yet.",
+        "No local Phoenix 2 tier list has been generated yet.",
       );
     }
     throw error;
   }
   if (SECRET_PATTERN.test(raw)) {
     throw new LocalAnalysisValidationError(
-      "The local combined aggregate contains a credential-shaped value.",
+      "The local tier aggregate contains a credential-shaped value.",
     );
   }
   try {
-    return enrichBpmPayload(validateLocalAnalysisPayload(JSON.parse(raw), "combined"), "combined");
+    return enrichBpmPayload(validateLocalTierPayload(JSON.parse(raw)));
   } catch (error) {
     if (error instanceof LocalAnalysisValidationError) throw error;
     throw new LocalAnalysisValidationError(
-      "The local combined analysis file is not valid JSON.",
+      "The local tier file is not valid JSON.",
     );
   }
 }
 
-const readCachedCombinedAnalysis = cachedFileReader(readValidatedCombinedAnalysisPayload);
+const readCachedTiers = cachedFileReader(readValidatedTierPayload);
 
-export async function readLocalCombinedAnalysisPayload(): Promise<AnalysisPayload> {
+export async function readLocalTierPayload(): Promise<AnalysisPayload> {
   try {
-    return await readCachedCombinedAnalysis(localCombinedResultsPath());
+    return await readCachedTiers(localTierResultsPath());
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new LocalAnalysisNotFoundError("No local combined tier list exists. Run npm run analyze:recommendations.");
+      throw new LocalAnalysisNotFoundError("No local Phoenix 2 tier list exists. Run npm run analyze:recommendations.");
     }
     throw error;
   }

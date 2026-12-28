@@ -1,7 +1,5 @@
-"""Private, pinned official Scoring evidence; independent of Clearing snapshots.
-
-Captures retain game tags for deterministic identity resolution. Never publish a
-capture or a loaded manifest: only aggregate merge/model outputs are public.
+"""Private, pinned Phoenix 2 leaderboards. Display tags stay private to the
+capture and never participate in player matching or rating calculations.
 """
 from __future__ import annotations
 
@@ -17,18 +15,17 @@ from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlencode
 from uuid import UUID
 
-SCORING_SOURCE_SCHEMA_VERSION = 1
-SCORING_MERGE_POLICY = "full-tag-bidirectional-raw-max-v1"
+SCORING_SOURCE_SCHEMA_VERSION = 2
+SCORING_IDENTITY_POLICY = "phoenix2-player-id-raw-max-v1"
 SCORING_METHOD_VERSION = "official-cross-level-raw-v1"
 SCORING_CALIBRATION_VERSION = "median-exponential-segments-v1"
-MIXES = ("Phoenix", "Phoenix2")
-BOARD_CAPS = {"Phoenix": 100, "Phoenix2": 300}
+MIXES = ("Phoenix2",)
+BOARD_CAP = 300
 SOURCE = "piuscores-official"
 DEFAULT_OFFICIAL_SCORING_MANIFEST_PATH = (
-    Path(__file__).resolve().parent / ".local-data/piu-scores/official/scoring/manifest.json"
+    Path(__file__).resolve().parent / ".local-data/piu-scores/official/scoring/phoenix2/manifest.json"
 )
-_STATES = {"available", "empty", "absent-from-catalog", "not-mirrored", "not-captured"}
-PHOENIX_ARCHIVE_NAME = "phoenix-static.json"
+_STATES = {"available", "empty", "not-mirrored"}
 
 
 def _json_bytes(value: Any) -> bytes:
@@ -117,11 +114,6 @@ def _state(cid: str, mix: str, status: str, fetched_at: str) -> dict[str, Any]:
             "possiblyTruncated": False, "entries": []}
 
 
-def _board_values(board: Mapping[str, Any]) -> dict[str, Any]:
-    """Exact captured values; a new probe time is only a check envelope."""
-    return {key: value for key, value in board.items() if key != "fetchedAtUtc"}
-
-
 def normalize_scoring_board(cid: str, mix: str, payload: Mapping[str, Any], fetched_at: str) -> dict[str, Any]:
     if mix not in MIXES or not isinstance(payload, Mapping) or not isinstance(payload.get("data"), list):
         raise ValueError("Invalid official scoring board payload.")
@@ -145,7 +137,7 @@ def normalize_scoring_board(cid: str, mix: str, payload: Mapping[str, Any], fetc
     result.update(asOf=payload["asOf"], entries=entries, rawRowCount=len(entries),
                   maxRank=max((r["place"] for r in entries), default=0),
                   cutoffScore=min((r["score"] for r in entries), default=None))
-    result["possiblyTruncated"] = result["rawRowCount"] >= BOARD_CAPS[mix] or result["maxRank"] >= BOARD_CAPS[mix]
+    result["possiblyTruncated"] = result["rawRowCount"] >= BOARD_CAP or result["maxRank"] >= BOARD_CAP
     return result
 
 
@@ -169,13 +161,8 @@ def _validate_capture(capture: Mapping[str, Any], current: Mapping[str, Any], *,
         if not isinstance(board, Mapping) or board.get("chartId") != cid or board.get("mix") != mix or board.get("status") not in _STATES:
             raise ValueError("Invalid official scoring board state.")
         _timestamp(board.get("fetchedAtUtc"))
-        present = cid in catalog
-        if present and catalog[cid].get("type") != current[cid].get("type"):
-            raise ValueError("Official scoring chart mode changed across catalogs.")
-        if (board["status"] == "absent-from-catalog") != (not present):
-            raise ValueError("Official scoring board catalog membership is inconsistent.")
-        if board["status"] == "not-captured" and mix != "Phoenix":
-            raise ValueError("Only frozen Phoenix evidence may be outside captured scope.")
+        if cid not in catalog or catalog[cid] != current[cid]:
+            raise ValueError("Official scoring chart differs from the current catalog.")
         if board["status"] in ("available", "empty"):
             if board.get("asOf") != capture["asOf"]:
                 raise ValueError("Official scoring capture mixes source dates.")
@@ -205,64 +192,11 @@ def _capture_object(mix: str, catalog: list, current: Mapping[str, Any], boards:
             "asOf": as_of, "fetchedAtUtc": fetched_at, "boards": boards}
 
 
-def validate_phoenix_archive(archive: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate the private, permanent original source independently of today's scope."""
-    if not isinstance(archive, Mapping) or archive.get("schemaVersion") != 1:
-        raise ValueError("Invalid frozen Phoenix archive.")
-    capture = archive.get("capture")
-    if (not isinstance(capture, Mapping) or capture.get("mix") != "Phoenix"
-            or archive.get("sha256") != _sha(capture)):
-        raise ValueError("Frozen Phoenix archive content hash differs.")
-    ids = capture.get("targetChartIds")
-    if not isinstance(ids, list) or ids != sorted({_uuid(cid) for cid in ids}):
-        raise ValueError("Invalid frozen Phoenix archive scope.")
-    catalog = _catalog(capture.get("catalog"), "Phoenix")
-    return _validate_capture(capture, {cid: catalog.get(cid, {}) for cid in ids})
-
-
-def _freeze_phoenix(path: Path, capture: Mapping[str, Any]) -> dict[str, Any]:
-    archive = {"schemaVersion": 1, "sha256": _sha(capture), "capture": dict(capture)}
-    validated = validate_phoenix_archive(archive)
-    _atomic_json(path.parent / PHOENIX_ARCHIVE_NAME, archive)
-    return validated
-
-
-def frozen_phoenix_source(path: Path) -> dict[str, Any] | None:
-    """Adopt a complete existing capture once; never probe or replace an archive."""
-    path = Path(path)
-    archive_path = path.parent / PHOENIX_ARCHIVE_NAME
-    if archive_path.exists():
-        return validate_phoenix_archive(json.loads(archive_path.read_bytes()))
-    if path.exists():
-        return _freeze_phoenix(path, load_official_scoring_manifest(path)["_captures"]["Phoenix"])
-    return None
-
-
-def fetch_official_scoring_catalogs(client: Any, path: Path) -> dict[str, list]:
-    frozen = frozen_phoenix_source(path)
-    return {
-        "Phoenix": frozen["catalog"] if frozen is not None else client.fetch_page_collection("api/v2/charts?mix=Phoenix&limit=500"),
-        "Phoenix2": client.fetch_page_collection("api/v2/charts?mix=Phoenix2&limit=500"),
-    }
-
-
-def _project_frozen_phoenix(frozen: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
-    if frozen["targetChartIds"] == sorted(current):
-        return _validate_capture(frozen, current)
-    catalog = _catalog(frozen["catalog"], "Phoenix")
-    boards = {cid: frozen["boards"].get(cid) or _state(
-        cid, "Phoenix", "not-captured" if cid in catalog else "absent-from-catalog", frozen["fetchedAtUtc"])
-        for cid in current}
-    projected = {**frozen, "targetChartIds": sorted(current), "boards": boards,
-                 "frozenSourceSha256": _sha(frozen)}
-    return _validate_capture(projected, current)
-
-
 def publish_official_scoring_manifest(captures: Mapping[str, Mapping[str, Any]], path: Path = DEFAULT_OFFICIAL_SCORING_MANIFEST_PATH) -> dict[str, Any]:
     """Publish private content-addressed evidence, then atomically replace its pointer."""
     path = Path(path)
     if set(captures) != set(MIXES):
-        raise ValueError("Both official scoring mixes are required.")
+        raise ValueError("Exactly one Phoenix2 scoring capture is required.")
     current = scoring_target_charts(captures["Phoenix2"]["catalog"])
     refs = {}
     for mix in MIXES:
@@ -273,7 +207,7 @@ def publish_official_scoring_manifest(captures: Mapping[str, Mapping[str, Any]],
         refs[mix] = {"path": relative, "sha256": digest, "catalogSha256": cap["catalogSha256"],
                      "asOf": cap["asOf"], "fetchedAtUtc": cap["fetchedAtUtc"]}
     manifest = {"schemaVersion": SCORING_SOURCE_SCHEMA_VERSION, "source": SOURCE,
-                "mergePolicyVersion": SCORING_MERGE_POLICY, "scoringMethodVersion": SCORING_METHOD_VERSION,
+                "identityPolicyVersion": SCORING_IDENTITY_POLICY, "scoringMethodVersion": SCORING_METHOD_VERSION,
                 "calibrationVersion": SCORING_CALIBRATION_VERSION,
                 "scope": {"modes": ["Single", "Double"], "minimumCurrentLevel": 20}, "captures": refs}
     _atomic_json(path, manifest)
@@ -297,6 +231,10 @@ def load_official_scoring_manifest(path: Path = DEFAULT_OFFICIAL_SCORING_MANIFES
     return hydrate_official_scoring_manifest(manifest, loader, current_charts)
 
 
+def fetch_official_scoring_catalogs(client: Any) -> dict[str, list]:
+    return {"Phoenix2": client.fetch_page_collection("api/v2/charts?mix=Phoenix2&limit=500")}
+
+
 def refresh_hosted_official_scoring_sources(client: Any, store: Any, *, max_boards: int = 100,
                                            force: bool = False, refresh_id: str | None = None) -> dict[str, Any]:
     """Capture live official boards inside the protected hosted environment.
@@ -304,12 +242,11 @@ def refresh_hosted_official_scoring_sources(client: Any, store: Any, *, max_boar
     Write immutable captures before advancing the private manifest. A failed
     fetch or storage validation leaves the last complete manifest available.
     """
-    from pumbility_contract import official_scoring_manifest_path, phoenix_scoring_archive_path
+    from pumbility_contract import official_scoring_manifest_path
 
     key = official_scoring_manifest_path()
     prefix = key.rsplit("/", 1)[0]
     pending_key = f"{prefix}/refresh-pending.json"
-    archive_key = phoenix_scoring_archive_path()
     descriptor_key = None if refresh_id is None else f"{prefix}/refreshes/{_sha(refresh_id)}.json"
     descriptor = store.get_json(descriptor_key) if descriptor_key else None
     if descriptor is not None and (
@@ -339,22 +276,6 @@ def refresh_hosted_official_scoring_sources(client: Any, store: Any, *, max_boar
                 previous, lambda relative: store.get_json(f"{prefix}/{relative}"),
             )
             publish_official_scoring_manifest(loaded["_captures"], path)
-        archive = store.get_json(archive_key)
-        if archive is not None:
-            validate_phoenix_archive(archive)
-            _atomic_json(path.parent / PHOENIX_ARCHIVE_NAME, archive)
-        def persist_archive():
-            nonlocal archive
-            # Existing archives are never overwritten, including partial/restart paths.
-            local_archive = path.parent / PHOENIX_ARCHIVE_NAME
-            if archive is None and local_archive.exists():
-                payload = json.loads(local_archive.read_bytes())
-                validate_phoenix_archive(payload)
-                store.put_json(archive_key, payload)
-                archive = payload
-        # Adopt the complete published Phoenix capture before any upstream call.
-        frozen_phoenix_source(path)
-        persist_archive()
         saved_pending = store.get_json(pending_key) or {}
         # Legacy callers retain their pending contract. Owning jobs never adopt
         # another refresh's partial observations or retry-completion markers.
@@ -366,7 +287,7 @@ def refresh_hosted_official_scoring_sources(client: Any, store: Any, *, max_boar
         for mix in MIXES:
             if mix in pending:
                 _atomic_json(path.parent / f"{mix}.pending.json", pending[mix])
-        catalogs = descriptor["catalogs"] if descriptor is not None else fetch_official_scoring_catalogs(client, path)
+        catalogs = descriptor["catalogs"] if descriptor is not None else fetch_official_scoring_catalogs(client)
         for mix in MIXES:
             _catalog(catalogs[mix], mix)
         if descriptor_key and descriptor is None:
@@ -390,8 +311,6 @@ def refresh_hosted_official_scoring_sources(client: Any, store: Any, *, max_boar
                         "asOf": cap["asOf"], "catalogSha256": cap["catalogSha256"],
                         "targetChartIds": cap["targetChartIds"], "completed": len(cap["boards"]),
                     } for mix, cap in pending.items()})}
-        finally:
-            persist_archive()
         manifest = {k: v for k, v in loaded.items() if not k.startswith("_")}
         for mix, ref in manifest["captures"].items():
             if previous is None or previous["captures"][mix] != ref:
@@ -412,11 +331,11 @@ def hydrate_official_scoring_manifest(manifest: Mapping[str, Any], loader: Calla
                                       current_charts: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Validate a persisted manifest using a private blob/disk JSON loader.
 
-    ``loader`` receives a relative reference such as ``captures/Phoenix-<sha>.json``.
+    ``loader`` receives a relative reference such as ``captures/Phoenix2-<sha>.json``.
     The caller resolves it under that manifest's private directory/key prefix.
     """
     if (not isinstance(manifest, dict) or manifest.get("schemaVersion") != SCORING_SOURCE_SCHEMA_VERSION
-            or manifest.get("source") != SOURCE or manifest.get("mergePolicyVersion") != SCORING_MERGE_POLICY
+            or manifest.get("source") != SOURCE or manifest.get("identityPolicyVersion") != SCORING_IDENTITY_POLICY
             or manifest.get("scoringMethodVersion") != SCORING_METHOD_VERSION
             or manifest.get("calibrationVersion") != SCORING_CALIBRATION_VERSION
             or manifest.get("scope") != {"modes": ["Single", "Double"], "minimumCurrentLevel": 20}
@@ -457,17 +376,11 @@ def import_research_scoring_sources(directory: Path, path: Path = DEFAULT_OFFICI
     current = scoring_target_charts(catalogs["Phoenix2"])
     captures = {}
     for mix in MIXES:
-        source_catalog = _catalog(catalogs[mix], mix)
         boards = {}
         dates = set()
         latest = datetime.fromtimestamp((directory / f"{mix}-catalog.json").stat().st_mtime, timezone.utc)
         for cid in current:
             board_path = directory / mix / f"{cid}.json"
-            if cid not in source_catalog:
-                if board_path.exists():
-                    raise ValueError("Research capture has a board absent from its source catalog.")
-                boards[cid] = _state(cid, mix, "absent-from-catalog", _iso(latest))
-                continue
             # Missing files and invalid rows abort before touching the current manifest.
             saved = json.loads(board_path.read_text(encoding="utf-8"))
             fetched = datetime.fromtimestamp(board_path.stat().st_mtime, timezone.utc)
@@ -496,36 +409,31 @@ def import_research_scoring_sources(directory: Path, path: Path = DEFAULT_OFFICI
     return publish_official_scoring_manifest(captures, path)
 
 
+def _board_values(board: Mapping[str, Any]) -> dict[str, Any]:
+    """Exact captured values; a new probe time is only a check envelope."""
+    return {key: value for key, value in board.items() if key != "fetchedAtUtc"}
+
+
 def capture_official_scoring_sources(client: Any, catalogs: Mapping[str, list], path: Path = DEFAULT_OFFICIAL_SCORING_MANIFEST_PATH,
                                      *, restart: bool = False, now: Callable[[], datetime] = _utc_now,
                                      progress: Callable[[str, int, int], None] | None = None,
                                      checkpoint_interval: int = 1, reuse_complete: bool = True) -> dict[str, Any]:
-    """Freeze Phoenix once; probe/resume only the live Phoenix2 snapshot thereafter.
-
-    Restart discards partial live work but cannot bypass the permanent archive.
-    Failed fetches never become empty boards or replace the complete manifest.
-    """
+    """Resume a Phoenix 2 capture after probing the live official source date."""
+    if set(catalogs) != set(MIXES):
+        raise ValueError("Exactly one Phoenix2 chart catalog is required.")
     path = Path(path)
     current = scoring_target_charts(catalogs["Phoenix2"])
     if not current:
         raise ValueError("No eligible official scoring charts.")
-    frozen = frozen_phoenix_source(path)
     complete = load_official_scoring_manifest(path)["_captures"] if path.exists() and not restart and reuse_complete else {}
     captures = {}
     for mix in MIXES:
-        if mix == "Phoenix" and frozen is not None:
-            captures[mix] = _project_frozen_phoenix(frozen, current)
-            _atomic_json(path.parent / f"{mix}.pending.json", captures[mix])
-            if progress:
-                progress(mix, len(current), len(current))
-            continue
-        source_catalog = _catalog(catalogs[mix], mix)
         pending_path = path.parent / f"{mix}.pending.json"
         prior = None
         prior_complete = False
         if not restart and pending_path.exists():
             candidate = json.loads(pending_path.read_text(encoding="utf-8"))
-            if candidate.get("catalogSha256") == _sha(catalogs[mix]) and candidate.get("targetChartIds") == sorted(current):
+            if candidate.get("mix") == mix and candidate.get("schemaVersion") == SCORING_SOURCE_SCHEMA_VERSION and candidate.get("catalogSha256") == _sha(catalogs[mix]) and candidate.get("targetChartIds") == sorted(current):
                 prior = _validate_capture(candidate, current, complete=False)
         if prior is None and mix in complete:
             candidate = complete[mix]
@@ -545,9 +453,6 @@ def capture_official_scoring_sources(client: Any, catalogs: Mapping[str, list], 
             if probe is not None:
                 chart_ids = [probe] + [cid for cid in chart_ids if cid != probe]
         for cid in chart_ids:
-            if cid not in source_catalog:
-                boards[cid] = _state(cid, mix, "absent-from-catalog", _iso(now()))
-                continue
             if (as_of is not None and prior and cid in prior["boards"]
                     and (not prior_complete or prior["boards"][cid]["status"] == "available")):
                 board = prior["boards"][cid]
@@ -603,8 +508,6 @@ def capture_official_scoring_sources(client: Any, catalogs: Mapping[str, list], 
             # A successful check does not make historical evidence newly fetched.
             captures[mix] = prior
         _validate_capture(captures[mix], current)
-        if mix == "Phoenix":
-            _freeze_phoenix(path, captures[mix])
     loaded = publish_official_scoring_manifest(captures, path)
     for mix in MIXES:
         (path.parent / f"{mix}.pending.json").unlink(missing_ok=True)

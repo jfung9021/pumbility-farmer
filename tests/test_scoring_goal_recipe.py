@@ -44,8 +44,8 @@ class GoalRecipeTests(unittest.TestCase):
         expected = {goal: (_goal_recipe(goal), _goal_index_path(inputs, goal))
                     for goal in ("ss", "ssplus")}
         with self.changed_source("official_score_merge.py",
-                b'score = max(r["score"] for r in records)',
-                b'score = min(r["score"] for r in records)'):
+                b'best[key] = max(best.get(key, 0), row["score"])',
+                b'best[key] = min(best.get(key, 0), row["score"])'):
             for goal, (recipe, path) in expected.items():
                 with self.subTest(goal=goal):
                     self.assertNotEqual(_goal_recipe(goal), recipe)

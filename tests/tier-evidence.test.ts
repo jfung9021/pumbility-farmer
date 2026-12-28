@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { demoPayloads } from "../lib/demo-data.ts";
+import { demoPayload } from "../lib/demo-data.ts";
 import { compactTierPayload } from "../lib/tier-browser-payload.ts";
 import { projectScoringGoal, scoringTargetForGoal } from "../lib/scoring-variants.ts";
 import { clearingMinimumScoreRecords, clearingRecordCount, hasLimitedTierData, scoringRecordCount, tierDataWarning, tierSupportLabel } from "../lib/tier-metrics.ts";
 import type { AnalysisPayload, ChartResult, ScoringVariant } from "../lib/types";
 
 function chart(): ChartResult {
-  const row = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const row = structuredClone(demoPayload.singles[0]);
   row.nContributors = 10;
   Object.assign(row.tierMetrics!.clearing, { selectedCount: 10, ratedClearCount: 10, clearCount: 10, evidenceStatus: "Published" });
   return row;
@@ -112,7 +112,7 @@ test("compact and detail payloads choose identical boundary support for each sel
     row.scoringVariants = { general: target(row, 10), ss: { ...target(row, count, true), scoringTarget: 980000 },
       ssplus: { ...target(row, count, true), scoringTarget: 985000 },
       sss: { ...target(row, count, true), scoringTarget: 990000 }, sssplus: target(row, count, true) };
-    const payload = { ...structuredClone(demoPayloads.phoenix2), singles: [row], doubles: [], coop: [] };
+    const payload = { ...structuredClone(demoPayload), singles: [row], doubles: [], coop: [] };
     const compact = compactTierPayload(payload);
     for (const goal of ["ss", "ssplus", "sss", "sssplus"] as const) {
       const full = projectScoringGoal(row, goal);
@@ -133,14 +133,14 @@ test("unrated and missing counts never imply high support", () => {
   row.estimatedDifficulty = null; row.evidenceStatus = "Unrated"; row.nContributors = 0;
   assert.match(tierDataWarning(row, "scoring")!, /0 unique player observations/);
   assert.match(tierDataWarning(row, "scoring")!, /No rating is available/);
-  Object.assign(row.tierMetrics!.clearing, { method: "official-d26-clearer-ability-combined-v2", ratedClearCount: 9 });
+  Object.assign(row.tierMetrics!.clearing, { method: "official-d26-clearer-ability-v1", ratedClearCount: 9 });
   assert.equal(hasLimitedTierData(row, "clearing"), true);
   row.tierMetrics!.clearing.ratedClearCount = 10;
   assert.equal(hasLimitedTierData(row, "clearing"), false);
 });
 
 test("record requirement copy follows the published 100 or legacy 200 threshold", () => {
-  const payload = structuredClone(demoPayloads.phoenix2);
+  const payload = structuredClone(demoPayload);
   const metadata = { skillMethod: { version: 2, minimumScoreRecords: 100 } };
   payload.summary.method.crossLevelClearing = metadata as AnalysisPayload["summary"]["method"]["crossLevelClearing"];
   assert.equal(clearingMinimumScoreRecords(payload), 100);

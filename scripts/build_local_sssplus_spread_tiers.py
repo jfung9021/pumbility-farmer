@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from official_score_merge import merge_official_scores
+from official_score_merge import project_official_scores
 from official_scoring_sources import load_official_scoring_manifest
 from sss_scoring import MODES, payload_sha256
 from sssplus_rare_continuous import build_rare_adjustments
@@ -27,16 +27,16 @@ def _write(path: Path, value: object) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/sssplus-median-v3/web_results.json")
-    parser.add_argument("--manifest", type=Path, default=ROOT / ".local-data/piu-scores/official/scoring/manifest.json")
+    parser.add_argument("--base", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/sssplus-median-v3/web_results.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / ".local-data/piu-scores/official/scoring/phoenix2/manifest.json")
     parser.add_argument("--fits", type=Path, default=ROOT / ".local-data/sssplus-experiment")
-    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/combined/experiments/sssplus-spread/web_results.json")
+    parser.add_argument("--output", type=Path, default=ROOT / ".local-data/piu-scores/phoenix2/tiers/experiments/sssplus-spread/web_results.json")
     parser.add_argument("--private-output", type=Path, default=ROOT / ".local-data/sssplus-spread-experiment")
     parser.add_argument("--reuse-adjustments", action="store_true", help="Reuse only a private adjustment cache with matching pinned inputs.")
     parser.add_argument("--rare-adjustments", type=Path, help="Reuse an explicitly pinned adjustment artifact after its point fits were replayed separately.")
     args = parser.parse_args()
     base = json.loads(args.base.read_text(encoding="utf-8"))
-    merged = merge_official_scores(load_official_scoring_manifest(args.manifest))
+    merged = project_official_scores(load_official_scoring_manifest(args.manifest))
     if base["summary"]["method"]["sssplusScoring"].get("officialManifestSha256") != merged["manifestSha256"]:
         raise ValueError("Spread must reuse the baseline's pinned official manifest.")
     fits, boards, input_hashes = {}, {}, {"base": payload_sha256(base), "manifest": merged["manifestSha256"]}

@@ -54,38 +54,23 @@ class TargetFitCacheTests(unittest.TestCase):
             return [float((mean - 980000) / 20000)] * len(entries)
 
         kwargs = dict(bootstrap_samples=200, seed=20261018, general_predictor=predictor)
-        expected = model.fit_target_model(self.boards, source_boards={"one": self.boards}, **kwargs)
+        expected = model.fit_target_model(self.boards, **kwargs)
         actual = cache.load_or_fit_target(self.store, self.boards,
-                                         source_boards={"one": self.boards}, **kwargs)
+                                         **kwargs)
         self.assertEqual(actual, expected)
         self.assertEqual(actual["diagnostics"]["bootstrap"]["completed"], 200)
         self.assertEqual(actual["diagnostics"]["bootstrap"]["failed"], 0)
         changed = {cid: {player: value + 1 for player, value in board.items()}
                    for cid, board in self.boards.items()}
-        fresh = model.fit_target_model(changed, source_boards={"one": changed}, **kwargs)
+        fresh = model.fit_target_model(changed, **kwargs)
         with patch.object(model, "fit_target_model", side_effect=AssertionError("Main fit repeated")), \
              patch.object(model, "_fit", side_effect=AssertionError("Source fit repeated")):
-            reused = cache.load_or_fit_target(self.store, changed, source_boards={"one": changed}, **kwargs)
+            reused = cache.load_or_fit_target(self.store, changed, **kwargs)
         self.assertEqual(reused, fresh)
         self.assertNotEqual(reused["diagnostics"]["validation"]["generalTargetBenchmark"],
                             actual["diagnostics"]["validation"]["generalTargetBenchmark"])
         self.assertEqual(calls[-1], calls[-2])
         self.assertEqual(set(reused), {"charts", "policy", "diagnostics"})
-
-    def test_source_only_change_does_not_repeat_main_or_bootstrap(self):
-        kwargs = dict(bootstrap_samples=12, regularization_grid=(.05,))
-        original = cache.load_or_fit_target(self.store, self.boards,
-                                           source_boards={"one": self.boards}, **kwargs)
-        source = copy.deepcopy(self.boards)
-        source["0"]["0"] = 1000000 if source["0"]["0"] < 990000 else 980000
-        expected = model.fit_target_model(self.boards, source_boards={"one": source}, **kwargs)
-        with patch.object(model, "fit_target_model", side_effect=AssertionError("Main fit repeated")), \
-             patch.object(model, "_fit", wraps=model._fit) as point_fit:
-            actual = cache.load_or_fit_target(self.store, self.boards,
-                                             source_boards={"one": source}, **kwargs)
-        self.assertEqual(actual, expected)
-        self.assertEqual(point_fit.call_count, 1)
-        self.assertEqual(actual["diagnostics"]["bootstrap"], original["diagnostics"]["bootstrap"])
 
     def test_changed_binary_graph_policy_and_runtime_identity_never_reuse_samples(self):
         kwargs = dict(bootstrap_samples=0, regularization_grid=(.05,))
@@ -173,24 +158,12 @@ class TargetFitCacheTests(unittest.TestCase):
                     self.assertEqual(rebuild.call_count, 1)
                 self.assertEqual(actual, expected)
 
-    def test_corrupt_optional_source_component_rebuilds_without_main_refit(self):
-        kwargs = dict(bootstrap_samples=0, source_boards={"one": self.boards})
-        expected = cache.load_or_fit_target(self.store, self.boards, **kwargs)
-        path = next(path for path in self.store.values if "/source/" in path)
-        self.store.values[path] = json.dumps({"version": 1})
-        with patch.object(model, "fit_target_model", side_effect=AssertionError("Main fit repeated")), \
-             patch.object(model, "refresh_source_sensitivity", wraps=model.refresh_source_sensitivity) as rebuild:
-            actual = cache.load_or_fit_target(self.store, self.boards, **kwargs)
-            self.assertEqual(rebuild.call_count, 1)
-        self.assertEqual(actual, expected)
-
     def test_store_read_errors_propagate_and_empty_legacy_outputs_match(self):
         with patch.object(self.store, "get_json", side_effect=OSError("Store unavailable")):
             with self.assertRaisesRegex(OSError, "Store unavailable"):
                 cache.load_or_fit_target(self.store, self.boards)
         empty = {"empty": {"one-off": 985000}}
-        kwargs = dict(source_boards={"source": empty},
-                      general_predictor=lambda b, e: self.fail("No eligible holdout"))
+        kwargs = dict(general_predictor=lambda b, e: self.fail("No eligible holdout"))
         self.assertEqual(cache.load_or_fit_target(self.store, empty, **kwargs),
                          model.fit_target_model(empty, **kwargs))
 

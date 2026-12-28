@@ -6,7 +6,7 @@ import {
   LocalAnalysisNotFoundError,
   LocalAnalysisValidationError,
   localAnalysisEnabled,
-  readLocalCombinedAnalysisPayload,
+  readLocalTierPayload,
 } from "../../../lib/local-analysis";
 
 
@@ -25,14 +25,14 @@ export async function GET(request: NextRequest) {
     );
   }
   try {
-    const payload = await readLocalCombinedAnalysisPayload();
+    const payload = await readLocalTierPayload();
     return new Response(tierBrowserJson(selectBpmPayload(payload, bpmPolicy)), {
       headers: { "Cache-Control": "no-store, max-age=0", "Content-Type": "application/json; charset=utf-8" },
     });
   } catch (error) {
     if (error instanceof LocalAnalysisNotFoundError) {
       return NextResponse.json(
-        { error: "No local combined tier list exists. Run npm run analyze:recommendations." },
+        { error: "No local Phoenix 2 tier list exists. Run npm run analyze:recommendations." },
         { status: 404, headers: { "Cache-Control": "no-store" } },
       );
     }
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: "The local combined tier list could not be read." },
+      { error: "The local Phoenix 2 tier list could not be read." },
       { status: 500, headers: { "Cache-Control": "no-store" } },
     );
   }

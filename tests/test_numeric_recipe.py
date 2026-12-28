@@ -22,31 +22,6 @@ from tests.test_target_fit_cache import boards_fixture, JsonStore
 from tests.test_production_tiers import context_fixture, fit_for
 
 
-def f395_source_bytes():
-    return {name: subprocess.check_output(["git", "show", "f395b6d:" + name])
-            for name in ("sss_scoring_model.py", "official_player_scoring.py",
-                         "scoring_targets.py", "target_fit_cache.py")}
-
-
-def original_f395_keys(sources):
-    # Reconstruct the old producers independently of the migration helpers.
-    # The outer producer hashed raw files; the component producer normalized LF.
-    outer = tiers.digest({"sources": {name: hashlib.sha256(value).hexdigest()
-                                    for name, value in sources.items()},
-        "libraries": {name: metadata.version(name) for name in ("numpy", "scipy", "pandas")},
-        "python": list(sys.version_info[:3])})
-    component = tiers.digest({"model": hashlib.sha256(
-        sources["sss_scoring_model.py"].replace(b"\r\n", b"\n")).hexdigest(),
-        "cache": hashlib.sha256(sources["target_fit_cache.py"].replace(b"\r\n", b"\n")).hexdigest(),
-        "numpy": metadata.version("numpy"), "scipy": metadata.version("scipy")})
-    return outer, component
-
-
-def known_windows_sources(sources):
-    return {name: (value.replace(b"\n", b"\r\n") if name != "target_fit_cache.py" else value)
-            for name, value in sources.items()}
-
-
 class BatchCheckpoint:
     def __init__(self, fail_at=None):
         self.value = None
@@ -75,39 +50,14 @@ class NumericRecipeTests(unittest.TestCase):
             self.assertEqual(tiers.model_code_identity(), baseline)
         with patch.object(recipes, "source_recipe", return_value="changed-math"):
             self.assertNotEqual(tiers.model_code_identity(), baseline)
-            self.assertIsNone(recipes.legacy_outer_identity())
-            self.assertEqual(recipes.legacy_outer_identities(), ())
-            self.assertIsNone(recipes.legacy_component_code())
 
-    def test_legacy_keys_match_original_git_and_known_windows_producers(self):
-        sources = f395_source_bytes()
-        git_outer, component = original_f395_keys(sources)
-        windows_outer, windows_component = original_f395_keys(known_windows_sources(sources))
-        self.assertEqual(recipes.F395_SOURCES, {name: hashlib.sha256(value).hexdigest()
-                                             for name, value in sources.items()})
-        self.assertEqual(recipes.F395_WINDOWS_SOURCES,
-                         {name: hashlib.sha256(value).hexdigest()
-                          for name, value in known_windows_sources(sources).items()})
-        self.assertEqual(recipes.legacy_outer_identity(), git_outer)
-        self.assertEqual(recipes.legacy_outer_identities(), (git_outer, windows_outer))
-        self.assertEqual(recipes.legacy_component_code(), component)
-        self.assertEqual(windows_component, component)
-        self.assertNotEqual(git_outer, windows_outer)
-
-    def test_f395_uninterrupted_and_interrupted_200_bootstrap_are_exact(self):
-        # The named producer is the sole migration allowlist entry; compare its
-        # original algorithm directly rather than updating numerical fixtures.
-        source = subprocess.check_output(["git", "show", "f395b6d:sss_scoring_model.py"])
-        original = types.ModuleType("f395_target_reference")
-        exec(compile(source, "f395_target_reference.py", "exec"), original.__dict__)
+    def test_uninterrupted_and_interrupted_200_bootstrap_are_exact(self):
         for players in (31, 32):
             boards = boards_fixture()
             if players == 31:
                 for board in boards.values():
                     board.pop("31")
-            expected = original.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED)
-            actual = model.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED)
-            self.assertEqual(actual, expected)
+            expected = model.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED)
             checkpoint = BatchCheckpoint(fail_at=20)
             with self.assertRaisesRegex(OSError, "interrupted batch"):
                 model.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED,
@@ -121,70 +71,6 @@ class NumericRecipeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different inputs or policy"):
                 model.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED+1,
                                        _bootstrap_checkpoint=checkpoint)
-
-    def test_verified_legacy_fit_and_private_component_are_adopted(self):
-        sources = f395_source_bytes()
-        original = types.ModuleType("f395_migration_reference")
-        exec(compile(sources["sss_scoring_model.py"], "f395_migration_reference.py", "exec"), original.__dict__)
-        boards = boards_fixture()
-        context = {}
-        fit = original.fit_target_model(boards, bootstrap_samples=200, seed=tiers.SEED, _private_context=context)
-        data = original._prepare(boards, 990000)
-        binary = {key: data[key] for key in ("charts", "players", "mainCharts", "components",
-                                            "componentSizes", "eligiblePlayers", "inputPlayers")}
-        binary["allRecords"] = [list(record) for record in data["allRecords"]]
-        raw = {"boards": tiers.digest(boards), "sourceBoards": "sources", "target": 990000,
-               "samples": 200, "seed": tiers.SEED}
-        for variant in (sources, known_windows_sources(sources)):
-            with self.subTest(outer=original_f395_keys(variant)[0]):
-                store = JsonStore()
-                outer_code, component_code = original_f395_keys(variant)
-                component_identity = {"version": 1, "code": component_code, "binary": binary,
-                    "target": 990000, "samples": 200, "seed": tiers.SEED, "grid": [.01, .05, .2, 1.]}
-                component_payload = {"fit": fit, "context": context}
-                component_path = cache.PREFIX + "main/" + tiers.digest(component_identity) + ".json"
-                store.put_json(component_path, {"version": 1, "identity": component_identity,
-                    "payload": component_payload, "payloadSha256": tiers.digest(component_payload)})
-                old_path = tiers.PREFIX + "fits/" + tiers.digest({"inputs": raw, "code": outer_code}) + ".json"
-                store.put_json(old_path, {"identity": raw, "fit": fit})
-                with patch.object(model, "fit_target_model", side_effect=AssertionError("Bootstrap rebuilt")), \
-                     patch.object(model, "_fit", side_effect=AssertionError("Numerical fit repeated")), \
-                     patch("tier_diagnostics.event") as diagnostics:
-                    adopted = tiers._cached_fit(store, boards, raw)
-                    reused = cache.load_or_fit_target(store, boards, bootstrap_samples=200, seed=tiers.SEED)
-                    self.assertEqual(adopted["fit"], fit)
-                    self.assertEqual(reused, fit)
-                    with patch.object(recipes, "legacy_outer_identities", side_effect=AssertionError("Legacy lookup repeated")):
-                        self.assertEqual(tiers._cached_fit(store, boards, raw)["fit"], fit)
-                        self.assertEqual(cache.load_or_fit_target(store, boards, bootstrap_samples=200, seed=tiers.SEED), fit)
-                self.assertEqual([call.kwargs for call in diagnostics.call_args_list], [
-                    {"stage": "legacy-outer", "cache_hit": True, "outcome": "adopted"},
-                    {"stage": "legacy-component", "cache_hit": True, "outcome": "adopted"}])
-
-    def test_legacy_migration_rejects_changed_inputs_seed_and_producer(self):
-        boards = boards_fixture()
-        raw = {"boards": tiers.digest(boards), "sourceBoards": "sources", "target": 990000,
-               "samples": 200, "seed": tiers.SEED}
-        outer, _ = original_f395_keys(f395_source_bytes())
-        old_path = tiers.PREFIX + "fits/" + tiers.digest({"inputs": raw, "code": outer}) + ".json"
-        fit = fit_for(boards, 990000)
-        fit["diagnostics"]["validation"]["seed"] = tiers.SEED
-        store = JsonStore()
-        store.put_json(old_path, {"identity": raw, "fit": fit})
-        with patch.object(model, "fit_target_model", side_effect=AssertionError("Unexpected numerical work")), \
-             patch("tier_diagnostics.event") as diagnostics:
-            self.assertIsNone(tiers._cached_fit(store, boards, {**raw, "boards": "changed"}))
-            store.put_json(old_path, {"identity": {**raw, "boards": "changed"}, "fit": fit})
-            self.assertIsNone(tiers._cached_fit(store, boards, raw))
-            store.put_json(old_path, {"identity": raw, "fit": fit})
-            with patch.object(recipes, "source_recipe", return_value="changed-mathematics"):
-                self.assertIsNone(tiers._cached_fit(store, boards, raw))
-            fit["diagnostics"]["validation"]["seed"] += 1
-            store.put_json(old_path, {"identity": raw, "fit": fit})
-            self.assertIsNone(tiers._cached_fit(store, boards, raw))
-        self.assertIsNone(store.get_json(tiers.fit_path(raw)))
-        self.assertEqual([call.kwargs["outcome"] for call in diagnostics.call_args_list],
-                         ["not-found", "input-mismatch", "producer-incompatible", "seed-mismatch"])
 
     def test_training_general_is_shared_across_targets_without_heldout_rows(self):
         from official_player_scoring import fit_cross_level_player_comparisons
@@ -273,11 +159,11 @@ class PreparedGoalTests(unittest.TestCase):
              patch("sss_scoring_model.fit_target_model", side_effect=fitted) as fit:
             for ordinal in range(1, 13):
                 with self.assertRaises(tiers.TierAnalysisPending):
-                    tiers.build_hosted_tiers([], {}, {}, {}, on_progress=progress.append, **kwargs)
+                    tiers.build_hosted_tiers([], {}, {}, on_progress=progress.append, **kwargs)
                 self.assertEqual(progress[-1]["preparationOrdinal"], ordinal)
                 fit.assert_not_called()
             with self.assertRaises(tiers.TierAnalysisPending) as pending:
-                tiers.build_hosted_tiers([], {}, {}, {}, on_progress=progress.append, **kwargs)
+                tiers.build_hosted_tiers([], {}, {}, on_progress=progress.append, **kwargs)
             self.assertTrue(progress[-1]["preparedContext"])
             with patch("production_tiers.load_context", side_effect=AssertionError("Context rebuilt")):
                 with self.assertRaises(tiers.TierAnalysisPending):
@@ -287,7 +173,7 @@ class PreparedGoalTests(unittest.TestCase):
 
     def test_goal_backfill_is_independent_bounded_and_bound_to_inputs(self):
         context, store = context_fixture(), MemoryBlobStore()
-        inputs = tiers.pin_tier_publication_inputs(store, first={}, second={}, manifest={}, records=[], metadata={},
+        inputs = tiers.pin_tier_publication_inputs(store, snapshot={}, manifest={}, records=[], metadata={},
                                                    generated_at_utc="2026-10-20T00:00:00Z")
         target = get_scoring_target("ss")
         artifact = {"schemaVersion": 1, "goal": "ss", "targetConfig": target.public(), "charts": {}, "method": {}}
@@ -305,7 +191,7 @@ class PreparedGoalTests(unittest.TestCase):
             # observations here; identical empty numeric cores reuse two solves.
             self.assertEqual(fit.call_count, 2)
             self.assertEqual(prepare.call_count, 1)
-            self.assertEqual(builder.call_args.args[0][3].semantic_hash(), context[3].semantic_hash())
+            self.assertEqual(builder.call_args.args[0][-1], context[-1])
         self.assertFalse(any(k.endswith("/public.json") for k in store.values))
         self.assertTrue(result["artifactReference"]["sha256"])
 

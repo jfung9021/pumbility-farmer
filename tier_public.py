@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from scoring_targets import PUBLIC_SCORING_GOALS
+from pumbility_contract import require_current_tiers
 
 FIELDS = json.loads((Path(__file__).parent / "config/tier-public-fields.json").read_text(encoding="utf-8"))
 MODES = ("singles", "doubles", "coop")
@@ -105,9 +106,10 @@ def _chart(row: Mapping[str, Any]) -> dict:
 
 def compact_tier_payload(payload: Mapping[str, Any], *, details_prefix: str | None = None) -> dict:
     """Project validated data without recalculating or rounding any tier values."""
+    require_current_tiers(payload)
     if payload.get("tierListView", {}).get("kind") == "list":
         return dict(payload)
-    result = _pick(payload, ["schemaVersion", "generatedAtUtc", "mix", "relativeGroups", "effectBands", "bpmMetadata"])
+    result = _pick(payload, ["schemaVersion", "tierContract", "generatedAtUtc", "mix", "relativeGroups", "effectBands", "bpmMetadata"])
     summary = payload.get("summary", {})
     method = summary.get("method", {})
     compact_method = _pick(method, FIELDS["method"])
@@ -207,8 +209,10 @@ def _without_baselines(value: Any) -> Any:
 
 
 def tier_chart_details(payload: Mapping[str, Any], chart_id: str) -> dict | None:
+    require_current_tiers(payload)
     row = next((row for mode in MODES for row in payload.get(mode, []) if row.get("chartId") == chart_id), None)
-    return None if row is None else {"generatedAtUtc": payload.get("generatedAtUtc"), "chart": _without_baselines(row)}
+    return None if row is None else {"tierContract": payload["tierContract"], "mix": payload["mix"],
+                                     "generatedAtUtc": payload.get("generatedAtUtc"), "chart": _without_baselines(row)}
 
 
 def public_tier_chart_details(details: Mapping[str, Any] | None) -> dict | None:
@@ -233,7 +237,8 @@ def prepare_tier_publication(full: Mapping[str, Any], generation: str) -> tuple[
         raise ValueError("Tier publication requires the complete validated payload.")
     prefix = DETAIL_PREFIX + hashlib.sha256(generation.encode("utf-8")).hexdigest() + "/"
     compact = compact_tier_payload(full, details_prefix=prefix)
-    artifacts = {f"{prefix}{bucket:02x}.json": {"schemaVersion": 1, "generatedAtUtc": full.get("generatedAtUtc"), "charts": {}} for bucket in range(32)}
+    artifacts = {f"{prefix}{bucket:02x}.json": {"schemaVersion": 1, "tierContract": full["tierContract"],
+        "mix": full["mix"], "generatedAtUtc": full.get("generatedAtUtc"), "charts": {}} for bucket in range(32)}
     for mode in MODES:
         for row in full.get(mode, []):
             chart_id = str(row["chartId"])

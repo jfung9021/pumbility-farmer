@@ -158,7 +158,7 @@ function boundaryCandidates(preview:AnalysisPayload,base:AnalysisPayload,method:
     }
     const stable=!!stress.length&&stress.every(s=>Number(s.distance)>=2),reasons:string[]=[];
     if(board.records<200)reasons.push("fewer-than-200-records");
-    if(!["comparable","same","single-source-known"].includes(metric.scoringComparability??""))reasons.push("unknown-or-changed-chart");
+    if(!["comparable","single-source-known"].includes(metric.scoringComparability??""))reasons.push("unknown-or-changed-chart");
     if(!range?.supported||range.kind!=="observed"||!same(range.donorLevels,[row.level]))reasons.push("unsupported-own-folder-range");
     if(folder.basis!=="folder")reasons.push("unsupported-derived-folder-centering");
     if(!fit.supported)reasons.push("unsupported-mode-gap-calibration");
@@ -171,7 +171,7 @@ function boundaryCandidates(preview:AnalysisPayload,base:AnalysisPayload,method:
       oneSidedEvidence:{records:board.records,gapPoints:gap,validationMAE:mae,minimumGapRatio:1.25,gapToMAERatio:ratio,calibrationSupported:!!fit.supported,sourceSupport:sources,
         conditionalSensitivity:{method:"fixed-curve-gap-slope-and-endpoint-v1",slopeMultipliers:BOUNDARY_POLICY.slopeMultipliers,endpointAdjustmentPoints:mae,
           minimumDistance:minimum,sameSide:!!stress.length&&stress.every(s=>Number(s.distance)>0),beyondTwo:stable,scenarios:stress},formalInterval:false,
-        sourceRemoval:sources.length===1?"unavailable-single-known-source":"source-cutoff-same-side-only",possiblyTruncated:!!board.possiblyTruncated}};
+        possiblyTruncated:!!board.possiblyTruncated}};
   }
   return result;
 }
@@ -223,7 +223,7 @@ function validateRare(base:AnalysisPayload,method:Obj) {
       for(const cid of ids) {
         const row=base[key].find(r=>r.chartId===cid),s=row?.scoringVariants?.sssplus?.scoringFirstPass;
         need(row?.level===level && s && s.nContributors>=20 && Math.min(s.scoringTargetSuccesses??0,s.scoringBelowTarget??0)>=5
-          && ["comparable","same","single-source-known"].includes(s.scoringComparability??""),"Rare prior donor lacks two-sided comparable support.");
+          && ["comparable","single-source-known"].includes(s.scoringComparability??""),"Rare prior donor lacks two-sided comparable support.");
       }
     }
     const checkScale=(value:unknown):Obj=>{

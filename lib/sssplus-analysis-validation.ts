@@ -127,7 +127,7 @@ function evidence(row: ChartResult, protectedMedian: boolean): Obj {
   if (s.scoringMethod !== "target-attainment-rasch-v1" || ![undefined, "mixed"].includes(s.scoringEstimateBranch)) reasons.push("not-ordinary-mixed-first-pass");
   if (s.nContributors < 20 || Math.min(s.scoringTargetSuccesses ?? 0, s.scoringBelowTarget ?? 0) < 5) reasons.push("insufficient-two-sided-player-support");
   if (!s.scoringFitConverged || !s.scoringMainComponent) reasons.push("unconverged-or-disconnected-fit");
-  if (!["comparable", "same", "single-source-known"].includes(s.scoringComparability ?? "")) reasons.push("incomparable-chart");
+  if (!["comparable", "single-source-known"].includes(s.scoringComparability ?? "")) reasons.push("incomparable-chart");
   if (s.scoringProvisionalReasons?.some(reason => ["regularization-sensitive", "weak-target-information"].includes(reason))) reasons.push("unstable-or-weak-information");
   if (s.scoringPossiblyTruncated || s.scoringRefinement?.fullBoard.possiblyTruncated) reasons.push("possibly-truncated-board");
   if (!frozen?.supported || frozen.kind !== "observed") reasons.push("borrowed-or-unsupported-local-range");

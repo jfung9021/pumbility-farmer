@@ -10,7 +10,9 @@ from analysis_runtime import MemoryBlobStore, MemoryJobStore
 from api.recommendations import get_player_recommendation_refresh
 from phoenix2_sync import isoformat_utc
 from pumbility_contract import (
-    recommendation_phoenix1_shard_path,
+    MODEL_ARTIFACT_SCHEMA_VERSION,
+    PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+    RECOMMENDATION_SCHEMA_VERSION,
     recommendation_phoenix2_shard_path,
     recommendation_player_path,
     recommendation_player_state_path,
@@ -209,9 +211,16 @@ class PlayerPublicationCallbackTests(unittest.TestCase):
     def test_rejected_publication_leaves_previous_state_and_cache_intact(self):
         store = MemoryBlobStore()
         metadata = {"playerKey": PLAYER_KEY, "internalPlayerId": "player", "inputShard": 0}
-        store.put_json("index", {"generationKey": "generation", "players": [metadata]})
-        store.put_json(recommendation_phoenix1_shard_path("generation", 0), {"players": []})
-        store.put_json(recommendation_phoenix2_shard_path("generation", 0), {"players": [{"playerId": "player", "scores": []}]})
+        store.put_json("index", {
+            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+            "storageSchemaVersion": PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+            "method": {"mix": "Phoenix2"},
+            "generationKey": "generation", "players": [metadata],
+        })
+        store.put_json(recommendation_phoenix2_shard_path("generation", 0), {
+            "generationKey": "generation", "players": [{"playerId": "player", "scores": []}],
+        })
         state_path, cache_path = recommendation_player_state_path(PLAYER_KEY), recommendation_player_path(PLAYER_KEY)
         store.put_json(state_path, {"playerId": "player", "scores": [], "lastSyncedAtUtc": "previous"})
         store.put_json(cache_path, {"previous": True})
@@ -220,7 +229,6 @@ class PlayerPublicationCallbackTests(unittest.TestCase):
         before = {path: store.get_json(path) for path in (state_path, cache_path)}
         with (
             patch("recommendation_refresh._load_model", return_value=({}, Mock())),
-            patch("recommendation_refresh._phoenix1_player_input", return_value={"scores": [], "clearedChartIds": []}),
             patch("recommendation_refresh._resolve_score_catalog", return_value={}),
             patch("recommendation_refresh.player_recommendation_response", return_value={}),
             patch("recommendation_refresh.compact_player_recommendation_cache", return_value={}),

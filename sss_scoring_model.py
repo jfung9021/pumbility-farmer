@@ -215,7 +215,6 @@ def fit_target_model(boards: Mapping[str, Mapping[str, float]], *, score_target:
                      regularization_grid: Sequence[float] = REGULARIZATION_GRID,
                      general_predictions: Mapping[str, Any] | None = None,
                      general_predictor: Callable[[dict, list[tuple[str, str]]], Any] | None = None,
-                     source_boards: Mapping[str, Mapping[str, Mapping[str, float]]] | None = None,
                      _private_context: dict[str, Any] | None = None,
                      _bootstrap_checkpoint=None) -> dict[str, Any]:
     """Fit an observed-best target model; returned diagnostics contain no player IDs.
@@ -223,7 +222,6 @@ def fit_target_model(boards: Mapping[str, Mapping[str, float]], *, score_target:
     ``general_predictor`` receives training boards and held-out chart/player keys,
     never the held-out scores. Only this callback is a training-only benchmark.
     ``general_predictions`` can provide a separately labelled external diagnostic.
-    Source-removal fits reuse the selected regularization, not its validation.
     """
     if not 0 < score_target <= 1_000_000 or bootstrap_samples < 0:
         raise ValueError("Invalid target-model score target or bootstrap count.")
@@ -260,8 +258,7 @@ def fit_target_model(boards: Mapping[str, Mapping[str, float]], *, score_target:
         "observations": len(data["allRecords"]), "fitObservations": len(y), "componentCount": len(data["componentSizes"]),
         "componentSizes": data["componentSizes"], "converged": False,
         "validation": {"records": 0, "reason": "no-eligible-comparison-component"},
-        "bootstrap": {"requested": bootstrap_samples, "completed": 0, "converged": 0, "failed": 0},
-        "sourceRemoval": {}}
+        "bootstrap": {"requested": bootstrap_samples, "completed": 0, "converged": 0, "failed": 0}}
     result = {"charts": charts, "diagnostics": diagnostics, "policy": policy}
     if not len(y):
         return result
@@ -271,7 +268,7 @@ def fit_target_model(boards: Mapping[str, Mapping[str, float]], *, score_target:
     parent = canonical_json_sha256({"target": score_target, "samples": bootstrap_samples, "seed": seed,
         "grid": grid, "charts": data["charts"], "records": data["allRecords"],
         "players": data["players"], "inputPlayers": data["inputPlayers"], "components": data["components"]})
-    if _bootstrap_checkpoint is not None and (general_predictor is not None or general_predictions is not None or source_boards):
+    if _bootstrap_checkpoint is not None and (general_predictor is not None or general_predictions is not None):
         raise ValueError("Bootstrap recovery is limited to the private binary main component.")
     if resume is not None and resume.get("parent") != parent:
         raise ValueError("The bootstrap checkpoint belongs to different inputs or policy.")
@@ -423,56 +420,4 @@ def fit_target_model(boards: Mapping[str, Mapping[str, float]], *, score_target:
         elif bootstrap_samples:
             row["provisionalReasons"].append("insufficient-converged-bootstrap-refits")
 
-    return refresh_source_sensitivity(result, source_boards or {}, score_target=score_target)
-
-
-def refresh_source_sensitivity(fit: Mapping[str, Any],
-                               source_boards: Mapping[str, Mapping[str, Mapping[str, float]]], *,
-                               score_target: int = 990000) -> dict[str, Any]:
-    """Refresh only source-removal fits without repeating the main fit or bootstrap.
-
-    The main point estimates, intervals, eligibility, validation and bootstrap
-    diagnostics are preserved exactly. Each source coordinate is aligned to the
-    full fit over its common fixed reference charts before comparison. No player
-    identities are included in the returned diagnostics.
-    """
-    result = copy.deepcopy(fit)
-    policy = result["policy"]
-    if policy.get("scoreTarget") != score_target:
-        raise ValueError("Source sensitivity must use the original target threshold.")
-    charts, diagnostics = result["charts"], result["diagnostics"]
-    diagnostics["sourceRemoval"] = {}
-    diagnostics["sourceRemovalVersion"] = "fixed-reference-location-aligned-source-refit-v1"
-    for chart in charts.values():
-        chart.setdefault("sensitivity", {}).pop("sourceRemovalEffects", None)
-    selected = policy.get("selectedRegularization")
-    if selected is None:
-        for source in source_boards:
-            diagnostics["sourceRemoval"][source] = {"converged": False, "reason": "full-fit-has-no-selected-regularization"}
-        return result
-    reference_ids = policy.get("bootstrapAlignmentReferenceCharts", [])
-    # These comparisons intentionally do not reselect lambda or reuse General.
-    for source, source_input in sorted(source_boards.items()):
-        reduced = _prepare(source_input, score_target)
-        if not len(reduced["y"]):
-            diagnostics["sourceRemoval"][source] = {"converged": False, "reason": "no-eligible-comparison-component"}
-            continue
-        refit = _fit(reduced["p"], reduced["c"], reduced["y"], len(reduced["players"]),
-                     len(reduced["mainCharts"]), selected)
-        diagnostics["sourceRemoval"][source] = {"converged": refit["converged"],
-            "eligiblePlayers": reduced["eligiblePlayers"], "observations": len(reduced["y"]),
-            "location": "aligned-to-full-fit-common-reference-chart-mean", "calibrationRefitted": False}
-        if refit["converged"]:
-            source_index = {cid: index for index, cid in enumerate(reduced["mainCharts"])}
-            reference_charts = [cid for cid in reference_ids if cid in source_index
-                                and charts.get(cid, {}).get("effect") is not None]
-            diagnostics["sourceRemoval"][source]["alignmentReferenceChartCount"] = len(reference_charts)
-            if not reference_charts:
-                diagnostics["sourceRemoval"][source]["reason"] = "no-common-location-reference"
-                continue
-            shift = float(np.mean([refit["effect"][source_index[cid]] - charts[cid]["effect"]
-                                   for cid in reference_charts]))
-            for index, cid in enumerate(reduced["mainCharts"]):
-                if cid in charts:
-                    charts[cid]["sensitivity"].setdefault("sourceRemovalEffects", {})[source] = float(refit["effect"][index] - shift)
     return result

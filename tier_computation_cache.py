@@ -11,6 +11,7 @@ import json
 from typing import Any, Mapping
 
 from canonical_json import canonical_json_sha256
+from pumbility_contract import TIER_CONTRACT
 
 PREFIX = "analysis/private/source-aware-tiers/computations/"
 
@@ -30,20 +31,17 @@ def snapshot_identity(snapshot: Mapping[str, Any]) -> str:
     return canonical_json_sha256(value)
 
 
-def input_identity(first, second, *, records, metadata, catalog, manifest_sha256,
-                   policy, model_code):
-    return {"version": 1, "phoenix1": snapshot_identity(first),
-            "phoenix2": snapshot_identity(second),
+def input_identity(snapshot, *, records, metadata, catalog, manifest_sha256,
+                   model_code):
+    return {"version": 1, "phoenix2": snapshot_identity(snapshot),
             "records": canonical_json_sha256(records),
             "metadata": canonical_json_sha256(metadata),
             "catalog": canonical_json_sha256(catalog),
             "officialManifest": manifest_sha256,
-            # Retain full policy evidence as well as its numerical semantics.
-            # A reason/label edit must not borrow old source provenance.
-            "sourcePolicy": canonical_json_sha256(policy), "modelCode": model_code}
+            "tierContract": TIER_CONTRACT, "modelCode": model_code}
 
 
-def preparation_descriptor(first, second, *, records, metadata, catalog, policy,
+def preparation_descriptor(snapshot, *, records, metadata, catalog,
                            general_arguments, source_numeric_hash, model_code,
                            pipeline_code, producer):
     """Small dependency key usable before merged observations are prepared.
@@ -53,11 +51,11 @@ def preparation_descriptor(first, second, *, records, metadata, catalog, policy,
     Original snapshots/manifests remain in the new run's immutable provenance.
     """
     return {"version": 1, "producer": producer,
-            "phoenix1": snapshot_identity(first), "phoenix2": snapshot_identity(second),
+            "phoenix2": snapshot_identity(snapshot),
             "records": canonical_json_sha256(records),
             "metadata": canonical_json_sha256(metadata),
             "catalog": canonical_json_sha256(catalog),
-            "sourcePolicy": canonical_json_sha256(policy),
+            "tierContract": TIER_CONTRACT,
             "generalArguments": canonical_json_sha256(general_arguments),
             "officialSourceNumeric": source_numeric_hash,
             "modelCode": model_code, "pipelineCode": pipeline_code}

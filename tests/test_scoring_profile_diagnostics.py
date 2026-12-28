@@ -39,22 +39,20 @@ def payload(rows: list[dict], schema: int = 25) -> dict:
 
 
 class ScoringProfileDiagnosticsTests(unittest.TestCase):
-    def test_unique_player_aggregation_and_same_source_subset(self):
+    def test_unique_player_aggregation(self):
         # A player with three reference charts still contributes only once.
-        target = {'private-a': ('phoenix2', 900), 'private-b': ('phoenix1', 800)}
+        target = {'private-a': 900, 'private-b': 800}
         refs = [
-            {'private-a': ('phoenix1', 800), 'private-b': ('phoenix2', 700)},
-            {'private-a': ('phoenix2', 940), 'private-b': ('phoenix1', 820)},
-            {'private-a': ('phoenix2', 980)},
+            {'private-a': 800, 'private-b': 700},
+            {'private-a': 940, 'private-b': 820},
+            {'private-a': 980},
         ]
         summary = diagnostics.shared_player_comparison(target, refs)
-        self.assertEqual(summary['allSources']['sharedPlayers'], 2)
-        self.assertEqual(summary['allSources']['medianScoreDifference'], 0)  # -40 and +40
-        self.assertEqual(summary['allSources']['lower'], 1)
-        self.assertEqual(summary['allSources']['higher'], 1)
-        self.assertEqual(summary['sameSourceOnly']['medianScoreDifference'], -40)  # -60 and -20
-        self.assertEqual(summary['sameSourceOnly']['lower'], 2)
-        self.assertTrue(summary['sameSourceOnly']['sparseEvidence'])
+        self.assertEqual(summary['sharedPlayers'], 2)
+        self.assertEqual(summary['medianScoreDifference'], 0)  # -40 and +40
+        self.assertEqual(summary['lower'], 1)
+        self.assertEqual(summary['higher'], 1)
+        self.assertTrue(summary['sparseEvidence'])
         self.assertNotIn('private-', json.dumps(summary))
 
     def test_folder_export_boundaries_raw_combined_and_schema23_baseline(self):
@@ -83,7 +81,7 @@ class ScoringProfileDiagnosticsTests(unittest.TestCase):
         ems = rows[11]
         ems['songName'] = 'Extreme Music School 2nd period feat. Nanahira'
         ems['nContributors'] = 14
-        records = {(f'secret-person-{player}', row['chartId']): ('phoenix2', 970000 - row['level'] * 100)
+        records = {(f'secret-person-{player}', row['chartId']): 970000 - row['level'] * 100
                    for row in rows for player in range(12)}
         report = diagnostics.build_report(payload(rows), records)
         self.assertEqual(len(report['folders']), 3)
@@ -92,8 +90,8 @@ class ScoringProfileDiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(report['sharedPlayerComparisons']), 14)  # 3 + (3+EMS)*2 + 3
         self.assertEqual(len(report['emsExamples']), 2)
         for comparison in report['sharedPlayerComparisons']:
-            self.assertEqual(comparison['allSources']['sharedPlayers'], 12)
-            self.assertFalse(comparison['allSources']['sparseEvidence'])
+            self.assertEqual(comparison['sharedPlayers'], 12)
+            self.assertFalse(comparison['sparseEvidence'])
             self.assertLessEqual(len(comparison['representativeChartPairs']), 3)
         self.assertNotIn('secret-person-', json.dumps(report))
 
@@ -119,7 +117,7 @@ class ScoringProfileDiagnosticsTests(unittest.TestCase):
                   redirect_stdout(io.StringIO())):
                 self.assertEqual(diagnostics.main(['--tiers', str(tiers), '--baseline', str(baseline),
                                                    '--output-dir', str(output)]), 0)
-            self.assertEqual([call.args[0] for call in read.call_args_list], ['phoenix1', 'phoenix2'])
+            read.assert_called_once_with()
             self.assertEqual({path: path.read_bytes() for path in original}, original)
             self.assertEqual({path.name for path in output.iterdir()}, {'diagnostics.json', 'diagnostics.md'})
             self.assertEqual(json.loads((output / 'diagnostics.json').read_text(encoding='utf-8'))['tierSchemaVersion'], 25)

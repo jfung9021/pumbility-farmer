@@ -52,6 +52,26 @@ def parameters(values, **kwargs):
 
 
 class Level20WidthTests(unittest.TestCase):
+    def test_preserved_exception_and_neighbouring_lower_tail_keep_published_order(self):
+        from level20_scoring_width import prepared_width_points
+        def row(cid, published, raw, exception=False):
+            return {"level": 20, "chartId": cid, "scoringVariants": {"sssplus": {
+                "estimatedDifficulty": published, "difficultyCi95Low": published - .1,
+                "difficultyCi95High": published + .1,
+                "finalFolderWidth": {"exceptionPreserved": exception},
+                "scoringTailPolicy": {"preTailDifficulty": raw, "preTailDifficultyCi95Low": raw - .2,
+                                      "preTailDifficultyCi95High": raw + .2}}}}
+        rows = [row("a", 18.5, 18.5, True), row("b", 18.74, 18.24),
+                row("c", 18.74, 18.3), row("d", 18.88, 18.6), row("e", 19.4, 19.2)]
+        points = prepared_width_points(rows, "sssplus")
+        self.assertEqual([p["input"] for p in points], [18.5, 18.74, 18.74, 18.88, 19.2])
+        self.assertEqual(points[1]["values"]["difficultyCi95Low"], 18.74 - .1)
+        self.assertEqual([p["source"].endswith("-exception-crossing") for p in points],
+                         [False, True, True, True, False])
+        rows[0]["scoringVariants"]["sssplus"]["finalFolderWidth"]["exceptionPreserved"] = False
+        with self.assertRaisesRegex(ValueError, "invert"):
+            prepared_width_points(rows, "sssplus")
+
     def test_all_eight_populations_meet_revised_distribution_without_clipping(self):
         base = synthetic_base()
         saved = copy.deepcopy(base)

@@ -8,6 +8,7 @@ from threading import RLock
 from typing import Mapping
 
 from phoenix2_sync import merge_best_scores
+from pumbility_contract import require_current_tiers, require_current_index
 from pumbility_contract import (combined_tier_blob_path, find_player_metadata,
     recommendation_blob_path, recommendation_phoenix2_shard_path, recommendation_player_state_path)
 from pumbility_contract import player_refresh_enabled
@@ -37,6 +38,7 @@ def read_skill_radar_players(store, *, bpm_policy=None):
     index = store.get_json(recommendation_blob_path())
     if index is None:
         raise RuntimeError("The player list is unavailable.")
+    require_current_index(index)
     counts = store.read_skill_radar_score_counts()
     players = []
     for row in index.get("players", []):
@@ -70,6 +72,8 @@ def read_skill_radar(store, player_key, *, bpm_policy=None):
     if not PLAYER_KEY.fullmatch(player_key):
         raise ValueError("A valid playerKey is required.")
     index = store.get_json(recommendation_blob_path())
+    if index is not None:
+        require_current_index(index)
     metadata = find_player_metadata(index or {}, player_key)
     if metadata is None:
         raise SkillRadarNotFoundError("The selected player was not found.")
@@ -104,6 +108,7 @@ def read_skill_radar(store, player_key, *, bpm_policy=None):
         tiers = store.get_json(combined_tier_blob_path())
         if tiers is None or not any("sssplus" in row.get("pumbilityVariants", {}) for mode in ("singles", "doubles") for row in tiers.get(mode, [])):
             raise RuntimeError("The SSS+ Pumbility analysis is unavailable.")
+        require_current_tiers(tiers)
         if focal and any(key in tiers and tiers[key] != value for key, value in identity.items()):
             raise RuntimeError("The Skill Radar tier BPM revision does not match.")
         catalog = build_suggestion_catalog(tiers, charts, bpm_policy=focal)

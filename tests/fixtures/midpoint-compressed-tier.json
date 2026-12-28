@@ -1,8 +1,8 @@
 {
   "mix": {
-    "key": "combined",
-    "label": "Phoenix 1 + 2",
-    "apiValue": "Phoenix+Phoenix2"
+    "key": "phoenix2",
+    "apiValue": "Phoenix2",
+    "label": "Phoenix 2"
   },
   "coop": [],
   "doubles": [
@@ -67,7 +67,7 @@
         }
       },
       "nContributors": 236,
-      "relativeGroup": "50\u201360% percentile",
+      "relativeGroup": "50–60% percentile",
       "effectBandRank": 3,
       "evidenceStatus": "Published",
       "nPlayersScored": 255,
@@ -100,8 +100,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 69,
       "officialContributors": 255,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 1,
       "scoringComponentCount": 1,
@@ -227,7 +225,7 @@
         }
       },
       "nContributors": 43,
-      "relativeGroup": "50\u201360% percentile",
+      "relativeGroup": "50–60% percentile",
       "effectBandRank": 5,
       "evidenceStatus": "Published",
       "nPlayersScored": 48,
@@ -260,8 +258,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 36,
       "officialContributors": 48,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 1,
       "scoringComponentCount": 1,
@@ -300,7 +296,7 @@
         "levelComparisonCharts": 36,
         "modeRank": 888,
         "levelPercentile": 0.763889,
-        "relativeGroup": "70\u201380% percentile",
+        "relativeGroup": "70–80% percentile",
         "relativeGroupRank": 8
       }
     },
@@ -387,7 +383,7 @@
         }
       },
       "nContributors": 8,
-      "relativeGroup": "50\u201360% percentile",
+      "relativeGroup": "50–60% percentile",
       "effectBandRank": 2,
       "evidenceStatus": "Provisional",
       "nPlayersScored": 17,
@@ -420,8 +416,6 @@
       "scoringScoreProfile": null,
       "folderMeasuredCharts": 10,
       "officialContributors": 17,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 0,
       "scoringUnratedReason": null,
       "levelComparisonCharts": 1,
       "scoringComponentCount": 1,
@@ -527,7 +521,7 @@
         }
       },
       "nContributors": 158,
-      "relativeGroup": "50\u201360% percentile",
+      "relativeGroup": "50–60% percentile",
       "effectBandRank": 2,
       "evidenceStatus": "Published",
       "nPlayersScored": 158,
@@ -547,8 +541,6 @@
         1000000.0
       ],
       "folderMeasuredCharts": 199,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 158,
       "levelComparisonCharts": 1,
       "difficultyDeltaCi95Low": -0.5174835000000009,
       "folderRangeCompression": 1.0,
@@ -637,7 +629,7 @@
         }
       },
       "nContributors": 146,
-      "relativeGroup": "50\u201360% percentile",
+      "relativeGroup": "50–60% percentile",
       "effectBandRank": 1,
       "evidenceStatus": "Published",
       "nPlayersScored": 146,
@@ -657,8 +649,6 @@
         999307.0
       ],
       "folderMeasuredCharts": 171,
-      "phoenix1Contributors": 0,
-      "phoenix2Contributors": 146,
       "levelComparisonCharts": 1,
       "difficultyDeltaCi95Low": -0.6912555000000005,
       "folderRangeCompression": 1.0,
@@ -694,7 +684,7 @@
         "version": 2,
         "scaleStep": 0.01,
         "scoreUnit": 10000.0,
-        "population": "combined",
+        "population": "phoenix2",
         "calibration": "folder-scaled-score-profile",
         "percentiles": [
           0.5,
@@ -1541,7 +1531,7 @@
             "requiredClearCount": 50
           },
           "skillRating": "current mode-specific clearingRating from official levels of the top 50 unique clears, requiring 50 clears",
-          "clearPopulation": "unique nonbroken current-catalog clearers across both Phoenix versions",
+          "clearPopulation": "unique nonbroken Phoenix 2 current-catalog clearers",
           "percentileMethod": "linear interpolation",
           "supportPopulation": "all unique clearers with a finite clearing skill",
           "difficultyDeltaScale": 0.7,
@@ -1983,40 +1973,41 @@
       "rank": 1
     },
     {
-      "name": "10\u201320% percentile",
+      "name": "10–20% percentile",
       "rank": 2
     },
     {
-      "name": "20\u201330% percentile",
+      "name": "20–30% percentile",
       "rank": 3
     },
     {
-      "name": "30\u201340% percentile",
+      "name": "30–40% percentile",
       "rank": 4
     },
     {
-      "name": "40\u201350% percentile",
+      "name": "40–50% percentile",
       "rank": 5
     },
     {
-      "name": "50\u201360% percentile",
+      "name": "50–60% percentile",
       "rank": 6
     },
     {
-      "name": "60\u201370% percentile",
+      "name": "60–70% percentile",
       "rank": 7
     },
     {
-      "name": "70\u201380% percentile",
+      "name": "70–80% percentile",
       "rank": 8
     },
     {
-      "name": "80\u201390% percentile",
+      "name": "80–90% percentile",
       "rank": 9
     },
     {
       "name": "Hardest 10%",
       "rank": 10
     }
-  ]
+  ],
+  "tierContract": "phoenix2-tiers-v1"
 }

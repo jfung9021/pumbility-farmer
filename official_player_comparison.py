@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from official_score_merge import merge_official_scores
+from official_score_merge import official_player_key, project_official_scores
 from phoenix2_pumbility import grade_for_score, phoenix2_pumbility
 from song_bpm_metadata import bpm_bucket_index, bpm_metadata_identity, enrich_chart_bpm
 from skill_radar import validate_bpm_policy
@@ -28,13 +28,13 @@ BPM_BUCKET_LABELS = ("<150", "150–159", "160–169", "170–179", "180–189",
 MODES = {"Single": "singles", "Double": "doubles"}
 PLAYER_KEY = re.compile(r"op_[0-9a-f]{64}\Z")
 GENERATION = re.compile(r"[0-9a-f]{64}\Z")
-SCHEMA_VERSION = 2
-FOCAL_SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+FOCAL_SCHEMA_VERSION = 5
 MINIMUM_OFFICIAL_SCORES = 200
 METHOD = {
-    "version": "official-comparison-sg-perfect-pg-v2",
+    "version": "official-comparison-sg-perfect-pg-v4",
     "scope": "Current Singles and Doubles charts at official level 20 or above",
-    "scorePolicy": "Highest raw official Phoenix/Phoenix2 score per deterministically matched player and chart",
+    "scorePolicy": "Highest raw official Phoenix 2 score per player ID and chart",
     "plateAssumption": "SG below 1,000,000; PG at exactly 1,000,000",
     "gradePolicy": "Phoenix 2 grade derived from raw score",
     "aggregation": "Top five unique chart Pumbility values per mode/BPM bucket; missing slots count as zero",
@@ -46,7 +46,7 @@ METHOD = {
     "radarMaximumDisplayPg": 25,
     "estimated": True,
 }
-FOCAL_METHOD = {**METHOD, "version": "official-comparison-sg-perfect-pg-v3", "bpmPolicy": "focal-v1"}
+FOCAL_METHOD = {**METHOD, "version": "official-comparison-sg-perfect-pg-v5", "bpmPolicy": "focal-v1"}
 
 
 def _encoded(value: Any) -> bytes:
@@ -181,28 +181,23 @@ def build_official_comparison(manifest: Mapping[str, Any], *, chart_metadata: Se
     identity = bpm_metadata_identity() if focal else {}
     method = FOCAL_METHOD if focal else METHOD
     schema_version = FOCAL_SCHEMA_VERSION if focal else SCHEMA_VERSION
-    merged = merge_official_scores(manifest)
+    projected = project_official_scores(manifest)
     charts = _chart_metadata(manifest["_currentCharts"], chart_metadata, songs, bpm_policy=focal)
-    tags: dict[tuple[str, int], set[str]] = defaultdict(set)
-    for mix, capture in manifest["_captures"].items():
-        for board in capture["boards"].values():
-            for row in board["entries"]:
-                if row.get("gameTag"):
-                    tags[(mix, row["playerId"])].add(row["gameTag"])
+    names: dict[str, set[str]] = defaultdict(set)
+    for board in manifest["_captures"]["Phoenix2"]["boards"].values():
+        for row in board["entries"]:
+            if row.get("gameTag"):
+                names[official_player_key(row["playerId"])].add(row["gameTag"])
     scores: dict[str, dict[str, int]] = defaultdict(dict)
-    names: dict[str, set[tuple[int, str]]] = defaultdict(set)
-    for cid, board in merged["boards"].items():
+    display_names = {}
+    for cid, board in projected["boards"].items():
         for canonical_key, score in board.items():
             key = "op_" + canonical_key.split(":", 1)[1]
             scores[key][cid] = score
-            for observation in merged["_privateProvenance"][cid][canonical_key]["observations"]:
-                mix = observation["mix"]
-                for tag in tags[(mix, observation["playerId"])]:
-                    names[key].add((0 if mix == "Phoenix2" else 1, tag))
-    display_names = {key: min(names[key])[1] if names[key] else "Unnamed official player · " + key[3:11] for key in scores}
+            display_names[key] = min(names[canonical_key], default="Unnamed official player · " + key[3:11])
     players = sorted(({"playerKey": key, "displayName": display_names[key], "recordedScoreCount": len(player_scores)}
                       for key, player_scores in scores.items()), key=lambda row: (row["displayName"].casefold(), row["playerKey"]))
-    generation_input = {"manifest": merged["manifestSha256"], "charts": charts, "method": method}
+    generation_input = {"manifest": projected["manifestSha256"], "charts": charts, "method": method}
     if focal:
         generation_input["bpmMetadata"] = identity
     generation = hashlib.sha256(_encoded(generation_input)).hexdigest()
@@ -210,7 +205,7 @@ def build_official_comparison(manifest: Mapping[str, Any], *, chart_metadata: Se
     if now.tzinfo is None:
         raise ValueError("Comparison generation timestamp must be timezone-aware.")
     index = {"schemaVersion": schema_version, **identity, "generation": generation, "generatedAtUtc": now.astimezone(timezone.utc).isoformat(),
-             "sourceDates": merged["sourceDates"], "method": dict(method), "players": players, "charts": charts}
+             "sourceDates": projected["sourceDates"], "method": dict(method), "players": players, "charts": charts}
     profiles = {}
     for key, player_scores in scores.items():
         buckets = aggregate_bpm_skill(charts, player_scores, bpm_policy=focal)
@@ -266,7 +261,7 @@ def comparison_blob_prefix(bpm_policy=None) -> str:
 def read_comparison_index(store: Any, *, prefix: str | None = None, bpm_policy=None) -> dict[str, Any]:
     focal = validate_bpm_policy(bpm_policy)
     payload = store.get_json(f"{prefix or comparison_blob_prefix(focal)}/index.json")
-    if not isinstance(payload, dict) or payload.get("schemaVersion") != (FOCAL_SCHEMA_VERSION if focal else SCHEMA_VERSION) or not isinstance(payload.get("generation"), str) or not GENERATION.fullmatch(payload["generation"]):
+    if not isinstance(payload, dict) or payload.get("schemaVersion") != (FOCAL_SCHEMA_VERSION if focal else SCHEMA_VERSION) or set(payload.get("sourceDates") or {}) != {"Phoenix2"} or not isinstance(payload.get("generation"), str) or not GENERATION.fullmatch(payload["generation"]):
         raise ComparisonUnavailableError("Official leaderboard comparison has not been generated yet.")
     if focal and (payload.get("bpmPolicy") != focal or payload.get("bpmMetadataVersion") != 1
             or not isinstance(payload.get("bpmMetadataRevision"), str) or not GENERATION.fullmatch(payload["bpmMetadataRevision"])):

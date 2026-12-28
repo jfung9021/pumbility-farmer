@@ -18,16 +18,16 @@ class RetainedComputationCacheTests(TestCase):
     def setUp(self):
         cache_tests.CrossRunTierCacheTests.setUp(self)
         self.arguments["official_scoring_manifest"].update(fullEnvelope="old-check", numeric="same-observations")
-        self.stack.enter_context(patch("production_tiers._retained_dependencies", side_effect=lambda first, second, manifest, records:
-            (self.context[2], self.context[3], manifest["numeric"])))
+        self.stack.enter_context(patch("production_tiers._retained_dependencies", side_effect=lambda snapshot, manifest, records:
+            (self.context[1], manifest["numeric"])))
         self.stack.enter_context(patch("official_scoring_sources.canonical_scoring_manifest_sha256",
             side_effect=lambda manifest: tiers.digest({key: value for key, value in manifest.items() if key != "_captures"})))
         self.stack.enter_context(patch("level20_scoring_width.apply_retained_level20_scoring_width",
             side_effect=lambda full: {**full, "schemaVersion": 61}))
         self.stack.enter_context(patch("production_tiers.validate_public_tiers"))
 
-    def advance(self, created, first=None, progress=None):
-        return tiers.build_retained_hosted_tiers([], {}, first or {}, {}, store=self.store,
+    def advance(self, created, snapshot=None, progress=None):
+        return tiers.build_retained_hosted_tiers([], {}, snapshot or {}, store=self.store,
             arguments=self.arguments, generated_at_utc=created, on_progress=progress)
 
     def test_completed_check_only_reuse_precedes_context_with_truthful_new_envelope(self):
@@ -48,25 +48,25 @@ class RetainedComputationCacheTests(TestCase):
         self.assertEqual(publication["computationIdentity"], old_publication["computationIdentity"])
         self.assertEqual(self.store.binary_values, binaries)
         self.general.assert_called_once()
-        self.assertEqual(self.transition.call_count, 13)
+        self.assertEqual(self.transition.call_count, len(tiers.RETAINED_FINISH_STAGES))
         self.fitter.assert_not_called()
         self.assertTrue(progress)
         self.assertTrue(all(item["producer"] == tiers.RETAINED_PRODUCER for item in progress))
-        self.assertEqual(progress[-1]["ordinal"], 20)
+        self.assertEqual(progress[-1]["ordinal"], 7 + len(tiers.RETAINED_FINISH_STAGES))
 
     def test_changed_official_observations_recompute_general_and_pipeline(self):
         self.complete(self.first_time)
         self.arguments["official_scoring_manifest"]["numeric"] = "changed-actual-official-scores"
         self.complete(self.second_time)
         self.assertEqual(self.general.call_count, 2)
-        self.assertEqual(self.transition.call_count, 26)
+        self.assertEqual(self.transition.call_count, 2 * len(tiers.RETAINED_FINISH_STAGES))
 
     def test_changed_general_inputs_are_retained_in_early_descriptor(self):
         self.complete(self.first_time)
         self.arguments["official_snapshot"] = {"different": "clearing-observations"}
         self.complete(self.second_time)
         self.assertEqual(self.general.call_count, 2)
-        self.assertEqual(self.transition.call_count, 26)
+        self.assertEqual(self.transition.call_count, 2 * len(tiers.RETAINED_FINISH_STAGES))
 
     def test_corrupt_optional_preparation_index_rebuilds_without_accepting_bad_state(self):
         old = self.complete(self.first_time)

@@ -1,3 +1,5 @@
+> Historical Supabase migration record. For the current source policy, rollout and cleanup, use the [Phoenix 2 plan](../phoenix2-only-implementation-plan.md).
+
 # Pumbility current-state inventory
 
 This document freezes the current persistence and processing boundaries before the Supabase migration. It describes executable behavior as of the migration baseline work; where README prose differs from code, code and tests are authoritative.

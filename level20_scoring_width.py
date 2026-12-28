@@ -100,6 +100,23 @@ def prepared_width_points(rows: Sequence[Mapping[str, Any]], goal: str) -> list[
             for point in block:
                 point["values"]["estimatedDifficulty"] = point["input"] = tied_input
                 point["source"] += "-published-tie-block"
+    # A selected lower-tail exception bypasses the tail transform. The next
+    # ordinary block may start below that exception before compression but
+    # finish above it. Use its stored published coordinates through the
+    # crossing, preserving whole ties and the original interval endpoints.
+    previous = -math.inf
+    follows_exception = False
+    for value, block in sorted(blocks.items()):
+        if follows_exception and block[0]["input"] < previous and all(
+                p["metric"].get("finalFolderWidth", {}).get("exceptionPreserved") is False for p in block):
+            for p in block:
+                p["values"] = {field: p["metric"].get(field) for field in FIELDS}
+                p["input"] = value
+                p["source"] += "-exception-crossing"
+        else:
+            follows_exception = any(p["metric"].get("finalFolderWidth", {}).get("exceptionPreserved")
+                                    and value < 20.5 for p in block)
+        previous = block[0]["input"]
     ordered = sorted(points, key=lambda p: (p["metric"]["estimatedDifficulty"], p["id"]))
     _need(all(a["input"] <= b["input"] for a, b in zip(ordered, ordered[1:])),
           "Saved level-20 inputs invert existing chart ordering.")

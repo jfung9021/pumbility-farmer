@@ -30,7 +30,7 @@ test("SSS+ default and explicit URL goals stay stable before and after every sup
   assert.equal(DEFAULT_SCORING_GOAL, "sssplus");
   const historical = { ...fixture, schemaVersion: 51 };
   const current = { ...fixture, schemaVersion: 52 };
-  for (const schemaVersion of [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]) {
+  for (const schemaVersion of [48, 49, 50, 51, 52, 53, 54, 56, 57, 58]) {
     for (const [query, expected] of [
       ["", "sssplus"], ["mode=doubles&metric=pumbility", "sssplus"], ["scoring=bad", "sssplus"],
       ["scoring=general", "general"], ["scoring=ss", "sssplus"], ["scoring=ssplus", "sssplus"], ["scoring=sss", "sssplus"], ["scoring=sssplus", "sssplus"],

@@ -215,10 +215,10 @@ def verify_reconciliation_output(output: str) -> dict[str, object]:
         raise PreCanaryGateError("Reconciliation has unexplained differences.")
 
     mixes = summary.get("mixes")
-    if not isinstance(mixes, Mapping) or set(mixes) != {"phoenix1", "phoenix2"}:
+    if not isinstance(mixes, Mapping) or set(mixes) != {"phoenix2"}:
         raise PreCanaryGateError("Reconciliation did not cover both production mixes.")
     exact_matches: dict[str, int] = {}
-    for mix in ("phoenix1", "phoenix2"):
+    for mix in ("phoenix2",):
         result = mixes[mix]
         if not isinstance(result, Mapping):
             raise PreCanaryGateError("Reconciliation mix evidence is malformed.")

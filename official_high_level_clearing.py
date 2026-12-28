@@ -23,9 +23,7 @@ from tier_postprocessing import compress_difficulty, compression_factor
 
 
 METHOD = "official-d26-clearer-ability-v1"
-COMBINED_METHOD = "official-d26-clearer-ability-combined-v2"
-COMBINED_CAP_POLICY = "any-source-possibly-truncated-v1"
-P1_OBSERVED_CAP_POLICY = "phoenix1-diagnostic-phoenix2-default-v1"
+CAP_POLICY = "phoenix2-default-v1"
 HISTORY_MINIMUM_LEVEL = 23
 TARGET_MINIMUM_LEVEL = 26
 
@@ -59,17 +57,11 @@ def _ability_interval(skills: Sequence[float], chart_id: str,
 
 def _new_metric(board: Mapping[str, Any] | None, skills: Sequence[float],
                 observed: int, chart_id: str, capture_as_of: Any,
-                bootstrap_samples: int, *, combined: bool = False,
-                cap_policy: str = COMBINED_CAP_POLICY, method: str | None = None,
+                bootstrap_samples: int, *, method: str | None = None,
                 history_label: str = "D23+") -> dict[str, Any]:
-    # A union's cardinality is not the cap of either source leaderboard.
-    capped = bool(board and (any(state.get("possiblyTruncated") for state in board["sourceStates"].values())
-                            if combined else (board.get("possiblyTruncated")
+    capped = bool(board and (board.get("possiblyTruncated")
                              or int(board.get("rawRowCount") or 0) >= 300
-                             or int(board.get("maxRank") or 0) >= 300)))
-    reported_capped = capped
-    if combined and cap_policy == P1_OBSERVED_CAP_POLICY:
-        capped = bool(board and board["sourceStates"]["Phoenix2"].get("possiblyTruncated"))
+                             or int(board.get("maxRank") or 0) >= 300))
     count = len(skills)
     coverage = count / observed if observed else 0.
     low, high = _ability_interval(skills, chart_id, bootstrap_samples) if not capped else (None, None)
@@ -77,7 +69,7 @@ def _new_metric(board: Mapping[str, Any] | None, skills: Sequence[float],
               "The official Phoenix 2 leaderboard has no usable observations." if not observed else
               f"No observed clearer has at least 25 other unique official {history_label} clears." if not count and not capped else None)
     result = {
-        **_empty_metric(), "method": method or (COMBINED_METHOD if combined else METHOD), "skillMetric": CLEAR_ABILITY_METRIC,
+        **_empty_metric(), "method": method or METHOD, "skillMetric": CLEAR_ABILITY_METRIC,
         "clearCount": observed, "observedClearCount": observed, "ratedClearCount": count,
         "missingSkillCount": observed - count,
         "q20Skill": float(np.quantile(skills, CLEARING_PERCENTILE, method="linear")) if count else None,
@@ -104,24 +96,6 @@ def _new_metric(board: Mapping[str, Any] | None, skills: Sequence[float],
             "unavailableReason": reason,
         },
     }
-    if combined:
-        reason = ("Official Phoenix 1 and Phoenix 2 leaderboard data is unavailable." if board is None else
-                  "The combined official leaderboard has no usable observations." if not observed else reason)
-        result["unratedReason"] = reason
-        result["clearingEvidence"].update(
-            mix="Phoenix+Phoenix2", asOf=None, sourceDates=copy.deepcopy(capture_as_of),
-            sourceStates=copy.deepcopy((board or {}).get("sourceStates", {})),
-            manifestSha256=(board or {}).get("manifestSha256"),
-            rawRowCount=sum(int(state.get("rawRowCount") or 0)
-                            for state in (board or {}).get("sourceStates", {}).values()),
-            mergedPlayers=observed, maxRank=None,
-            comparability=(board or {}).get("comparability", "no-evidence"),
-            unavailableReason=reason,
-        )
-        if cap_policy == P1_OBSERVED_CAP_POLICY:
-            result["clearingEvidence"].update(capPolicy=cap_policy,
-                possiblyTruncated=reported_capped,
-                status="missing" if board is None else "possibly-truncated" if reported_capped else "empty" if not observed else "available")
     return result
 
 
@@ -152,16 +126,6 @@ def apply_official_high_level_clearing(
     payload: dict[str, Any], phoenix2_capture: Mapping[str, Any],
     current_catalog: Sequence[Mapping[str, Any]] | None = None, *,
     bootstrap_samples: int = 1000,
-) -> dict[str, Any]:
-    return _apply_official_high_level_clearing(payload, phoenix2_capture, current_catalog,
-                                              bootstrap_samples=bootstrap_samples)
-
-
-def _apply_official_high_level_clearing(
-    payload: dict[str, Any], phoenix2_capture: Mapping[str, Any],
-    current_catalog: Sequence[Mapping[str, Any]] | None = None, *,
-    bootstrap_samples: int = 1000, combined: bool = False,
-    cap_policy: str = COMBINED_CAP_POLICY,
     mode: str = "Double", target_levels: Sequence[int] | None = None,
     history_minimum_level: int = HISTORY_MINIMUM_LEVEL, method: str | None = None,
 ) -> dict[str, Any]:
@@ -171,12 +135,10 @@ def _apply_official_high_level_clearing(
     Player histories and all calibration are held fixed in the q20 bootstrap.
     """
     if (phoenix2_capture.get("source") != OFFICIAL_SOURCE
-            or phoenix2_capture.get("mix") != ("Phoenix+Phoenix2" if combined else "Phoenix2")):
+            or phoenix2_capture.get("mix") != "Phoenix2"):
         raise ValueError("Official high-level Clearing requires a Phoenix2 piuscores-official capture.")
     if type(bootstrap_samples) is not int or bootstrap_samples < 0:
         raise ValueError("bootstrap_samples must be a nonnegative integer.")
-    if cap_policy not in (COMBINED_CAP_POLICY, P1_OBSERVED_CAP_POLICY) or (not combined and cap_policy != COMBINED_CAP_POLICY):
-        raise ValueError("Unsupported official Clearing cap policy.")
     if mode not in ("Single", "Double") or type(history_minimum_level) is not int or history_minimum_level < 1:
         raise ValueError("Unsupported official Clearing history scope.")
     if target_levels is not None and (not target_levels or any(type(level) is not int or level < history_minimum_level for level in target_levels)):
@@ -209,7 +171,7 @@ def _apply_official_high_level_clearing(
         chart = catalog.get(chart_id)
         if chart is None:
             if is_target(row):
-                raise ValueError("A D26+ target is absent from the current official chart catalog.")
+                raise ValueError("A Clearing target is absent from the current official chart catalog.")
             continue
         if not is_target(chart):
             continue
@@ -220,8 +182,8 @@ def _apply_official_high_level_clearing(
                   if (ability := official_player_ability(histories[player], chart_id)) is not None]
         row["tierMetrics"]["clearing"] = _new_metric(
             boards.get(chart_id), skills, len(samples), chart_id,
-            phoenix2_capture.get("sourceDates") if combined else phoenix2_capture.get("asOf"),
-            bootstrap_samples, combined=combined, cap_policy=cap_policy, method=method,
+            phoenix2_capture.get("asOf"),
+            bootstrap_samples, method=method,
             history_label=f"{'S' if mode == 'Single' else 'D'}{history_minimum_level}+",
         )
         targets.append(row)
@@ -321,8 +283,8 @@ def _apply_official_high_level_clearing(
             "finalMedian": float(np.median([row["tierMetrics"]["clearing"]["estimatedDifficulty"] for row in ordered])) if ordered else None,
         }
     audit = {
-        "version": 2 if combined else 1, "method": method or (COMBINED_METHOD if combined else METHOD),
-        "source": OFFICIAL_SOURCE, "mix": "Phoenix+Phoenix2" if combined else "Phoenix2",
+        "version": 1, "method": method or METHOD,
+        "source": OFFICIAL_SOURCE, "mix": "Phoenix2",
         "asOf": phoenix2_capture.get("asOf"), "minimumLevel": minimum_level,
         "mode": mode, "targetCharts": len(targets), "availableBoards": sum(str(row["chartId"]) in boards for row in targets),
         "historyBoards": len(boards), "percentile": CLEARING_PERCENTILE,
@@ -338,86 +300,4 @@ def _apply_official_high_level_clearing(
                         "minimumPlayers": 5, "conditions": "fixed player histories, folder reference, spread and recentering; excludes selection and calibration uncertainty",
                         "cappedDifficultyIntervals": "unavailable-floor-assignment"},
     }
-    if combined:
-        audit.update(sourceDates=copy.deepcopy(phoenix2_capture["sourceDates"]),
-                     manifestSha256=phoenix2_capture["manifestSha256"],
-                     mergePolicy="full-tag-bidirectional-raw-max-v1",
-                     capPolicy=cap_policy)
-    return audit
-
-
-def apply_combined_official_high_level_clearing(
-    payload: dict[str, Any], merged: Mapping[str, Any],
-    current_catalog: Sequence[Mapping[str, Any]] | None = None, *,
-    bootstrap_samples: int = 1000, cap_policy: str = COMBINED_CAP_POLICY,
-    mode: str = "Double", target_levels: Sequence[int] | None = None,
-    history_minimum_level: int = HISTORY_MINIMUM_LEVEL, method: str | None = None,
-) -> dict[str, Any]:
-    """Reuse legacy numeric clearing calibration over the validated official union.
-
-    The input is merge_official_scores output, never submitted observations.
-    Current chart UUID and mode identify binary clears. Note-count differences
-    affect score normalization, not the existence of an official clear.
-    """
-    if (not isinstance(merged.get("boards"), Mapping) or not isinstance(merged.get("charts"), Mapping)
-            or not isinstance(merged.get("manifestSha256"), str)
-            or len(merged["manifestSha256"]) != 64
-            or set(merged.get("sourceDates", {})) != {"Phoenix", "Phoenix2"}):
-        raise ValueError("Combined official Clearing requires a validated official score merge.")
-    catalog = merged.get("currentCatalog")
-    if not isinstance(catalog, list) or not catalog:
-        raise ValueError("Combined official Clearing requires the current official catalog.")
-    indexed = {_chart_id(chart): chart for chart in catalog}
-    if current_catalog is not None:
-        for chart in current_catalog:
-            if _is_mode(chart, mode, history_minimum_level):
-                expected = indexed.get(_chart_id(chart))
-                if expected is None or any(chart.get(k) != expected.get(k) for k in ("type", "level")):
-                    raise ValueError("Combined official Clearing catalog differs from the pinned current catalog.")
-    boards = {}
-    comparability_diagnostics = defaultdict(list)
-    for cid, chart in indexed.items():
-        if not _is_mode(chart, mode, history_minimum_level):
-            continue
-        metadata = merged["charts"].get(cid)
-        observations = merged["boards"].get(cid, {})
-        if not isinstance(metadata, Mapping):
-            raise ValueError("A current official history chart lacks comparability metadata.")
-        source_states = metadata.get("sourceStates", {})
-        if set(source_states) != {"Phoenix", "Phoenix2"}:
-            raise ValueError("Combined official Clearing requires both source board states.")
-        comparability_diagnostics[metadata.get("comparability", "unknown")].append(cid)
-        if not observations and not any(s.get("status") in ("available", "empty") for s in source_states.values()):
-            continue
-        boards[cid] = {"chartId": cid, "entries": [
-            {"playerId": player, "score": score, "isSupplemented": False}
-            for player, score in observations.items()],
-            "rawRowCount": len(observations), "maxRank": None,
-            "cutoffScore": min(observations.values(), default=None), "asOf": None,
-            "sourceStates": copy.deepcopy(source_states), "comparability": metadata["comparability"],
-            "manifestSha256": merged["manifestSha256"]}
-    capture = {"source": OFFICIAL_SOURCE, "mix": "Phoenix+Phoenix2", "catalog": catalog,
-               "boards": boards, "asOf": None, "sourceDates": merged["sourceDates"],
-               "manifestSha256": merged["manifestSha256"]}
-    audit = _apply_official_high_level_clearing(payload, capture, catalog,
-                                               bootstrap_samples=bootstrap_samples, combined=True, cap_policy=cap_policy,
-                                               mode=mode, target_levels=target_levels,
-                                               history_minimum_level=history_minimum_level, method=method)
-    for row in payload.get("singles" if mode == "Single" else "doubles", []):
-        cid = str(row["chartId"])
-        if (row["level"] >= (min(target_levels) if target_levels is not None else TARGET_MINIMUM_LEVEL)
-                and (target_levels is None or int(row["level"]) in target_levels)):
-            metric = row["tierMetrics"]["clearing"]
-            metadata = merged["charts"][cid]
-            metric["clearingEvidence"].update(comparabilityPolicy="current-chart-id-and-mode")
-            if cap_policy == P1_OBSERVED_CAP_POLICY and metric["clearingEvidence"].get("sourceStates", {}).get("Phoenix", {}).get("possiblyTruncated"):
-                metric["provisionalReasons"].append("phoenix1-cap-ignored-for-estimation")
-                if metric["evidenceStatus"] == "Published":
-                    metric["evidenceStatus"] = "Provisional"
-            if metadata.get("comparability") not in ("same", "single-source-known", "no-evidence"):
-                metric["provisionalReasons"].append("cross-version-note-count-" + metadata.get("comparability", "unknown"))
-                if metric["evidenceStatus"] == "Published":
-                    metric["evidenceStatus"] = "Provisional"
-    audit.update(comparabilityPolicy="current-chart-id-and-mode",
-        historyComparabilityDiagnostics={key: sorted(ids) for key, ids in sorted(comparability_diagnostics.items())})
     return audit

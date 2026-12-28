@@ -1,3 +1,5 @@
+> Historical Supabase migration record. For the current source policy, rollout and cleanup, use the [Phoenix 2 plan](../phoenix2-only-implementation-plan.md).
+
 # Application behavior contract
 
 Existing behavior is frozen for the persistence migration. This is not authorization to alter API shapes, statistical methodology, cache policy, UI ordering, local behavior, or operator workflows.

@@ -43,56 +43,26 @@ def general_scoring_view(row: Mapping[str, Any]) -> dict[str, Any]:
     return {key: copy.deepcopy(row[key]) for key in GENERAL_FIELDS if key in row}
 
 
-def prepare_target_observations(phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
-                                merged: Mapping[str, Any], current_charts: Sequence[Mapping[str, Any]], *, exclusions=None) -> dict[str, Any]:
-    """Reuse current successful-record selection; never join the two identity cohorts."""
-    if exclusions is not None:
-        phoenix1 = exclusions.filter_snapshot(phoenix1, "phoenix1")
-        phoenix2 = exclusions.filter_snapshot(phoenix2, "phoenix2")
+def prepare_target_observations(phoenix2: Mapping[str, Any], official: Mapping[str, Any],
+                                current_charts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Build independent Phoenix 2 submitted and official model populations."""
     catalog = {str(c.get("id", c.get("chartId"))): dict(c) for c in current_charts}
-    submitted, submitted_sources = {}, {name: {} for name in ("phoenix1", "phoenix2")}
-    selected = collect_percentile_scores(phoenix1, phoenix2)
-    individual = {
-        "phoenix1": collect_percentile_scores(phoenix1, {**phoenix2, "scores": []}),
-        "phoenix2": collect_percentile_scores({**phoenix1, "scores": []}, phoenix2),
-    }
-    for (player, cid), (_, score) in sorted(selected.items()):
+    submitted = {}
+    for (player, cid), score in sorted(collect_percentile_scores(phoenix2).items()):
         chart = catalog.get(cid)
         if chart and chart.get("type") in ("Single", "Double") and chart.get("level", 0) >= 16:
             submitted.setdefault(cid, {})["submitted:" + player] = score
-    for source, records in individual.items():
-        for (player, cid), (_, score) in sorted(records.items()):
-            if cid in submitted:
-                submitted_sources[source].setdefault(cid, {})["submitted:" + player] = score
-    old = {str(c["id"]): c for c in phoenix1.get("charts", [])}
-    submitted_metadata = {}
-    for cid, board in submitted.items():
-        chart = catalog[cid]
-        retained = {selected[player.removeprefix("submitted:"), cid][0] for player in board}
-        comparable = True
-        reasons = []
-        for source in retained:
-            origin = old.get(cid) if source == "phoenix1" else chart
-            counts = (chart.get("noteCount"), origin.get("noteCount") if origin else None)
-            known = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in counts)
-            if not known or counts[0] != counts[1]:
-                comparable = False
-                reasons.append("unknown-chart-comparability" if not known else "changed-chart-comparability")
-        submitted_metadata[cid] = {"anchorEligible": comparable, "provisional": not comparable,
-                                   "comparability": "comparable" if comparable else "unknown-or-changed",
-                                   "provisionalReasons": sorted(set(reasons)), "possiblyTruncated": False}
-    official_sources = {mix: {} for mix in ("Phoenix", "Phoenix2")}
-    for cid, board in merged.get("_privateProvenance", {}).items():
-        for player, record in board.items():
-            for observation in record["observations"]:
-                source = official_sources[observation["mix"]].setdefault(cid, {})
-                source[player] = max(source.get(player, -math.inf), observation["score"])
-    return {"catalog": catalog, "submitted": {"boards": submitted, "charts": submitted_metadata,
-                "sourceBoards": submitted_sources},
-            "official": {"boards": copy.deepcopy(merged.get("boards", {})),
-                "charts": copy.deepcopy(merged.get("charts", {})), "sourceBoards": official_sources},
-            "sourceDates": copy.deepcopy(merged.get("sourceDates", {})),
-            "manifestSha256": merged.get("manifestSha256")}
+    metadata = {}
+    for cid in submitted:
+        notes = catalog[cid].get("noteCount")
+        known = type(notes) in (int, float) and math.isfinite(notes) and notes > 0
+        metadata[cid] = {"anchorEligible": known, "provisional": not known,
+                         "comparability": "comparable" if known else "unknown",
+                         "provisionalReasons": [] if known else ["unknown-chart-comparability"],
+                         "possiblyTruncated": False}
+    return {"catalog": catalog, "submitted": {"boards": submitted, "charts": metadata},
+            "official": {"boards": official.get("boards", {}), "charts": official.get("charts", {})},
+            "sourceDates": dict(official.get("sourceDates", {})), "manifestSha256": official.get("manifestSha256")}
 
 
 def fit_target_curve(anchors: Sequence[Mapping[str, Any]], *, minimum_level: int) -> dict[str, Any]:

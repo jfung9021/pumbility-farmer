@@ -7,8 +7,8 @@ export const OFFICIAL_BPM_LABELS = [
 ] as const;
 
 export type OfficialComparisonMode = "singles" | "doubles";
-export const OFFICIAL_COMPARISON_METHOD = "official-comparison-sg-perfect-pg-v2";
-export const OFFICIAL_COMPARISON_FOCAL_METHOD = "official-comparison-sg-perfect-pg-v3";
+export const OFFICIAL_COMPARISON_METHOD = "official-comparison-sg-perfect-pg-v4";
+export const OFFICIAL_COMPARISON_FOCAL_METHOD = "official-comparison-sg-perfect-pg-v5";
 export const MINIMUM_OFFICIAL_SCORES = 200;
 
 export interface OfficialComparisonChart {
@@ -42,20 +42,20 @@ export interface OfficialComparisonBucket {
 }
 
 export interface OfficialComparisonIndex {
-  schemaVersion: 2 | 3;
+  schemaVersion: 4 | 5;
   bpmMetadataVersion?: 1;
   bpmPolicy?: "focal-v1";
   bpmMetadataRevision?: string;
   generation: string;
   generatedAtUtc: string;
-  sourceDates: { Phoenix: string; Phoenix2: string };
+  sourceDates: { Phoenix2: string };
   method: Record<string, unknown>;
   players: { playerKey: string; displayName: string; recordedScoreCount: number }[];
   charts: OfficialComparisonChart[];
 }
 
 export interface OfficialComparisonPlayer {
-  schemaVersion: 2 | 3;
+  schemaVersion: 4 | 5;
   bpmMetadataVersion?: 1;
   bpmPolicy?: "focal-v1";
   bpmMetadataRevision?: string;
@@ -100,12 +100,12 @@ function validBpmIdentity(value: Record<string, unknown>): boolean {
 }
 
 export function validateOfficialComparisonIndex(value: unknown, expectedBpmPolicy?: "focal-v1"): OfficialComparisonIndex {
-  if (!object(value) || (value.schemaVersion !== 2 && value.schemaVersion !== 3) || !text(value.generation)
+  if (!object(value) || (value.schemaVersion !== 4 && value.schemaVersion !== 5) || !text(value.generation)
     || !/^[a-zA-Z0-9_-]+$/.test(value.generation) || !text(value.generatedAtUtc)
-    || !object(value.sourceDates) || !text(value.sourceDates.Phoenix) || !text(value.sourceDates.Phoenix2)
-    || !object(value.method) || value.method.version !== (value.schemaVersion === 3 ? OFFICIAL_COMPARISON_FOCAL_METHOD : OFFICIAL_COMPARISON_METHOD)
-    || value.schemaVersion === 3 && (!validBpmIdentity(value) || value.method.bpmPolicy !== "focal-v1")
-    || expectedBpmPolicy === "focal-v1" && value.schemaVersion !== 3
+    || !object(value.sourceDates) || Object.keys(value.sourceDates).join() !== "Phoenix2" || !text(value.sourceDates.Phoenix2)
+    || !object(value.method) || value.method.version !== (value.schemaVersion === 5 ? OFFICIAL_COMPARISON_FOCAL_METHOD : OFFICIAL_COMPARISON_METHOD)
+    || value.schemaVersion === 5 && (!validBpmIdentity(value) || value.method.bpmPolicy !== "focal-v1")
+    || expectedBpmPolicy === "focal-v1" && value.schemaVersion !== 5
     || !Array.isArray(value.players) || !Array.isArray(value.charts)) {
     invalid("The official comparison catalog is invalid. Rebuild the comparison artifacts.");
   }
@@ -125,7 +125,7 @@ export function validateOfficialComparisonIndex(value: unknown, expectedBpmPolic
       || ![chart.bpmMin, chart.bpmMax].every(bpm => bpm === null || (typeof bpm === "number" && Number.isFinite(bpm)))) {
       invalid("The official comparison chart catalog is invalid.");
     }
-    if (value.schemaVersion === 3 && (chart.songType != null && typeof chart.songType !== "string" || chart.bpmFocal !== null && focalBpm(chart as unknown as OfficialComparisonChart) === null)) {
+    if (value.schemaVersion === 5 && (chart.songType != null && typeof chart.songType !== "string" || chart.bpmFocal !== null && focalBpm(chart as unknown as OfficialComparisonChart) === null)) {
       invalid("The official comparison chart focal BPM is invalid.");
     }
     chartIds.add(chart.chartId);
@@ -139,7 +139,7 @@ export function validateOfficialComparisonPlayer(
   playerKey: string,
 ): OfficialComparisonPlayer {
   if (!object(value) || value.schemaVersion !== index.schemaVersion || value.generation !== index.generation
-    || index.schemaVersion === 3 && (!validBpmIdentity(value) || value.bpmMetadataRevision !== index.bpmMetadataRevision)
+    || index.schemaVersion === 5 && (!validBpmIdentity(value) || value.bpmMetadataRevision !== index.bpmMetadataRevision)
     || value.playerKey !== playerKey || !text(value.displayName)
     || !index.players.some(player => player.playerKey === playerKey)
     || !Array.isArray(value.buckets) || value.buckets.length !== 18 || !object(value.scores)
@@ -179,7 +179,7 @@ export function validateOfficialComparisonPlayer(
       const low = chart?.bpmMin;
       const high = chart?.bpmMax;
       const bucketFor = (bpm: number) => bpm < 150 ? 0 : Math.min(8, Math.floor((bpm - 150) / 10) + 1);
-      if (!chart || chart.mode !== bucket.mode || (index.schemaVersion === 3
+      if (!chart || chart.mode !== bucket.mode || (index.schemaVersion === 5
         ? focalBpmBucket(chart) !== bucket.bucketIndex
         : low == null || high == null || low <= 0 || high < low || bucketFor(low) !== bucket.bucketIndex || bucketFor(high) !== bucket.bucketIndex)) {
         invalid("A contributing chart does not match its official BPM bucket.");

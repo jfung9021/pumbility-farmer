@@ -55,24 +55,14 @@ def _catalog(charts: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, float]
 
 def cleared_chart_ids_by_player(
     source_snapshot: Mapping[str, Any],
-    target_charts: Sequence[Mapping[str, Any]],
 ) -> dict[str, set[str]]:
-    """Validate raw membership before rating filters or snapshot consumption.
-
-    Zero-Pumbility successful scores count. Source/current mode mismatches and
-    charts without a finite current official level cannot supply clearing skill.
-    """
-    catalog = _catalog(target_charts)
-    compatible_ids = {
-        str(chart.get("id", chart.get("chartId")))
-        for chart in source_snapshot.get("charts", [])
-        if isinstance(chart, Mapping)
-        and str(chart.get("id", chart.get("chartId"))) in catalog
-        and catalog[str(chart.get("id", chart.get("chartId")))][0] == chart.get("type")
-    }
+    """Count nonbroken clears on current charts, including zero-Pumbility scores."""
+    if source_snapshot.get("mix", "Phoenix2") != "Phoenix2":
+        raise ValueError("Clearing skill requires a Phoenix 2 snapshot.")
+    catalog = _catalog(source_snapshot.get("charts", []))
     result: dict[str, set[str]] = defaultdict(set)
     for raw in source_snapshot.get("scores", []):
-        if not isinstance(raw, Mapping) or str(raw.get("chartId")) not in compatible_ids:
+        if not isinstance(raw, Mapping) or str(raw.get("chartId")) not in catalog:
             continue
         score = sanitize_score(raw)
         if score is not None:

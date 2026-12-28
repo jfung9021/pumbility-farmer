@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { demoPayloads } from "../lib/demo-data.ts";
+import { demoPayload } from "../lib/demo-data.ts";
 import { chartEvidenceLines, plainTierDataWarning, TIER_INTERVAL_TOOLTIP } from "../lib/tier-evidence-copy.ts";
 import { scoringTargetForGoal } from "../lib/scoring-variants.ts";
 import type { ChartResult, ScoringGoal } from "../lib/types";
 
 function chart(): ChartResult {
-  const row = structuredClone(demoPayloads.phoenix2.singles[0]);
+  const row = structuredClone(demoPayload.singles[0]);
   Object.assign(row, { nContributors: 12, estimatedDifficulty: 20.5, scoringProvisional: false });
   Object.assign(row.tierMetrics!.clearing, { method: "submitted-cross-level-clearing-v2", clearCount: 30,
     ratedClearCount: 12, selectedCount: 25, estimatedDifficulty: 20.6 });
@@ -72,7 +72,7 @@ test("Clearing qualification follows the publication's requirement without raw t
     assert.match(copy, /3 of 6 clearers had enough play history to include/);
     assert.ok(copy.includes(`at least ${minimumScoreRecords} recorded charts in this mode`));
     assert.match(copy, /fewer than 10/);
-    assert.match(copy, /different chart version/);
+    assert.match(copy, /metadata is incomplete or inconsistent/);
     assert.match(copy, /Few similar charts/);
     assert.doesNotMatch(copy, /outside-supported|percentile|anchor|piecewise|threshold|initial fit/i);
   }
@@ -110,16 +110,16 @@ test("limited-data warning keeps the 9/10 threshold for each component and unkno
   assert.match(plainTierDataWarning(row, "scoring")!, /number of usable records is unavailable/);
 });
 
-test("incomplete boards, exclusions, rare attainment and unrated states use everyday warnings", () => {
+test("incomplete boards, uncertain metadata, rare attainment and unrated states use everyday warnings", () => {
   const row = target("sssplus");
   row.scoringPossiblyTruncated = true;
   row.scoringMethod = "target-conditional-pooled-prior-v1";
-  row.scoringComparability = "changed";
+  row.scoringComparability = "single-source-unknown";
   Object.assign(row.tierMetrics!.clearing, { defaultedAtCap: true });
   let copy = chartEvidenceLines(row, "pumbility").join(" ");
   assert.match(copy, /Few players reached SSS\+/);
   assert.match(copy, /leaderboard may be incomplete/);
-  assert.match(copy, /different chart version/);
+  assert.match(copy, /incomplete metadata/);
   assert.match(copy, /Clearing uses a fallback/);
   row.estimatedDifficulty = null;
   row.scoringUnratedReason = "target-variant-unavailable";

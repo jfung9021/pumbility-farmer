@@ -19,8 +19,8 @@ class OfficialNumericIdentityTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         root = Path(self.directory.name)
-        research(root / "research", old_catalog=[chart(), chart(B)], new_catalog=[chart(), chart(B)],
-            old_rows={A: [row()], B: [row(2)]}, new_rows={A: [row(99), row(100, place=2)], B: [row(101)]})
+        research(root / "research", catalog=[chart(), chart(B)],
+            rows={A: [row(99), row(100, place=2)], B: [row(101)]})
         self.path = root / "private/manifest.json"
         self.manifest = import_research_scoring_sources(root / "research", self.path)
 
@@ -103,11 +103,11 @@ class PreparationDescriptorTests(unittest.TestCase):
         self.first = {"generatedAtUtc": "old", "players": [{"playerId": "test", "lastSyncedAtUtc": "old"}],
                       "scores": [{"playerId": "test", "chartId": A, "score": 990000, "recordedAt": "best-time"}]}
         self.arguments = dict(records=[{"chartId": A, "estimatedDifficulty": 20.5}], metadata={"recipe": 1},
-            catalog=[chart()], policy={"rules": []}, general_arguments={"cross_level_clearing": True},
+            catalog=[chart()], general_arguments={"cross_level_clearing": True},
             source_numeric_hash="a" * 64, model_code="model-one", pipeline_code="pipeline-one", producer="retained-v1")
 
     def descriptor(self, first=None, **overrides):
-        return preparation_descriptor(first if first is not None else self.first, {}, **{**self.arguments, **overrides})
+        return preparation_descriptor(first if first is not None else self.first, **{**self.arguments, **overrides})
 
     def test_descriptor_ignores_known_sync_envelope_and_can_index_reference(self):
         changed = copy.deepcopy(self.first)
@@ -122,7 +122,7 @@ class PreparationDescriptorTests(unittest.TestCase):
     def test_every_actual_dependency_and_record_selection_time_remains_exact(self):
         baseline = self.descriptor()
         for field, value in (("records", []), ("metadata", {}), ("catalog", []),
-                ("policy", {"rules": ["exclude"]}), ("general_arguments", {"cross_level_clearing": False}),
+                ("general_arguments", {"cross_level_clearing": False}),
                 ("source_numeric_hash", "b" * 64), ("model_code", "model-two"),
                 ("pipeline_code", "pipeline-two"), ("producer", "retained-v2")):
             with self.subTest(field=field):

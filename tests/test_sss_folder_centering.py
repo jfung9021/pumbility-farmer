@@ -16,7 +16,7 @@ from tier_postprocessing import FIT_FIELDS, compress_difficulty
 def fixture():
     """Small stage-only fixture; the historical model is validated separately."""
     template = json.loads((Path(__file__).parent / "fixtures/sss-target-variants.json").read_text(encoding="utf-8"))
-    payload = {"schemaVersion": 50, "summary": {"method": {"sssRefinement": {
+    payload = {"tierContract": template["tierContract"], "mix": template["mix"], "schemaVersion": 50, "summary": {"method": {"sssRefinement": {
         "ranges": {"official": {"Single": {}, "Double": {}}}}}}, "singles": [], "doubles": [], "coop": [{"preserved": True}]}
 
     def add(mode, level, values, *, first=True, branch=None):

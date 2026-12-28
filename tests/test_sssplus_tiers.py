@@ -56,7 +56,7 @@ def stage_fixture():
     import numpy as np
     from pathlib import Path
     from unittest.mock import patch
-    from tests.test_sss_scoring import fixture as general_fixture
+    from tests.test_sss_scoring import fixture as general_fixture, SOURCE_HASHES
     from sss_scoring import apply_sss_variants, payload_sha256, rank_variants
     from sss_scoring_refinement import apply_sss_refinement
     from sss_folder_centering import apply_folder_centering
@@ -76,9 +76,9 @@ def stage_fixture():
         for mode in ("Single", "Double"):
             for cid in fits[source][mode]["charts"]:
                 if source == "official":
-                    prepared[source]["charts"][cid]["comparability"] = "same"
+                    prepared[source]["charts"][cid]["comparability"] = "single-source-known"
                 prepared[source]["boards"][cid] = {f"synthetic{j}": 997000 if j < 10 else 985000 for j in range(25)}
-    first = apply_sss_variants(general, prepared, fits, source_hashes={"submitted":"b"*64}, bootstrap_samples=200, seed=7)
+    first = apply_sss_variants(general, prepared, fits, source_hashes=SOURCE_HASHES, bootstrap_samples=200, seed=7)
 
     def context(boards, cached, **kwargs):
         data = _prepare(boards, kwargs.get("score_target",990000))
@@ -110,7 +110,7 @@ def stage_fixture():
     target_fits["official"]["Single"]["charts"]["Single-20-0"].update(effect=-100., effectLow=-100.1,effectHigh=-99.9)
     target_fits["official"]["Double"]["charts"]["Double-22-4"].update(effect=100.,effectLow=99.9,effectHigh=100.1)
     with patch("sss_scoring_refinement.recover_point_fit",side_effect=context):
-        candidate, _ = apply_sssplus_tiers(historical,prepared,target_fits,source_hashes={"submitted":"b"*64},bootstrap_samples=200,seed=7)
+        candidate, _ = apply_sssplus_tiers(historical,prepared,target_fits,source_hashes=SOURCE_HASHES,bootstrap_samples=200,seed=7)
     return historical,candidate
 
 

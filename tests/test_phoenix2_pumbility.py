@@ -1,31 +1,14 @@
 import unittest
 
-from phoenix1_score_overrides import build_phoenix1_score_normalizations
 from phoenix2_pumbility import (
     PLATE_CODES,
     SKILL_RATING_REFERENCE_MULTIPLIER,
-    PlateProjectionModel,
-    _snapshot_observations,
-    _weighted_median_plate,
     grade_for_score,
     normalize_plate,
     phoenix2_coop_rating,
     phoenix2_pumbility,
     skill_rating_for_pumbility,
 )
-
-
-SLAM_D24_CHART_ID = "f9cf82a5-d7ac-4ef8-85e4-92e7c7d88870"
-
-
-def snapshot(scores):
-    return {
-        "charts": [
-            {"id": "s18", "type": "Single", "level": 18},
-            {"id": "d18", "type": "Double", "level": 18},
-        ],
-        "scores": scores,
-    }
 
 
 class Phoenix2PumbilityTests(unittest.TestCase):
@@ -49,45 +32,6 @@ class Phoenix2PumbilityTests(unittest.TestCase):
         for score, grade in cases.items():
             with self.subTest(score=score):
                 self.assertEqual(grade_for_score(score), grade)
-
-    def test_slam_score_conversion_is_scoped_to_phoenix1_observations(self) -> None:
-        source = {
-            "scores": [{
-                "playerId": "p",
-                "chartId": SLAM_D24_CHART_ID,
-                "score": 925_641,
-                "plate": "Fair Game",
-                "isBroken": False,
-            }]
-        }
-        catalog_types = {SLAM_D24_CHART_ID: "Double"}
-        normalizations = build_phoenix1_score_normalizations(
-            [{
-                "id": SLAM_D24_CHART_ID,
-                "songName": "Slam",
-                "type": "Double",
-                "difficulty": "D24",
-                "noteCount": 1004,
-            }],
-            [{
-                "id": SLAM_D24_CHART_ID,
-                "songName": "Slam",
-                "type": "Double",
-                "difficulty": "D24",
-                "noteCount": 704,
-            }],
-        )
-
-        phoenix1, _ = _snapshot_observations(
-            source,
-            catalog_types,
-            phoenix1=True,
-            normalizations=normalizations,
-        )
-        phoenix2, _ = _snapshot_observations(source, catalog_types)
-
-        self.assertEqual(phoenix1[0][3], "A")
-        self.assertEqual(phoenix2[0][3], "AA")
 
     def test_formula_uses_mode_grade_plate_and_truncates(self) -> None:
         self.assertEqual(phoenix2_pumbility("Single", 18, "AA+", "Fair Game"), 313.2)
@@ -212,71 +156,3 @@ class Phoenix2PumbilityTests(unittest.TestCase):
                     skill_rating_for_pumbility("Single", value)
         with self.assertRaises(ValueError):
             skill_rating_for_pumbility("Co-op", 300)
-
-    def test_plate_model_uses_p2_precedence_and_player_history(self) -> None:
-        p1 = snapshot(
-            [
-                {
-                    "playerId": "p1",
-                    "chartId": "s18",
-                    "score": 995_000,
-                    "plate": "Rough Game",
-                    "pumbility": 1,
-                    "isBroken": False,
-                },
-                {
-                    "playerId": "p1",
-                    "chartId": "d18",
-                    "score": 995_000,
-                    "plate": "Fair Game",
-                    "pumbility": 1,
-                    "isBroken": False,
-                },
-            ]
-        )
-        p2 = snapshot(
-            [
-                {
-                    "playerId": "p1",
-                    "chartId": "s18",
-                    "score": 995_000,
-                    "plate": "Perfect Game",
-                    "pumbility": 1,
-                    "isBroken": False,
-                }
-            ]
-        )
-        model = PlateProjectionModel(p1, p2)
-        singles = model.distribution("p1", "Single", "SSS+")
-        doubles = model.distribution("p1", "Double", "SSS+")
-        self.assertEqual(singles.source, "phoenix2")
-        self.assertGreater(
-            singles.probabilities["Perfect Game"],
-            singles.probabilities["Rough Game"],
-        )
-        self.assertEqual(doubles.source, "phoenix1")
-        self.assertGreater(
-            doubles.probabilities["Fair Game"],
-            doubles.probabilities["Rough Game"],
-        )
-        self.assertAlmostEqual(sum(singles.probabilities.values()), 1.0)
-
-    def test_weighted_median_plate_uses_order_and_lower_exact_boundary(self) -> None:
-        exact_boundary = {
-            "Rough Game": 0.2,
-            "Fair Game": 0.3,
-            "Talented Game": 0.4,
-            "Marvelous Game": 0.1,
-        }
-        self.assertEqual(_weighted_median_plate(exact_boundary), "Fair Game")
-        self.assertEqual(
-            _weighted_median_plate({"Rough Game": 0.49, "Perfect Game": 0.51}),
-            "Perfect Game",
-        )
-        self.assertEqual(
-            _weighted_median_plate({"Marvelous Game": 1.0}), "Marvelous Game"
-        )
-
-
-if __name__ == "__main__":
-    unittest.main()

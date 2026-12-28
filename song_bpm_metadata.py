@@ -280,8 +280,7 @@ def _resolve(name: str, song_type: str | None, indexes: tuple[dict, dict]) -> di
 
 def resolve_song_bpm(song_name: str, song_type: str | None = None, mix: Any = "Phoenix2", *, catalog: Mapping | None = None) -> dict | None:
     """Resolve one exact current-P2 song, recovering a unique legacy variant."""
-    if resolve_mix(mix).api_value != "Phoenix2":
-        return None
+    resolve_mix(mix)
     document = _runtime() if catalog is None else validate_runtime_catalog(catalog)
     row = _resolve(_text(song_name, "songName"), song_type, _indexes(document))
     return dict(row) if row is not None else None
@@ -325,10 +324,11 @@ class BpmMetadataView:
         document = _runtime() if catalog is None else validate_runtime_catalog(catalog)
         self.identity = {key: document[key] for key in (
             "bpmMetadataVersion", "bpmPolicy", "bpmMetadataRevision")}
-        self._indexes = _indexes(document) if resolve_mix(mix).api_value == "Phoenix2" else None
+        resolve_mix(mix)
+        self._indexes = _indexes(document)
 
     def enrich_chart(self, chart: Mapping) -> dict:
-        return _enrich_chart(chart, self._indexes) if self._indexes is not None else dict(chart)
+        return _enrich_chart(chart, self._indexes)
 
 
 def enrich_chart_bpm(chart: Mapping, mix: Any = "Phoenix2", *, catalog: Mapping | None = None) -> dict:
@@ -337,8 +337,6 @@ def enrich_chart_bpm(chart: Mapping, mix: Any = "Phoenix2", *, catalog: Mapping 
 
 def enrich_charts_bpm(charts: Iterable[Mapping], mix: Any = "Phoenix2", *, catalog: Mapping | None = None) -> list[dict]:
     """Copy rows with full display ranges plus focal values, without rekeying IDs."""
-    if resolve_mix(mix).api_value != "Phoenix2":
-        return [dict(chart) for chart in charts]
     view = BpmMetadataView(mix, catalog=catalog)
     return [view.enrich_chart(chart) for chart in charts]
 

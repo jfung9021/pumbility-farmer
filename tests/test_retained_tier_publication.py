@@ -16,7 +16,7 @@ class RetainedTierPublicationTests(unittest.TestCase):
         self.store = MemoryBlobStore()
 
     def pin(self):
-        reference = tiers.pin_tier_publication_inputs(self.store, first={}, second={}, manifest={},
+        reference = tiers.pin_tier_publication_inputs(self.store, snapshot={}, manifest={},
             records=[], metadata={}, generated_at_utc=self.timestamp)
         return {"inputs": reference, "generatedAtUtc": self.timestamp, "producer": tiers.RETAINED_PRODUCER}
 
@@ -43,12 +43,12 @@ class RetainedTierPublicationTests(unittest.TestCase):
         self.assertEqual(retained.call_args.kwargs["input_reference_sha256"], state["inputs"]["payloadSha256"])
         self.assertEqual(result["schemaVersion"], tiers.APPROVED_SCHEMA)
         self.assertEqual(result["producer"], tiers.RETAINED_PRODUCER)
-        self.assertEqual(result["progressOrdinal"], 20)
-        self.assertEqual(result["totalStages"], 20)
+        self.assertEqual(result["progressOrdinal"], 7 + len(tiers.RETAINED_FINISH_STAGES))
+        self.assertEqual(result["totalStages"], 7 + len(tiers.RETAINED_FINISH_STAGES))
         self.assertEqual(result["completedTargetFits"], 4)
 
     def test_legacy_pinned_inputs_cannot_reach_any_builder(self):
-        payload = {"first": {}, "second": {}, "manifest": {}, "records": [], "metadata": {},
+        payload = {"snapshot": {}, "manifest": {}, "records": [], "metadata": {},
                    "generatedAtUtc": self.timestamp, "pipelineCode": tiers.pipeline_code_identity(True)}
         reference = write_checkpoint(self.store, payload, stage="pinned-inputs", identity=tiers.digest(payload))
         state = {"inputs": reference, "generatedAtUtc": self.timestamp, "producer": tiers.RETAINED_PRODUCER}

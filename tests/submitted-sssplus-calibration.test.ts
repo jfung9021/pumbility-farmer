@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { localCombinedResultsPath, SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { localTierResultsPath, SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { recoverSubmittedSssplusCalibrationBaseline, submittedSssplusInitialRating, validateSubmittedSssplusCalibrationPayload } from "../lib/submitted-sssplus-calibration-validation.ts";
 import { recoverSourceAwareBaseline, validateSourceAwarePayload } from "../lib/source-aware-validation.ts";
 import { resolvePumbilityPolicy } from "../lib/pumbility-policy.ts";
@@ -40,7 +40,7 @@ test("submitted calibration independently replays each stage and recovers the ex
 test("schema57 recognizes the preserved average and compression policies from a valid schema48 baseline", () => {
   const hybrid = JSON.parse(readFileSync(new URL("./fixtures/hybrid-midpoint-tier.json", import.meta.url), "utf8")) as AnalysisPayload;
   const average = applyAveragePumbility(hybrid);
-  validateLocalAnalysisPayload(average, "combined");
+  validateLocalTierPayload(average);
   const projected = { ...average, schemaVersion: 57, summary: { ...average.summary, method: { ...average.summary.method,
     sssScoring: { version: 1, baseSchemaVersion: 48 } } } };
   assert.deepEqual(resolvePumbilityPolicy(projected), { aggregation: "average", requiresRowMarker: true });
@@ -72,8 +72,8 @@ test("the same replay contract accepts a production calibration scope", () => {
 
 test("schema57 remains local, defaults to SSS+ and projects restored submitted components", () => {
   const env = { PIU_LOCAL_ANALYSIS: "1", PIU_LOCAL_SCORING_VARIANT_EXPERIMENT: "submitted-sssplus-calibration" };
-  assert.equal(localCombinedResultsPath(env), SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({ ...env, PIU_LOCAL_ANALYSIS: undefined }), SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath(env), SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({ ...env, PIU_LOCAL_ANALYSIS: undefined }), SUBMITTED_SSSPLUS_CALIBRATION_LOCAL_RESULTS_PATH);
   assert.equal(scoringTargetForPayload(candidate).goal, "sssplus");
   assert.equal(scoringGoalFromSearchParams(new URLSearchParams(), candidate), "sssplus");
   assert.equal(scoringGoalFromSearchParams(new URLSearchParams("scoring=sss"), candidate), "sssplus");
@@ -114,5 +114,5 @@ for (const [name, mutate] of [
 test("the local reader rejects private fields before recovering an earlier schema", () => {
   const changed = structuredClone(candidate);
   Object.assign(restored(changed).scoringVariants!.sssplus!, { gameTag: "private" });
-  assert.throws(() => validateLocalAnalysisPayload(changed, "combined"), /private/);
+  assert.throws(() => validateLocalTierPayload(changed), /private/);
 });

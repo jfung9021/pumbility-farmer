@@ -127,7 +127,7 @@ function validateProjection(payload: AnalysisPayload, full: boolean) {
     for (const row of rows) {
       const s=obj(row.scoringVariants?.[goal]),e=obj(s.scoringLevel20Width),original=obj(e.original),input=obj(e.input);
       need(e.version===1 && e.method===METHOD && e.group===group
-        && /^stored-(?:pre-tail|final-width-pre-tail)(?:-published-tie-block)?$/.test(e.source),"Missing level-20 chart evidence.");
+        && /^stored-(?:pre-tail|final-width-pre-tail)(?:-published-tie-block)?(?:-exception-crossing)?$/.test(e.source),"Missing level-20 chart evidence.");
       for (const f of FIELDS) need(same(s[f],level20WidthValue(input[f],p)) && same(s[f],obj(e.final)[f]),"Incorrect level-20 point or interval.");
       checkFit(s,row.level);
       need(s.difficultyCi95Low===null || s.difficultyCi95High===null || s.difficultyCi95Low<=s.difficultyCi95High,"Reversed level-20 interval.");
@@ -212,6 +212,19 @@ function validatePreservedFields(payload:AnalysisPayload,base:AnalysisPayload) {
     const rawInputs=new Map(points.map(r=>[r.chartId,obj(r.scoringVariants![goal]!.scoringTailPolicy).preTailDifficulty as number]));
     const ties=new Map<number,ChartResult[]>();
     for(const r of points) {const v=r.scoringVariants![goal]!.estimatedDifficulty!,block=ties.get(v)??[];block.push(r);ties.set(v,block);}
+    const crossings=new Set<number>();
+    let previous=-Infinity, followsException=false;
+    for(const [value,block] of [...ties].sort(([a],[b])=>a-b)) {
+      const input=median(block.map(r=>rawInputs.get(r.chartId)!));
+      const exceptions=block.map(r=>obj(r.scoringVariants![goal]).finalFolderWidth?.exceptionPreserved);
+      if(followsException && input<previous && exceptions.every(v=>v===false)) {
+        crossings.add(value);
+        previous=value;
+      } else {
+        followsException=value<20.5 && exceptions.some(Boolean);
+        previous=input;
+      }
+    }
     for(const old of oldRows) {
       const current=payload[mode].find(r=>r.chartId===old.chartId)!;
       const s=obj(old.scoringVariants?.[goal]),c=obj(current.scoringVariants?.[goal]);
@@ -222,11 +235,11 @@ function validatePreservedFields(payload:AnalysisPayload,base:AnalysisPayload) {
       }
       const e=obj(c.scoringLevel20Width),params=obj(parameters[group]),tail=obj(s.scoringTailPolicy);
       const block=ties.get(s.estimatedDifficulty)!;
-      const input=params.basis==="folder"?{
+      const input=params.basis==="folder" && !crossings.has(s.estimatedDifficulty)?{
         estimatedDifficulty:median(block.map(r=>rawInputs.get(r.chartId)!)),
         difficultyCi95Low:tail.preTailDifficultyCi95Low,difficultyCi95High:tail.preTailDifficultyCi95High,
       }:Object.fromEntries(FIELDS.map(f=>[f,s[f]]));
-      const source=(s.finalFolderWidth?"stored-final-width-pre-tail":"stored-pre-tail")+(block.length>1?"-published-tie-block":"");
+      const source=(s.finalFolderWidth?"stored-final-width-pre-tail":"stored-pre-tail")+(block.length>1?"-published-tie-block":"")+(crossings.has(s.estimatedDifficulty)?"-exception-crossing":"");
       const snapshot={...Object.fromEntries([...FIELDS,"difficultyDelta","difficultyDeltaCi95Low","difficultyDeltaCi95High","effectBand","effectBandRank","intervalMethod",...RANKS]
         .filter(k=>k in s).map(k=>[k,s[k]])),initialFitRanks:Object.fromEntries(RANKS.filter(k=>k in s.initialFit).map(k=>[k,s.initialFit[k]]))};
       need(same(e.input,input) && e.source===source && same(e.original,snapshot),"Level-20 inputs differ from the frozen target evidence.");

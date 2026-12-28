@@ -16,7 +16,7 @@ from canonical_json import canonical_json_sha256 as digest
 from mix_registry import resolve_mix
 from official_scoring_sources import canonical_scoring_manifest_sha256, hydrate_official_scoring_manifest
 from pumbility_contract import (
-    combined_tier_blob_path, official_scoring_manifest_path, phoenix1_snapshot_path,
+    combined_tier_blob_path, official_scoring_manifest_path,
     recommendation_blob_path,
 )
 
@@ -95,7 +95,6 @@ def prepare_captured_run_inputs(store, jobs, *, source_job_id: str, expected_man
         _load_typed_checkpoint_shard, _load_typed_checkpoint_snapshot, _typed_manifest,
         _verified_snapshot_reference, typed_checkpoint_path,
     )
-    from phoenix2_sync import sanitize_snapshot
 
     if not _JOB.fullmatch(str(source_job_id)) or not _HASH.fullmatch(str(expected_manifest_sha256)):
         raise CapturedRunInputError("The captured source identity is invalid.")
@@ -128,7 +127,7 @@ def prepare_captured_run_inputs(store, jobs, *, source_job_id: str, expected_man
     snapshot_path = snapshot_reference.get("pathname")
     read(snapshot_path)
     _verified_snapshot_reference(store, checkpoint=checkpoint, reference=snapshot_reference, mix_spec=spec)
-    second = _load_typed_checkpoint_snapshot(store, checkpoint=checkpoint, reference=snapshot_reference, mix_spec=spec)
+    snapshot = _load_typed_checkpoint_snapshot(store, checkpoint=checkpoint, reference=snapshot_reference, mix_spec=spec)
     prepared_reference = checkpoint.get("combinedPreparation")
     if not isinstance(prepared_reference, Mapping):
         raise CapturedRunInputError("The source job has no pinned combined preparation.")
@@ -143,9 +142,8 @@ def prepare_captured_run_inputs(store, jobs, *, source_job_id: str, expected_man
     if prepared.get("snapshotRevision") is not None and (
             not callable(revision_reader) or revision_reader(snapshot_path) != prepared["snapshotRevision"]):
         raise CapturedRunInputError("The pinned captured snapshot revision changed.")
-    first = sanitize_snapshot(read(phoenix1_snapshot_path()), mix="phoenix1")
     expected_snapshots = prepared.get("snapshotHashes")
-    if expected_snapshots != {"phoenix1": digest(first), "phoenix2": digest(second)}:
+    if expected_snapshots != {"phoenix2": digest(snapshot)}:
         raise CapturedRunInputError("The captured submitted source hashes differ.")
     raw_manifest = read(official_scoring_manifest_path())
     if canonical_scoring_manifest_sha256(raw_manifest) != expected_manifest_sha256:
@@ -189,8 +187,7 @@ def prepare_captured_run_inputs(store, jobs, *, source_job_id: str, expected_man
     if (not isinstance(state, Mapping) or state.get("generation") != generation
             or digest(state.get("identity")) != generation
             or state["identity"].get("officialManifest") != expected_manifest_sha256
-            or state["identity"].get("phoenix1") != digest(first)
-            or state["identity"].get("phoenix2") != digest(second)):
+            or state["identity"].get("phoenix2") != digest(snapshot)):
         raise CapturedRunInputError("The source tier generation inputs differ.")
     references = []
     if isinstance(state.get("general"), Mapping):
@@ -235,7 +232,7 @@ def prepare_captured_run_inputs(store, jobs, *, source_job_id: str, expected_man
     for path, value in originals.items():
         if path != checkpoint_path:
             objects[path] = _copy_object(store, value)
-    inputs = {"phoenix1": first, "phoenix2": second, "config": dict(config), "payload": dict(payload),
+    inputs = {"phoenix2": snapshot, "config": dict(config), "payload": dict(payload),
               "typedShards": typed, "typedFrames": frames, "eligiblePlayerCount": checkpoint.get("eligiblePlayerCount"),
               "combinedPreparation": prepared, "context": dict(context), "sourceCheckpoint": _input_projection(checkpoint)}
     inputs["sourceGeneration"] = {"generation": generation, "identity": state["identity"],
@@ -306,12 +303,11 @@ def load_captured_run_inputs(store, bundle_id: str) -> dict[str, Any]:
     manifest = _manifest_from_objects(raw, captures)
     if ({mix: cap["asOf"] for mix, cap in captures.items()} != bundle["sourceDates"]
             or {mix: cap["fetchedAtUtc"] for mix, cap in captures.items()} != bundle["sourceFetchedAtUtc"]
-            or {"phoenix1": digest(inputs["phoenix1"]), "phoenix2": digest(inputs["phoenix2"])} != bundle["sourceSnapshotHashes"]):
+            or {"phoenix2": digest(inputs["phoenix2"])} != bundle["sourceSnapshotHashes"]):
         raise CapturedRunInputError("The bundled source provenance differs.")
     rollback = {name: _load_object(store, ref) for name, ref in bundle.get("rollback", {}).items()}
     from analysis_runtime import _load_typed_checkpoint_snapshot, _load_typed_checkpoint_shard, _typed_manifest
     from tier_pipeline_checkpoints import read_checkpoint
-    from phoenix2_sync import sanitize_snapshot
     class SavedObjects:
         def get_json(self, path):
             return source_objects.get(path)
@@ -323,11 +319,10 @@ def load_captured_run_inputs(store, bundle_id: str) -> dict[str, Any]:
             or checkpoint.get("config") != inputs["config"] or checkpoint.get("payload") != inputs["payload"]
             or checkpoint.get("typedShards") != inputs["typedShards"]):
         raise CapturedRunInputError("The bundled base analysis inputs differ.")
-    second = _load_typed_checkpoint_snapshot(saved, checkpoint=checkpoint,
+    snapshot = _load_typed_checkpoint_snapshot(saved, checkpoint=checkpoint,
         reference=checkpoint["snapshot"], mix_spec=resolve_mix("phoenix2"))
-    first = sanitize_snapshot(source_objects[phoenix1_snapshot_path()], mix="phoenix1")
-    if first != inputs["phoenix1"] or second != inputs["phoenix2"]:
-        raise CapturedRunInputError("The bundled submitted snapshots differ.")
+    if snapshot != inputs["phoenix2"]:
+        raise CapturedRunInputError("The bundled submitted snapshot differs.")
     typed = _typed_manifest(checkpoint)
     for name, dataset in typed["datasets"].items():
         rows = []

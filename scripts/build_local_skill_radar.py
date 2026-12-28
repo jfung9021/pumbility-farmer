@@ -30,17 +30,19 @@ def write_json(path, value):
     os.replace(temp, path)
 
 
-def build(source_root, output_dir, *, tiers_path=None, player_key=None, bpm_policy=None):
+def build(source_root, output_dir, *, tiers_path=None, player_key=None, bpm_policy=None, data_root=None):
     focal = validate_bpm_policy(bpm_policy)
     if focal and player_key is not None:
         raise ValueError("A focal BPM generation must include every eligible player; omit --player-key.")
     identity = bpm_metadata_identity() if focal else {}
-    data = source_root/".local-data/piu-scores"
+    data = data_root or source_root/".local-data/piu-scores"
     players, charts, scores = load_snapshot(data/"phoenix2/current")
     if focal:
         charts = enrich_charts_bpm(charts, mix="Phoenix2")
-    tiers_path = tiers_path or data/"combined/experiments/submitted-sssplus-calibration/web_results.json"
+    tiers_path = tiers_path or data/"phoenix2/tiers/analysis/web_results.json"
+    from pumbility_contract import require_current_tiers
     tiers = json.loads(tiers_path.read_text(encoding="utf-8"))
+    require_current_tiers(tiers)
     if not any("sssplus" in row.get("pumbilityVariants", {}) for mode in ("singles", "doubles") for row in tiers.get(mode, [])):
         raise ValueError("Build the SSS+ Pumbility analysis before generating Skill Radar.")
     if focal and any(key in tiers and tiers[key] != value for key, value in identity.items()):

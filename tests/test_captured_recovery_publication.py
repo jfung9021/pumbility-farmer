@@ -19,9 +19,9 @@ class CapturedPublicationTests(unittest.TestCase):
         self.schema.start(); self.addCleanup(self.schema.stop)
         self.put = patch.object(PumbilityArtifactStore, "_put_json_row")
         self.putter = self.put.start(); self.addCleanup(self.put.stop)
-        self.sources = {"analysis/private/source-revisions/phoenix1.json": {"sha256": "first", "byteSize": 2, "revision": "v1"},
+        self.sources = {
             "analysis/private/source-revisions/phoenix2.json": {"sha256": "consent", "byteSize": 2, "revision": "v2"},
-            "analysis/private/official/scoring/manifest.json": {"sha256": "manifest", "byteSize": 3, "revision": "v2"}}
+            "analysis/private/official/scoring/phoenix2/manifest.json": {"sha256": "manifest", "byteSize": 3, "revision": "v2"}}
         self.revision = patch("pumbility_store._tier_publication_revisions", return_value=dict(self.sources))
         self.revisions = self.revision.start(); self.addCleanup(self.revision.stop)
         self.guard = {"jobId": "analysis-captured-test", "leaseOwner": "owner", "sourceRevisions": dict(self.sources)}
@@ -55,7 +55,7 @@ class CapturedPublicationTests(unittest.TestCase):
         self.putter.assert_not_called()
         self.assertFalse(any(q.lstrip().startswith(("insert", "update", "delete")) for q in self.queries()))
 
-    def test_changed_frozen_or_official_source_cannot_write_pointers(self):
+    def test_changed_submitted_or_official_source_cannot_write_pointers(self):
         for key in self.sources:
             with self.subTest(source=key):
                 changed = dict(self.sources); changed[key] = {**changed[key], "revision": "new"}

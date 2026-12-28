@@ -45,7 +45,7 @@ class RetainedTierProducerTests(unittest.TestCase):
             return {"schemaVersion": tiers.STAGE_SCHEMAS[stage], "generatedAtUtc": timestamp,
                     "summary": {"generatedAtUtc": timestamp}}
         with patch.object(tiers, "load_context", return_value=context), \
-             patch.object(tiers, "_retained_dependencies", return_value=(context[2], context[3], "source")), \
+             patch.object(tiers, "_retained_dependencies", return_value=(context[1], "source")), \
              patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"), \
              patch("scoring_percentile.build_production_tier_payload", return_value={"schemaVersion": 48}), \
              patch("target_fit_cache.load_or_fit_target", fitter), \
@@ -60,7 +60,7 @@ class RetainedTierProducerTests(unittest.TestCase):
              patch("tier_public.validate_tier_publication"):
             for ordinal in range(1, 9):
                 with self.assertRaises(tiers.TierAnalysisPending) as pending:
-                    tiers.build_retained_hosted_tiers([], {}, {}, {}, store=store, arguments=args,
+                    tiers.build_retained_hosted_tiers([], {}, {}, store=store, arguments=args,
                         generated_at_utc=timestamp)
                 self.assertEqual(pending.exception.fit_count, 4)
             generation = pending.exception.generation
@@ -69,7 +69,7 @@ class RetainedTierProducerTests(unittest.TestCase):
                     result = tiers.resume_tier_generation(store, generation, generated_at_utc=timestamp)
                     break
                 except tiers.TierAnalysisPending as progress:
-                    self.assertEqual(progress.total_stages, 20)
+                    self.assertEqual(progress.total_stages, 19)
             else:
                 self.fail("The retained checkpoint chain never finished.")
             self.assertEqual(result, public)
@@ -91,7 +91,7 @@ class RetainedTierProducerTests(unittest.TestCase):
         args = {"official_scoring_manifest": {"_captures": {"Phoenix2": {}}}}
         pending = []
         with patch.object(tiers, "load_context", return_value=context), \
-             patch.object(tiers, "_retained_dependencies", return_value=(context[2], context[3], "source")), \
+             patch.object(tiers, "_retained_dependencies", return_value=(context[1], "source")), \
              patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"), \
              patch("scoring_percentile.build_production_tier_payload", return_value={"schemaVersion": 48}), \
              patch("target_fit_cache.load_or_fit_target", fitter), \
@@ -99,7 +99,7 @@ class RetainedTierProducerTests(unittest.TestCase):
              patch.object(tiers, "_advance_finish", return_value={"retained": True}):
             for _ in range(30):
                 try:
-                    result = tiers.build_retained_hosted_tiers([], {}, {}, {}, store=store,
+                    result = tiers.build_retained_hosted_tiers([], {}, {}, store=store,
                         arguments=args, generated_at_utc=timestamp)
                     break
                 except tiers.TierAnalysisPending as progress:
@@ -115,7 +115,7 @@ class RetainedTierProducerTests(unittest.TestCase):
         self.assertEqual([item.stage for item in pending[:8]],
             ["preparation-general", "preparation-phase-model", "preparation-phase-official", "preparation-phase-provenance",
              "preparation-cohort-1", "preparation-cohort-2", "preparation-cohort-3", "preparation-cohort-4"])
-        self.assertTrue(all(item.fit_count == 4 and item.total_stages == 20 for item in pending))
+        self.assertTrue(all(item.fit_count == 4 and item.total_stages == 19 for item in pending))
         self.assertEqual(tiers._preparation_cohorts({}), tiers.PREPARATION_COHORTS)
         self.assertEqual(tiers._fit_count({}), 8)
 
@@ -127,17 +127,15 @@ class RetainedTierProducerTests(unittest.TestCase):
         from sss_scoring import recover_general_payload
         from sssplus_median_calibration import apply_median_calibration
         from sssplus_spread import apply_sssplus_spread
-        from combined_official_clearing import apply_combined_official_clearing
         from source_aware_tiers import apply_source_aware_tiers
         from submitted_sssplus_calibration import apply_submitted_sssplus_calibration
         from sss_tail_tiers import apply_sss_tail_tiers
         from level20_scoring_width import apply_level20_scoring_width, apply_retained_level20_scoring_width
-        from tests.test_combined_official_clearing import merged_fixture
-        from chart_source_exclusions import ExclusionPolicy
-        from tests.test_sss_scoring import fixture as general_fixture
+        from tests.test_sss_scoring import fixture as general_fixture, SOURCE_HASHES, SOURCE_DATES
 
         def timestamped_fixture():
             values = general_fixture()
+            values[0].update(relativeGroups=[], effectBands=[])
             values[0]["generatedAtUtc"] = "2026-10-26T00:00:00Z"
             return values
 
@@ -152,21 +150,20 @@ class RetainedTierProducerTests(unittest.TestCase):
         self.assertEqual(retained_base["schemaVersion"], BASE_SCHEMA_VERSION)
         with patch("sss_scoring_refinement.recover_point_fit", side_effect=point_context):
             retained, _ = apply_sssplus_tiers(retained_base, prepared, fits,
-                source_hashes={"submitted": "b" * 64}, bootstrap_samples=200, seed=7)
+                source_hashes=SOURCE_HASHES, bootstrap_samples=200, seed=7)
         self.assertEqual(product_rows(legacy), product_rows(retained))
 
-        _, merged = merged_fixture()
-        merged["manifestSha256"] = prepared["manifestSha256"]
-        policy = ExclusionPolicy({"version": 1, "rules": []}, list(prepared["catalog"].values()))
-        identity = {"boards": "a" * 64, "sourceBoards": "b" * 64, "target": 995000, "samples": 200, "seed": 7}
-        provenance = {**policy.public(), "targetFits": [{"goal": "sssplus", "source": "submitted", "mode": "Double", "identity": identity}]}
+        identity = {"boards": "a" * 64, "mix": "Phoenix2", "target": 995000, "samples": 200, "seed": 7}
+        provenance = {"manifestSha256": prepared["manifestSha256"], "sourceDates": SOURCE_DATES,
+            "correctedSourceHashes": SOURCE_HASHES, "targetFits": [
+                {"goal": "sssplus", "source": source, "mode": mode, "identity": identity}
+                for source in ("official", "submitted") for mode in ("Single", "Double")]}
         fit = copy.deepcopy(fits["submitted"]["Double"])
         fit["policy"].update(bootstrapSamples=200, selectedRegularization=.01)
         for producer in (
             lambda value: apply_median_calibration(value, policy_version=3),
             lambda value: apply_sssplus_spread(value, rare_adjustments={}, rare_policy={"fixture": True}),
-            lambda value: apply_combined_official_clearing(value, merged)[0],
-            lambda value: apply_source_aware_tiers(value, value, provenance),
+            lambda value: apply_source_aware_tiers(value, provenance),
             lambda value: apply_submitted_sssplus_calibration(value, fit, fit_identity=identity, local_only=False),
         ):
             legacy, retained = producer(legacy), producer(retained)

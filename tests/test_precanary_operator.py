@@ -89,10 +89,10 @@ class HostedPreCanaryOperatorTests(unittest.TestCase):
         known = FileNotFoundError(
             2,
             "private path",
-            "/var/task/public/data/phoenix1.manifest.json",
+            "/var/task/lib/data/nevsister-chart-videos.json",
         )
         unknown = FileNotFoundError(2, "private path", "/var/task/private.json")
-        self.assertEqual(_safe_missing_restore_input(known), "phoenix1-manifest")
+        self.assertEqual(_safe_missing_restore_input(known), "nevsister-videos")
         self.assertIsNone(_safe_missing_restore_input(unknown))
 
     def test_population_parity_evidence_drops_unapproved_values(self) -> None:
@@ -580,7 +580,7 @@ class HostedPreCanaryOperatorTests(unittest.TestCase):
         source = Mock()
         pointers = {
             "recommendations": {
-                "storageSchemaVersion": 3,
+                "storageSchemaVersion": 4,
                 "generationKey": "a" * 20,
                 "inputShardCount": 1,
             }
@@ -607,7 +607,7 @@ class HostedPreCanaryOperatorTests(unittest.TestCase):
             ),
             patch(
                 "scripts.backfill_pumbility_production._read_stable_boundary",
-                return_value=(pointers, {}, {"schemaVersion": 1}),
+                return_value=(pointers, {"schemaVersion": 1}),
             ),
             patch(
                 "scripts.capture_pumbility_migration_baseline._required_production_bytes",

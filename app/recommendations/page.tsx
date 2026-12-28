@@ -624,9 +624,6 @@ function TopScoreDetailDialog({
               {score.nContributors !== null ? (
                 <span><b>{score.nContributors}</b> contributors</span>
               ) : null}
-              {score.phoenix1Contributors !== null && score.phoenix2Contributors !== null ? (
-                <span><b>{score.phoenix1Contributors}/{score.phoenix2Contributors}</b> P1/P2</span>
-              ) : null}
               {score.evidenceStatus ? <span><b>{score.evidenceStatus}</b> evidence</span> : null}
             </div>
           </div>

@@ -25,8 +25,8 @@ test("new official comparison groups a full-range chart by its focal BPM and pin
   const {index, player} = fixture();
   assert.throws(() => validateOfficialComparisonIndex(index,"focal-v1"), /catalog is invalid/);
   const identity = {bpmMetadataVersion:1 as const,bpmPolicy:"focal-v1" as const,bpmMetadataRevision:"a".repeat(64)};
-  Object.assign(index, identity, {schemaVersion:3, method:{version:OFFICIAL_COMPARISON_FOCAL_METHOD,bpmPolicy:"focal-v1"}});
-  Object.assign(player, identity, {schemaVersion:3});
+  Object.assign(index, identity, {schemaVersion:5, method:{version:OFFICIAL_COMPARISON_FOCAL_METHOD,bpmPolicy:"focal-v1"}});
+  Object.assign(player, identity, {schemaVersion:5});
   for (const chart of index.charts) Object.assign(chart, {songType:"Arcade",bpmFocal:null});
   Object.assign(index.charts[0], {bpmMin:100,bpmMax:225,bpmFocal:169});
   player.buckets[2] = {...player.buckets[2],pg:0,radarScore:0,recordedCount:1,contributingCount:1,
@@ -45,14 +45,14 @@ function fixture(recordedScores = 200): { index: OfficialComparisonIndex; player
   const charts = Array.from({ length: recordedScores }, (_, i) => ({ chartId: `chart-${i + 1}`, songName: i ? `Other ${i}` : "Alpha", chartLabel: "S20", mode: "singles" as const, level: 20, bpmMin: i ? null : 150, bpmMax: i ? null : 150 }));
   return {
     index: {
-      schemaVersion: 2, generation: "generation_a", generatedAtUtc: "2026-10-19T00:00:00Z",
-      sourceDates: { Phoenix: "2026-09-06T00:00:00Z", Phoenix2: "2026-10-11T00:00:00Z" },
+      schemaVersion: 4, generation: "generation_a", generatedAtUtc: "2026-10-19T00:00:00Z",
+      sourceDates: { Phoenix2: "2026-10-11T00:00:00Z" },
       method: { version: OFFICIAL_COMPARISON_METHOD, plate: "SG below perfect; PG at perfect" },
       players: [{ playerKey, displayName: "PLAYER#0001", recordedScoreCount: recordedScores }],
       charts,
     },
     player: {
-      schemaVersion: 2, generation: "generation_a", playerKey, displayName: "PLAYER#0001",
+      schemaVersion: 4, generation: "generation_a", playerKey, displayName: "PLAYER#0001",
       buckets: (["singles", "doubles"] as const).flatMap(mode => Array.from({ length: 9 }, (_, bucketIndex) => ({
         mode, bucketIndex, pg: null, radarScore: null, recordedCount: 0, contributingCount: 0, contributors: [],
       }))),
@@ -64,8 +64,8 @@ function fixture(recordedScores = 200): { index: OfficialComparisonIndex; player
 test("an unmatched range stays in official scores while its unknown focal BPM stays out of radar buckets", () => {
   const {index, player} = fixture();
   const identity = {bpmMetadataVersion:1 as const,bpmPolicy:"focal-v1" as const,bpmMetadataRevision:"a".repeat(64)};
-  Object.assign(index, identity, {schemaVersion:3, method:{version:OFFICIAL_COMPARISON_FOCAL_METHOD,bpmPolicy:"focal-v1"}});
-  Object.assign(player, identity, {schemaVersion:3});
+  Object.assign(index, identity, {schemaVersion:5, method:{version:OFFICIAL_COMPARISON_FOCAL_METHOD,bpmPolicy:"focal-v1"}});
+  Object.assign(player, identity, {schemaVersion:5});
   for (const chart of index.charts) Object.assign(chart, {songType:null,bpmFocal:null});
   Object.assign(index.charts[0], {songName:"Future Unknown Song",bpmMin:100,bpmMax:225});
   validateOfficialComparisonIndex(index, "focal-v1");
@@ -77,6 +77,8 @@ test("an unmatched range stays in official scores while its unknown focal BPM st
 test("comparison contract keeps unknown radar buckets and valid zero scores distinct", () => {
   const { index, player } = fixture();
   assert.equal(validateOfficialComparisonIndex(index), index);
+  assert.throws(() => validateOfficialComparisonIndex({ ...index, schemaVersion: 3 }), /catalog is invalid/);
+  assert.throws(() => validateOfficialComparisonIndex({ ...index, sourceDates: { ...index.sourceDates, other: index.generatedAtUtc } }), /catalog is invalid/);
   assert.equal(validateOfficialComparisonPlayer(player, index, playerKey).scores["chart-1"], 0);
   assert.equal(player.buckets[0].pg, null);
   player.buckets[1] = {

@@ -1,3 +1,4 @@
+import { PHOENIX2 } from "./mixes.ts";
 import type { AnalysisPayload, ChartResult, ModeKey } from "./types";
 import { MAXIMUM_PUMBILITY_CALCULATION } from "./pumbility-policy.ts";
 
@@ -207,7 +208,7 @@ function withDemoTierMetrics(charts: ChartResult[]): ChartResult[] {
 
 export const demoPayload: AnalysisPayload = {
   generatedAtUtc: "2026-08-07T04:20:00Z",
-  mix: { key: "phoenix2", apiValue: "Phoenix2", label: "Phoenix 2" },
+  mix: PHOENIX2,
   summary: {
     scriptVersion: "6.11.0-clearing-10-50-official-folder",
     method: {
@@ -252,12 +253,4 @@ export const demoPayload: AnalysisPayload = {
   doubles: withDemoTierMetrics(demoRows.doubles.map((row, index) => makeChart("doubles", row, index))),
   relativeGroups: groupNames.map((name, index) => ({ rank: index + 1, name })),
   effectBands: effectBands.map((band) => ({ ...band })),
-};
-
-export const demoPayloads: Record<"phoenix1" | "phoenix2", AnalysisPayload> = {
-  phoenix1: {
-    ...demoPayload,
-    mix: { key: "phoenix1", apiValue: "Phoenix", label: "Phoenix 1" },
-  },
-  phoenix2: demoPayload,
 };

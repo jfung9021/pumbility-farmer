@@ -1,6 +1,5 @@
 """Recoverable final official Clearing overlay for exactly S24 and D25."""
 from __future__ import annotations
-from retained_tiers import scoring_goals
 
 import copy
 import math
@@ -9,12 +8,12 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from chart_source_exclusions import canonical_hash
-from combined_official_clearing import _rank_pumbility, _refresh_general
+from canonical_json import canonical_json_sha256 as canonical_hash
+from tier_composites import _rank_pumbility, _refresh_general
 from final_folder_width import POLICY, width_parameters, width_value
 from official_clearing_calibration import fit_clearing_spreads
 from official_high_level_clearing import (
-    P1_OBSERVED_CAP_POLICY, apply_combined_official_high_level_clearing,
+    CAP_POLICY, apply_official_high_level_clearing,
 )
 from sss_scoring import MODES, _composite, _derived, payload_sha256
 from tier_postprocessing import _rank_secondary, compress_difficulty, compression_factor
@@ -23,7 +22,7 @@ SCHEMA_VERSION = 58
 BASE_SCHEMA_VERSION = 57
 NAMESPACE = "extendedOfficialClearing"
 STAGE = "extendedOfficialClearingBaseline"
-METHOD = "official-clearer-ability-combined-v3"
+METHOD = "official-clearer-ability-phoenix2-v1"
 INTERVAL_METHOD = "conditional-fixed-extended-official-clearing-and-width-v1"
 TARGETS = [{"mode": "Single", "level": 24, "historyMinimumLevel": 22},
            {"mode": "Double", "level": 25, "historyMinimumLevel": 23}]
@@ -74,16 +73,6 @@ def _copy_overlay(base: Mapping[str, Any]) -> dict:
     return result
 
 
-def _source_policy(policy: Any) -> None:
-    _need(isinstance(policy, Mapping) and policy.get("version") == 1
-          and _hash(policy.get("configSha256")) and _hash(policy.get("effectivePolicySha256"))
-          and isinstance(policy.get("rules"), list), "Extended Clearing requires a pinned source exclusion policy.")
-    semantic = {"version": 1, "rules": [
-        {k: rule[k] for k in ("source", "chartId", "mode", "scope")}
-        for rule in policy["rules"] if rule.get("enabled")]}
-    _need(canonical_hash(semantic) == policy["effectivePolicySha256"], "Extended Clearing source exclusion identity differs.")
-
-
 def _scoring_manifest(base: Mapping[str, Any]) -> str:
     method = base.get("summary", {}).get("method", {})
     value = (method.get("sourceAwareTiers", {}).get("sourcePolicy", {}).get("manifestSha256")
@@ -111,13 +100,20 @@ def apply_extended_official_clearing(base: Mapping[str, Any], merged: Mapping[st
           and NAMESPACE not in base.get("summary", {}).get("method", {}),
           "Extended Clearing requires the frozen schema-57 predecessor and cannot run twice.")
     _need(type(local_only) is bool, "Extended Clearing local_only must be boolean.")
-    _source_policy(merged.get("sourceExclusions"))
-    _need(_hash(merged.get("manifestSha256")) and _hash(merged.get("effectiveInputSha256")),
-          "Extended Clearing requires complete pinned official input hashes.")
-    policy_hash = merged["sourceExclusions"]["effectivePolicySha256"]
-    previous_policy = base["summary"]["method"].get("sourceAwareTiers", {}).get("sourcePolicy", {}).get("effectivePolicySha256")
-    _need(previous_policy is None or previous_policy == policy_hash,
-          "Extended Clearing cannot silently change the frozen source exclusion policy.")
+    _need(_hash(merged.get("manifestSha256")) and set(merged.get("sourceDates", {})) == {"Phoenix2"},
+          "Extended Clearing requires a pinned Phoenix 2 manifest.")
+    catalog = merged["currentCatalog"]
+    capture = {"source": "piuscores-official", "mix": "Phoenix2", "catalog": catalog,
+               "asOf": merged["sourceDates"]["Phoenix2"], "boards": {}}
+    for cid, meta in merged["charts"].items():
+        states = meta.get("sourceStates", {})
+        _need(set(states) == {"Phoenix2"}, "Extended Clearing requires Phoenix 2 boards.")
+        state = states["Phoenix2"]
+        if state.get("status") not in ("available", "empty"):
+            continue
+        capture["boards"][cid] = {**state, "chartId": cid, "entries": [
+            {"playerId": player, "score": score, "isSupplemented": False}
+            for player, score in merged["boards"].get(cid, {}).items()]}
     result = _copy_overlay(base)
     policies, folders = {}, {}
     for target, (_, key) in zip(TARGETS, MODES):
@@ -128,10 +124,12 @@ def apply_extended_official_clearing(base: Mapping[str, Any], merged: Mapping[st
             row[STAGE] = {"clearing": copy.deepcopy(row["tierMetrics"]["clearing"]),
                           "pumbility": copy.deepcopy(row["tierMetrics"]["pumbility"]),
                           "pumbilityVariants": copy.deepcopy(row["pumbilityVariants"])}
-        audit = apply_combined_official_high_level_clearing(
-            {key: rows, "summary": result["summary"]}, merged,
-            bootstrap_samples=bootstrap_samples, cap_policy=P1_OBSERVED_CAP_POLICY,
+        audit = apply_official_high_level_clearing(
+            {key: rows, "summary": result["summary"]}, capture,
+            bootstrap_samples=bootstrap_samples,
             mode=mode, target_levels=[level], history_minimum_level=history, method=METHOD)
+        audit.update(capPolicy=CAP_POLICY, sourceDates=dict(merged["sourceDates"]),
+                     manifestSha256=merged["manifestSha256"])
         policies[mode] = audit
         if not rows:
             continue
@@ -142,8 +140,9 @@ def apply_extended_official_clearing(base: Mapping[str, Any], merged: Mapping[st
             metric = row["tierMetrics"]["clearing"]
             metric["historyMinimumLevel"] = history
             metric["clearingEvidence"].update(mode=mode, historyMinimumLevel=history,
-                minimumOtherCharts=25, topCharts=25, effectiveInputSha256=merged["effectiveInputSha256"],
-                sourcePolicySha256=policy_hash, manifestSha256=merged["manifestSha256"])
+                minimumOtherCharts=25, topCharts=25, capPolicy=CAP_POLICY,
+                sourceStates=copy.deepcopy(merged["charts"][row["chartId"]]["sourceStates"]),
+                sourceDates=dict(merged["sourceDates"]), manifestSha256=merged["manifestSha256"])
             if metric["estimatedDifficulty"] is None:
                 continue
             snapshot = {field: metric[field] for field in FIELDS}
@@ -177,9 +176,9 @@ def apply_extended_official_clearing(base: Mapping[str, Any], merged: Mapping[st
         "version": 1, "method": METHOD, "localOnly": local_only,
         "baseSchemaVersion": base["schemaVersion"], "basePayloadSha256": payload_sha256(base),
         "targets": copy.deepcopy(TARGETS), "scoringManifestSha256": _scoring_manifest(base),
-        "clearingManifestSha256": merged["manifestSha256"], "effectiveInputSha256": merged["effectiveInputSha256"],
-        "sourcePolicy": copy.deepcopy(merged["sourceExclusions"]), "sourceDates": copy.deepcopy(merged["sourceDates"]),
-        "catalogSha256": canonical_hash(merged["currentCatalog"]), "capPolicy": P1_OBSERVED_CAP_POLICY,
+        "clearingManifestSha256": merged["manifestSha256"],
+        "sourceDates": copy.deepcopy(merged["sourceDates"]),
+        "catalogSha256": canonical_hash(merged["currentCatalog"]), "capPolicy": CAP_POLICY,
         "compressionApplications": 1, "compressionFactor": compression_factor(base), "widthPolicy": copy.deepcopy(POLICY),
         "policies": policies, "folders": folders, "modelRefits": 0, "dataFetches": 0}
     validate_extended_official_clearing(result, base)
@@ -211,19 +210,15 @@ def validate_extended_official_clearing(payload: Mapping[str, Any], original: Ma
     marker = payload["summary"]["method"][NAMESPACE]
     _need(marker.get("version") == 1 and marker.get("method") == METHOD
           and type(marker.get("localOnly")) is bool and marker.get("baseSchemaVersion") == (61 if payload["schemaVersion"] == 158 else BASE_SCHEMA_VERSION)
-          and marker.get("targets") == TARGETS and marker.get("capPolicy") == P1_OBSERVED_CAP_POLICY
+          and marker.get("targets") == TARGETS and marker.get("capPolicy") == CAP_POLICY
           and marker.get("compressionApplications") == 1 and marker.get("compressionFactor") == compression_factor(base)
           and marker.get("widthPolicy") == POLICY and marker.get("modelRefits") == 0 and marker.get("dataFetches") == 0,
           "Extended Clearing policy differs.")
     _need(payload_sha256(base) == marker.get("basePayloadSha256") and (original is None or base == original),
           "Extended Clearing cannot recover its exact schema-57 baseline.")
     _need(marker.get("scoringManifestSha256") == _scoring_manifest(base)
-          and all(_hash(marker.get(key)) for key in ("clearingManifestSha256", "effectiveInputSha256", "catalogSha256"))
-          and set(marker.get("sourceDates", {})) == {"Phoenix", "Phoenix2"}, "Extended Clearing input identities differ.")
-    _source_policy(marker.get("sourcePolicy"))
-    previous_policy = base["summary"]["method"].get("sourceAwareTiers", {}).get("sourcePolicy", {}).get("effectivePolicySha256")
-    _need(previous_policy is None or previous_policy == marker["sourcePolicy"]["effectivePolicySha256"],
-          "Extended Clearing changed the frozen source exclusion policy.")
+          and all(_hash(marker.get(key)) for key in ("clearingManifestSha256", "catalogSha256"))
+          and set(marker.get("sourceDates", {})) == {"Phoenix2"}, "Extended Clearing input identities differ.")
     _need(set(marker.get("policies", {})) == {"Single", "Double"}, "Extended Clearing mode policies are incomplete.")
     expected_folders = set()
     for target, (_, key) in zip(TARGETS, MODES):
@@ -231,8 +226,8 @@ def validate_extended_official_clearing(payload: Mapping[str, Any], original: Ma
         rows = [row for row in payload[key] if _target(row)]
         policy = marker["policies"][mode]
         _need(policy.get("method") == METHOD and policy.get("mode") == mode and policy.get("minimumLevel") == level
-              and policy.get("mix") == "Phoenix+Phoenix2" and policy.get("source") == "piuscores-official"
-              and policy.get("capPolicy") == P1_OBSERVED_CAP_POLICY and policy.get("percentile") == .2
+              and policy.get("mix") == "Phoenix2" and policy.get("source") == "piuscores-official"
+              and policy.get("capPolicy") == CAP_POLICY and policy.get("percentile") == .2
               and policy.get("difficultyDeltaScale") == .7 and policy.get("compressionFactor") == compression_factor(base)
               and policy.get("sourceDates") == marker["sourceDates"] and policy.get("manifestSha256") == marker["clearingManifestSha256"]
               and policy.get("targetCharts") == len(rows)
@@ -277,11 +272,10 @@ def validate_extended_official_clearing(payload: Mapping[str, Any], original: Ma
                   and metric.get("historyMinimumLevel") == history and evidence.get("mode") == mode
                   and evidence.get("historyMinimumLevel") == history and evidence.get("minimumOtherCharts") == 25
                   and evidence.get("topCharts") == 25 and evidence.get("source") == "piuscores-official"
-                  and evidence.get("mix") == "Phoenix+Phoenix2" and evidence.get("sourceDates") == marker["sourceDates"]
+                  and evidence.get("mix") == "Phoenix2" and evidence.get("sourceDates") == marker["sourceDates"]
                   and evidence.get("manifestSha256") == marker["clearingManifestSha256"]
-                  and evidence.get("effectiveInputSha256") == marker["effectiveInputSha256"]
-                  and evidence.get("sourcePolicySha256") == marker["sourcePolicy"]["effectivePolicySha256"]
-                  and evidence.get("capPolicy") == P1_OBSERVED_CAP_POLICY
+                  and set(states) == {"Phoenix2"}
+                  and evidence.get("capPolicy") == CAP_POLICY
                   and metric.get("defaultedAtCap") == bool(states.get("Phoenix2", {}).get("possiblyTruncated"))
                   and _same(metric.get("abilityCoverage"), count/observed if observed else 0.)
                   and _same(metric.get("shrinkageWeight"), weight)
@@ -342,15 +336,6 @@ def validate_extended_official_clearing(payload: Mapping[str, Any], original: Ma
                     reasons.append("borrowed-folder-scale" if spreads["basis"] == "neighbor-folder" else "fallback-folder-scale")
                     if status == "Published":
                         status = "Provisional"
-            if metric["clearingEvidence"]["sourceStates"].get("Phoenix", {}).get("possiblyTruncated"):
-                reasons.append("phoenix1-cap-ignored-for-estimation")
-                if status == "Published":
-                    status = "Provisional"
-            comparability = metric["clearingEvidence"].get("comparability")
-            if comparability not in ("same", "single-source-known", "no-evidence"):
-                reasons.append("cross-version-note-count-"+str(comparability))
-                if status == "Published":
-                    status = "Provisional"
             if params["provisional"]:
                 reasons.append("provisional-local-folder-width")
                 if status == "Published":
@@ -403,10 +388,10 @@ def extended_official_clearing_report(payload: Mapping[str, Any], base: Mapping[
                 "levelRank": metric["levelRank"], "provisionalReasons": metric["provisionalReasons"],
                 "pumbility": {goal: {"before": old["pumbilityVariants"][goal]["estimatedDifficulty"],
                     "after": row["pumbilityVariants"][goal]["estimatedDifficulty"]} for goal in row["scoringVariants"]}})
-    return {"schemaVersion": SCHEMA_VERSION, "baseSchemaVersion": BASE_SCHEMA_VERSION, "baseRecovered": True,
+    return {"schemaVersion": SCHEMA_VERSION, "baseSchemaVersion": base["schemaVersion"], "baseRecovered": True,
         "scoringPreserved": True, "targetCharts": len(charts),
         "ratedTargetCharts": sum(c["afterClearing"] is not None for c in charts), "charts": charts,
         "folders": copy.deepcopy(marker["folders"]), "scoringManifestSha256": marker["scoringManifestSha256"],
-        "clearingManifestSha256": marker["clearingManifestSha256"], "effectiveInputSha256": marker["effectiveInputSha256"],
+        "clearingManifestSha256": marker["clearingManifestSha256"],
         "sourceDates": copy.deepcopy(marker["sourceDates"]), "modelRefits": 0, "dataFetches": 0,
         "unchangedScopeSha256": canonical_hash({key: [r for r in base[key] if not _target(r)] for _, key in MODES})}

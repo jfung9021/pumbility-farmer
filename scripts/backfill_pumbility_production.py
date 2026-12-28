@@ -29,17 +29,13 @@ from pumbility_store import (  # noqa: E402
     _assert_schema,
 )
 from scripts.backfill_pumbility_supabase import (  # noqa: E402
-    REFERENCE_JSON_ARTIFACTS,
     _canonical_bytes,
-    _copy_rows,
     _digest,
     _import_mix,
     _import_reference_rows,
-    _timestamp,
 )
 from scripts.capture_pumbility_migration_baseline import (  # noqa: E402
     COMBINED_TIER_POINTER,
-    PHOENIX1_PRIVATE_SNAPSHOT,
     PHOENIX2_ANALYSIS_POINTER,
     PHOENIX2_PRIVATE_SNAPSHOT,
     RECOMMENDATION_POINTER,
@@ -110,14 +106,11 @@ def _snapshot_manifest(snapshot: Mapping[str, Any]) -> dict[str, Any]:
 
 def _read_stable_boundary(
     store: Any, *, max_attempts: int = MAX_BOUNDARY_ATTEMPTS
-) -> tuple[dict[str, dict[str, Any]], dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     if max_attempts < 1 or max_attempts > MAX_BOUNDARY_ATTEMPTS:
         raise ValueError("The production boundary attempt count is outside the safe bound.")
     for attempt in range(max_attempts):
         first_pointers = _read_active_pointers(store)
-        phoenix1 = _required_production_json(
-            store, PHOENIX1_PRIVATE_SNAPSHOT, "frozen Phoenix 1 private snapshot"
-        )
         phoenix2_first = _required_production_json(
             store, PHOENIX2_PRIVATE_SNAPSHOT, "mutable Phoenix 2 private snapshot"
         )
@@ -129,7 +122,7 @@ def _read_stable_boundary(
             _exact_json_bytes(phoenix2_first) == _exact_json_bytes(phoenix2_second)
             and _exact_json_bytes(first_pointers) == _exact_json_bytes(second_pointers)
         ):
-            return first_pointers, phoenix1, phoenix2_first
+            return first_pointers, phoenix2_first
         if attempt + 1 == max_attempts:
             break
     raise RuntimeError("The production publication boundary did not stabilize.")
@@ -199,8 +192,8 @@ def _recommendation_paths(index: Mapping[str, Any]) -> tuple[list[str], str]:
     generation = str(index.get("generationKey") or "")
     if not GENERATION_RE.fullmatch(generation):
         raise RuntimeError("The active recommendation generation key is invalid.")
-    if int(index.get("storageSchemaVersion") or 0) != 3:
-        raise RuntimeError("Production backfill requires the current schema-3 recommendation model.")
+    if int(index.get("storageSchemaVersion") or 0) != 4:
+        raise RuntimeError("Production backfill requires the current schema-4 recommendation model.")
     shard_count = int(index.get("inputShardCount") or 0)
     if shard_count < 1 or shard_count > 1000:
         raise RuntimeError("The recommendation input shard count is outside the safe bound.")
@@ -209,20 +202,15 @@ def _recommendation_paths(index: Mapping[str, Any]) -> tuple[list[str], str]:
         _recommendation_model_path(generation),
     ]
     for shard in range(shard_count):
-        json_paths.extend(
-            (
-                _recommendation_input_shard_path(generation, "phoenix1", shard),
-                _recommendation_input_shard_path(generation, "phoenix2", shard),
-            )
-        )
+        json_paths.append(_recommendation_input_shard_path(generation, "phoenix2", shard))
     return json_paths, _recommendation_score_model_path(generation)
 
 
 def _copy_cached_players(source: Any, target: PumbilityArtifactStore) -> int:
     copied = 0
     for prefix in (
-        "analysis/private/recommendation-player-state/",
-        "analysis/recommendations/players/",
+        "analysis/private/recommendation-player-state/phoenix2/",
+        "analysis/recommendations/players/phoenix2/",
     ):
         objects: Sequence[Any] = source.list(prefix)
         if len(objects) > MAX_CACHED_PLAYER_OBJECTS:
@@ -256,176 +244,18 @@ def _copy_active_artifacts(
         source, numeric_path, "recommendation numeric model"
     )
     target.put_bytes(numeric_path, numeric, content_type="application/x-npz")
-    phoenix1_public = json.loads(
-        REFERENCE_JSON_ARTIFACTS["reference/phoenix1/public.json"].read_text(
-            encoding="utf-8"
-        )
-    )
     target.put_json_bundle(
         {
-            "analysis/phoenix1/latest.json": phoenix1_public,
             PHOENIX2_ANALYSIS_POINTER: pointers["phoenix2Analysis"],
             COMBINED_TIER_POINTER: pointers["combinedTier"],
             RECOMMENDATION_POINTER: index,
         }
     )
     return {
-        "jsonArtifacts": len(json_paths) + 4,
+        "jsonArtifacts": len(json_paths) + 3,
         "binaryArtifacts": 1,
         "cachedPlayerArtifacts": _copy_cached_players(source, target),
     }
-
-
-def _import_frozen_phoenix1(
-    connection: Any,
-    manifest: Mapping[str, Any],
-    snapshot: Mapping[str, Any],
-) -> dict[str, int]:
-    """Import the large frozen score set in restartable bounded transactions."""
-    manifest_hash = hashlib.sha256(_canonical_bytes(manifest)).hexdigest()
-    expected = (
-        len(snapshot["players"]),
-        len(snapshot["charts"]),
-        len(snapshot["scores"]),
-    )
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            select
-              (select count(*) from pumbility.player_consents pc where pc.mix_id=m.id and pc.valid_to is null),
-              (select count(*) from pumbility.charts c where c.mix_id=m.id and c.is_active),
-              (select count(*) from pumbility.score_revisions sr where sr.mix_id=m.id and sr.valid_to is null)
-            from pumbility.mixes m where m.mix_key='phoenix1'
-            """
-        )
-        current = tuple(int(value) for value in cursor.fetchone())
-    connection.commit()
-    if current[0:2] == (0, 0) and current[2] == 0:
-        metadata_only = dict(snapshot)
-        metadata_only["scores"] = []
-        with connection.transaction():
-            _import_mix(connection, "phoenix1", manifest, metadata_only)
-    elif current[0:2] != expected[0:2] or current[2] > expected[2]:
-        raise RuntimeError("The frozen Phoenix 1 resume boundary is inconsistent.")
-
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            select ds.id, m.id, r.id
-            from pumbility.data_sources ds
-            join pumbility.mixes m on m.data_source_id=ds.id and m.mix_key='phoenix1'
-            join pumbility.sync_runs r on r.mix_id=m.id and r.content_hash=%s
-            where ds.source_key='piu-scores'
-            order by r.created_at desc limit 1
-            """,
-            (manifest_hash,),
-        )
-        identifiers = cursor.fetchone()
-    connection.commit()
-    if identifiers is None:
-        raise RuntimeError("The frozen Phoenix 1 import run is unavailable for resume.")
-    source_id, mix_id, sync_run_id = identifiers
-
-    scores = snapshot["scores"]
-    for start in range(0, len(scores), FROZEN_SCORE_BATCH_SIZE):
-        batch = scores[start : start + FROZEN_SCORE_BATCH_SIZE]
-        with connection.transaction():
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    create temporary table pumbility_import_score_batch (
-                        upstream_player_id text not null,
-                        upstream_chart_id text not null,
-                        pumbility double precision not null,
-                        score double precision,
-                        letter_grade text,
-                        plate text,
-                        recorded_at_raw text not null,
-                        recorded_at text,
-                        is_broken boolean not null,
-                        row_hash text not null,
-                        primary key (upstream_player_id, upstream_chart_id)
-                    ) on commit drop
-                    """
-                )
-                _copy_rows(
-                    cursor,
-                    "copy pumbility_import_score_batch from stdin",
-                    (
-                        (
-                            row["playerId"],
-                            row["chartId"],
-                            row["pumbility"],
-                            row.get("score"),
-                            row.get("letterGrade"),
-                            row.get("plate"),
-                            str(row.get("recordedAt") or ""),
-                            _timestamp(row.get("recordedAt")),
-                            bool(row.get("isBroken", False)),
-                            _digest(row),
-                        )
-                        for row in batch
-                    ),
-                )
-                cursor.execute(
-                    """
-                    update pumbility.score_revisions sr set valid_to=now()
-                    from pumbility_import_score_batch t
-                    join pumbility.players p on p.data_source_id=%s and p.upstream_player_id=t.upstream_player_id
-                    join pumbility.charts c on c.mix_id=%s and c.upstream_chart_id=t.upstream_chart_id
-                    where sr.mix_id=%s and sr.player_id=p.id and sr.chart_id=c.id
-                      and sr.valid_to is null and sr.row_hash<>t.row_hash
-                    """,
-                    (source_id, mix_id, mix_id),
-                )
-                cursor.execute(
-                    """
-                    insert into pumbility.score_revisions (
-                        mix_id, player_id, chart_id, pumbility, score, letter_grade, plate,
-                        recorded_at_raw, recorded_at, is_broken, payload, row_hash,
-                        valid_from, source_sync_run_id
-                    )
-                    select %s, p.id, c.id, t.pumbility, t.score, t.letter_grade, t.plate,
-                           t.recorded_at_raw, nullif(t.recorded_at,'')::timestamptz,
-                           t.is_broken, '{}'::jsonb, t.row_hash, now(), %s
-                    from pumbility_import_score_batch t
-                    join pumbility.players p on p.data_source_id=%s and p.upstream_player_id=t.upstream_player_id
-                    join pumbility.charts c on c.mix_id=%s and c.upstream_chart_id=t.upstream_chart_id
-                    where not exists (
-                        select 1 from pumbility.score_revisions current
-                        where current.mix_id=%s and current.player_id=p.id
-                          and current.chart_id=c.id and current.valid_to is null
-                    )
-                    """,
-                    (mix_id, sync_run_id, source_id, mix_id, mix_id),
-                )
-        if start == 0 or start + len(batch) == len(scores) or start % 100_000 == 0:
-            print(
-                json.dumps(
-                    {
-                        "status": "importing",
-                        "mix": "phoenix1",
-                        "scoresProcessed": start + len(batch),
-                        "scoresTotal": len(scores),
-                    },
-                    sort_keys=True,
-                )
-            )
-
-    with connection.transaction():
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "select count(*) from pumbility.score_revisions where mix_id=%s and valid_to is null",
-                (mix_id,),
-            )
-            score_count = int(cursor.fetchone()[0])
-            if score_count != expected[2]:
-                raise RuntimeError("The frozen Phoenix 1 score count is incomplete after resume.")
-            cursor.execute(
-                "update pumbility.sync_runs set score_count=%s, updated_at=now() where id=%s",
-                (score_count, sync_run_id),
-            )
-    return {"players": expected[0], "charts": expected[1], "scores": score_count}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -457,13 +287,8 @@ def main(argv: list[str] | None = None) -> int:
 
     OPERATOR_PHASE = "source-boundary"
     source = VercelPrivateBlobStore()
-    pointers, phoenix1, phoenix2 = _read_stable_boundary(source)
+    pointers, phoenix2 = _read_stable_boundary(source)
     counts = {
-        "phoenix1": {
-            "players": len(phoenix1.get("players", [])),
-            "charts": len(phoenix1.get("charts", [])),
-            "scores": len(phoenix1.get("scores", [])),
-        },
         "phoenix2": {
             "players": len(phoenix2.get("players", [])),
             "charts": len(phoenix2.get("charts", [])),
@@ -486,11 +311,6 @@ def main(argv: list[str] | None = None) -> int:
             _claim_lock(cursor)
         connection.commit()
         try:
-            OPERATOR_PHASE = "phoenix1"
-            results["phoenix1"] = _import_frozen_phoenix1(
-                connection, _snapshot_manifest(phoenix1), phoenix1
-            )
-            print(json.dumps({"status": "stage-completed", "stage": "phoenix1"}, sort_keys=True))
             OPERATOR_PHASE = "phoenix2"
             with connection.transaction():
                 results["phoenix2"] = _import_mix(
@@ -499,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"status": "stage-completed", "stage": "phoenix2"}, sort_keys=True))
             OPERATOR_PHASE = "references"
             with connection.transaction():
-                _, reference_counts = _import_reference_rows(connection)
+                reference_counts = _import_reference_rows(connection)
             print(json.dumps({"status": "stage-completed", "stage": "references"}, sort_keys=True))
             OPERATOR_PHASE = "artifacts"
             target = PumbilityArtifactStore(database_url=database_url)

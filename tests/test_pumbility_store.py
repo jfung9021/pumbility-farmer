@@ -1160,8 +1160,9 @@ class PumbilityArtifactStoreTests(unittest.TestCase):
             "charts": [],
             "scores": [],
         }
+        from phoenix2_sync import sanitize_snapshot
         database_input = SimpleNamespace(
-            snapshot={**snapshot, "generatedAtUtc": ""}
+            snapshot=sanitize_snapshot({**snapshot, "generatedAtUtc": ""}, mix="phoenix2")
         )
         connection = Mock()
         connection.__enter__ = Mock(return_value=connection)
@@ -1283,12 +1284,6 @@ class PumbilityArtifactStoreTests(unittest.TestCase):
                 "sha256": "3" * 64,
                 "byteSize": 33,
             },
-            "phoenix1Shards": {
-                "count": 0,
-                "byteSize": 0,
-                "sha256": _sha256([]),
-                "items": [],
-            },
             "phoenix2Shards": {
                 "count": 0,
                 "byteSize": 0,
@@ -1307,9 +1302,8 @@ class PumbilityArtifactStoreTests(unittest.TestCase):
         metadata = {
             "generationKey": generation,
             "playerCount": 7,
-            "phoenix1ShardCount": 0,
             "phoenix2ShardCount": 0,
-            "sourceHashes": {"phoenix1": "a" * 64, "phoenix2": "b" * 64},
+            "sourceHashes": {"phoenix2": "b" * 64},
             "inputSha256": "c" * 64,
             "outputSha256": "d" * 64,
             "artifactManifest": manifest,

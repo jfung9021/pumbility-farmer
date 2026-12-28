@@ -46,13 +46,13 @@ class SemanticIdentityTests(TestCase):
 
     def test_official_policy_catalog_metadata_and_code_are_explicit_dependencies(self):
         arguments = dict(records=[], metadata={}, catalog=[], manifest_sha256="capture-one",
-                         policy={"rules": [], "effectivePolicySha256": "policy-one"}, model_code="code-one")
-        expected = input_identity(self.snapshot, {}, **arguments)
+                         model_code="code-one")
+        expected = input_identity(self.snapshot, **arguments)
         for field, value in (("records", [{"estimatedDifficulty": 20.5}]), ("metadata", {"policy": 2}),
                 ("catalog", [{"id": "new-chart"}]), ("manifest_sha256", "capture-two"),
-                ("policy", {"rules": ["new-rule"]}), ("model_code", "code-two")):
+                ("model_code", "code-two")):
             with self.subTest(field=field):
-                self.assertNotEqual(expected, input_identity(self.snapshot, {}, **{**arguments, field: value}))
+                self.assertNotEqual(expected, input_identity(self.snapshot, **{**arguments, field: value}))
 
     def test_backend_optional_index_integrity_failure_is_a_miss(self):
         from pumbility_store import PumbilityArtifactIntegrityError
@@ -80,8 +80,6 @@ class CrossRunTierCacheTests(TestCase):
         self.stack.enter_context(patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"))
         self.stack.enter_context(patch("production_tiers.pipeline_code_identity", return_value="pipeline-one"))
         self.stack.enter_context(patch("production_tiers.stage_code_identity", side_effect=lambda stage: "code:" + stage))
-        self.stack.enter_context(patch("chart_source_exclusions.load_exclusions",
-                                      return_value=SimpleNamespace(semantic_hash=lambda: "policy")))
         self.general = self.stack.enter_context(patch("scoring_percentile.build_production_tier_payload",
             return_value={"schemaVersion": 48, "values": [20.5], "generatedAtUtc": self.first_time}))
         self.fitter = self.stack.enter_context(patch("sss_scoring_model.fit_target_model"))
@@ -99,7 +97,7 @@ class CrossRunTierCacheTests(TestCase):
         for goal in ("sss", "sssplus"):
             for source in ("official", "submitted"):
                 for mode, _ in tiers.MODES:
-                    boards, _, identity = tiers.cohort(self.context[-1], goal, source, mode)
+                    boards, identity = tiers.cohort(self.context[-1], goal, source, mode)
                     self.store.put_json(tiers.fit_path(identity), {"identity": identity, "fit": fit_for(boards, identity["target"])})
 
     @staticmethod
@@ -114,16 +112,18 @@ class CrossRunTierCacheTests(TestCase):
             "computedAtUtc": full["generatedAtUtc"], "computedInputs": input_identity,
             "computedGeneration": tiers.digest(input_identity),
             "computationIdentity": tiers.digest(computation_identity)}
-        value = {"schemaVersion": 57, "generatedAtUtc": full["generatedAtUtc"], "singles": [], "doubles": [],
+        from pumbility_contract import TIER_MIX, TIER_CONTRACT
+        from tests.test_sss_scoring import SOURCE_DATES, SOURCE_HASHES
+        value = {"mix": TIER_MIX, "tierContract": TIER_CONTRACT, "schemaVersion": 57, "generatedAtUtc": full["generatedAtUtc"], "singles": [], "doubles": [],
             "summary": {"method": {"productionTierPublication": publication,
-                "sourceAwareTiers": {"sourcePolicy": {"effectivePolicySha256": "policy"}},
+                "sourceAwareTiers": {"sourcePolicy": {"sourceDates": SOURCE_DATES, "correctedSourceHashes": SOURCE_HASHES}},
                 "submittedSssplusCalibration": {"localOnly": False}}},
             "tierListView": {"kind": "list", "detailsPrefix": "unchanged-computed-detail-prefix"}}
         publication["publicPayloadSha256"] = tiers.public_digest(value)
         return value
 
     def advance(self, created, first=None, progress=None):
-        return tiers.build_hosted_tiers([], {}, first or {}, {}, store=self.store,
+        return tiers.build_hosted_tiers([], {}, first or {}, store=self.store,
             arguments=self.arguments, generated_at_utc=created, on_progress=progress)
 
     def complete(self, created, first=None):
@@ -155,8 +155,8 @@ class CrossRunTierCacheTests(TestCase):
         self.assertNotIn("detailsGeneratedAtUtc", old["tierListView"])
         self.assertEqual(self.store.binary_values, binaries)
         self.assertEqual(progress[-1]["generation"], tiers.digest(after["inputs"]))
-        self.assertEqual(progress[-1]["ordinal"], 18)
-        self.assertEqual(self.transition.call_count, 7)
+        self.assertEqual(progress[-1]["ordinal"], 11 + len(tiers.FINISH_STAGES))
+        self.assertEqual(self.transition.call_count, len(tiers.FINISH_STAGES))
         self.general.assert_called_once()
         self.fitter.assert_not_called()
         tiers.validate_public_tiers(current)
@@ -179,7 +179,7 @@ class CrossRunTierCacheTests(TestCase):
                     pass
             else:
                 self.fail("Reused computation did not complete")
-        self.assertEqual(self.transition.call_count, 7)
+        self.assertEqual(self.transition.call_count, len(tiers.FINISH_STAGES))
         self.assertTrue(all(call.args[-1] == self.first_time for call in self.transition.call_args_list))
         publication = current["summary"]["method"]["productionTierPublication"]
         old_state = self.store.get_json(tiers.PREFIX + "generations/" + publication["computedGeneration"] + "/state.json")
@@ -192,7 +192,7 @@ class CrossRunTierCacheTests(TestCase):
         self.arguments["official_snapshot"] = {"capture": "changed-clearing-input"}
         self.complete(self.second_time)
         self.assertEqual(self.general.call_count, 2)
-        self.assertEqual(self.transition.call_count, 14)
+        self.assertEqual(self.transition.call_count, 2 * len(tiers.FINISH_STAGES))
 
     def test_backend_optional_state_integrity_failure_rebuilds_current_generation(self):
         from pumbility_store import PumbilityArtifactIntegrityError
@@ -209,7 +209,7 @@ class CrossRunTierCacheTests(TestCase):
         with patch.object(self.store, "get_json", side_effect=read):
             result = self.complete(self.second_time)
         self.assertEqual(result["generatedAtUtc"], self.second_time)
-        self.assertEqual(self.transition.call_count, 14)
+        self.assertEqual(self.transition.call_count, 2 * len(tiers.FINISH_STAGES))
 
     def test_postprocessing_change_can_reuse_general_but_not_stage_chain(self):
         with self.assertRaises(tiers.TierAnalysisPending):
@@ -267,7 +267,7 @@ class CrossRunTierCacheTests(TestCase):
         current = self.complete(self.second_time)
         rebuilt = current["summary"]["method"]["productionTierPublication"]
         self.assertNotEqual(rebuilt["fullArtifactPath"], publication["fullArtifactPath"])
-        self.assertEqual(self.transition.call_count, 14)
+        self.assertEqual(self.transition.call_count, 2 * len(tiers.FINISH_STAGES))
         tiers.validate_public_tiers(current)
 
     def test_missing_optional_publication_is_a_miss_but_network_failure_is_not_hidden(self):
@@ -315,7 +315,7 @@ class CrossRunTierCacheTests(TestCase):
         self.assertEqual(self.general.call_count, 2)
 
     def test_failed_detail_write_never_commits_publication_and_retry_is_idempotent(self):
-        for _ in range(21):
+        for _ in range(14 + len(tiers.FINISH_STAGES)):
             with self.assertRaises(tiers.TierAnalysisPending) as pending:
                 self.advance(self.first_time)
         generation = pending.exception.generation

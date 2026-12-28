@@ -107,19 +107,13 @@ class AnalyzeSupabaseConfigurationTests(unittest.TestCase):
 
 class LatestPromotionTests(unittest.TestCase):
     def test_all_selected_mix_pointers_use_one_atomic_bundle(self) -> None:
-        phoenix1 = _output("phoenix1")
-        phoenix1.payload["mix"] = {
-            "key": "phoenix1",
-            "apiValue": "Phoenix",
-            "label": "Phoenix 1",
-        }
         phoenix2 = _output("phoenix2")
         store = Mock()
-        _publish_latest(store, [phoenix1, phoenix2])
+        _publish_latest(store, [phoenix2])
         payloads = store.put_json_bundle.call_args.args[0]
         self.assertEqual(
             sorted(payloads),
-            ["analysis/phoenix1/latest.json", "analysis/phoenix2/latest.json"],
+            ["analysis/phoenix2/latest.json"],
         )
 
 

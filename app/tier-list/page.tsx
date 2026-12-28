@@ -17,6 +17,7 @@ import { formatDisplayBpm, requireFocalBpmMetadata } from "../../lib/song-bpm";
 import { loadTierChartDetails } from "../../lib/tier-chart-details";
 import { chartEvidenceLines, plainTierDataWarning, TIER_INTERVAL_TOOLTIP } from "../../lib/tier-evidence-copy";
 import { loadWithGenerationRecovery, MODEL_DELAY_THRESHOLD_MS } from "../../lib/refresh-reliability";
+import { isPhoenix2Tier } from "../../lib/mixes";
 import { demoPayload } from "../../lib/demo-data";
 import { resolvePumbilityPolicy, type PumbilityPolicy } from "../../lib/pumbility-policy";
 import { compressDemoPayload, hasMidpointCompression } from "../../lib/tier-postprocessing";
@@ -218,13 +219,10 @@ function ChartDetails({ chart, metric, headingId, detailsLoaded = false }: { cha
           <span><b>{chartGrade(chart, metric)}</b> estimated</span>
           <span>{chartBpmLabel(chart)}</span>
           <span>{selected.evidenceStatus}</span>
-          {sssScoring && metric !== "clearing" ? <span><b>{target.label} ≥{target.score.toLocaleString()}</b> · {chart.scoringSource === "official" ? "Combined official leaderboards" : "Submitted successful best scores"}{metric === "pumbility" ? " + Clearing" : ""}</span> : null}
+          {sssScoring && metric !== "clearing" ? <span><b>{target.label} ≥{target.score.toLocaleString()}</b> · {chart.scoringSource === "official" ? "Phoenix 2 official leaderboards" : "Submitted successful best scores"}{metric === "pumbility" ? " + Clearing" : ""}</span> : null}
           {selectedOfficialEvidence ? <span>{metric === "pumbility" && clearingUnavailable ? "Official Scoring; Clearing unavailable" : metric === "pumbility" && !abilityClearing ? "Official Scoring + player-submitted Clearing" : "Official PIUScores leaderboard"}</span> : metric === "clearing" ? <span>{clearingUnavailable ? "Clearing data unavailable" : "Player-submitted clears"}</span> : submittedProfile ? <span>{metric === "pumbility" ? "Player-submitted score profile + clears" : "Player-submitted score profile"}</span> : null}
           {selectedOfficialEvidence && selected.estimatedDifficulty != null && Math.floor(selected.estimatedDifficulty) !== chart.level ? <span>Estimate outside official level</span> : null}
           {metric === "scoring" ? <span><b>{scoringRecordCount(chart) ?? "Unknown"}</b> usable records</span> : null}
-          {metric === "scoring" && !officialEvidence && !crossScoring && chart.phoenix1Contributors !== undefined && chart.phoenix2Contributors !== undefined ? (
-            <span><b>{chart.phoenix1Contributors}/{chart.phoenix2Contributors}</b> P1/P2</span>
-          ) : null}
           {!isCoop && selected.levelRank !== null && selected.levelComparisonCharts !== null ? (
             <span><b>#{selected.levelRank}</b> of {selected.levelComparisonCharts} in {chart.difficulty}</span>
           ) : null}
@@ -466,7 +464,6 @@ function EstimatedDifficultySection({ charts, metric, compact, mode, value, onSe
 
 export default function TierListPage() {
   const [payload, setPayload] = useState<AnalysisPayload | null>(null);
-  const phoenix2Only = payload?.summary.method.sourceSelection === "phoenix2-only";
   const profileScoring = (payload?.summary.method.scoring as { calibration?: string } | undefined)?.calibration === "folder-scaled-score-profile";
   const upperProfileScoring = (payload?.summary.method.scoring as { version?: number } | undefined)?.version === 2;
   const officialTiers = payload?.summary.method.officialTiers;
@@ -477,7 +474,7 @@ export default function TierListPage() {
   const pumbilityPolicy = resolvePumbilityPolicy(payload);
   const maximumPumbility = pumbilityPolicy?.aggregation === "maximum";
   const localAveragePumbility = payload?.schemaVersion === 45 && pumbilityPolicy?.aggregation === "average";
-  const adjustedAveragePumbility = [45, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0) && pumbilityPolicy?.aggregation === "average";
+  const adjustedAveragePumbility = [45, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0) && pumbilityPolicy?.aggregation === "average";
   const [activeMode, setActiveMode] = useState<ModeKey>("singles");
   const [activeMetric, setActiveMetric] = useState<TierMetricKey>("scoring");
   const [scoringGoal, setScoringGoal] = useState<ScoringGoal>(DEFAULT_SCORING_GOAL);
@@ -487,12 +484,12 @@ export default function TierListPage() {
   const showSssMethod = showScoringGoal && scoringGoal === target.goal && sssAvailable;
   const historicalGoal = scoringGoal === "sss" || scoringGoal === "sssplus";
   const independentTarget = (scoringGoal === "ss" || scoringGoal === "ssplus") && [58, 59, 60].includes(payload?.schemaVersion ?? 0);
-  const refinedSss = independentTarget || historicalGoal && [50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
-  const medianCalibrated = scoringGoal === "sssplus" && [53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
-  const spreadCalibrated = scoringGoal === "sssplus" && [54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
-  const centeredSss = independentTarget || historicalGoal && [51, 52, 53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+  const refinedSss = independentTarget || historicalGoal && [50, 51, 52, 53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+  const medianCalibrated = scoringGoal === "sssplus" && [53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+  const spreadCalibrated = scoringGoal === "sssplus" && [54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+  const centeredSss = independentTarget || historicalGoal && [51, 52, 53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
   const tailPolicy = independentTarget || scoringGoal === "sss" && [59, 60].includes(payload?.schemaVersion ?? 0)
-    || scoringGoal === "sssplus" && [52, 53, 54, 55, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
+    || scoringGoal === "sssplus" && [52, 53, 54, 56, 57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
   const level20Width = Boolean(payload?.summary.method.level20ScoringWidth);
   const submittedSssplusCalibrated = scoringGoal === "sssplus" && [57, 58, 59, 60].includes(payload?.schemaVersion ?? 0);
   const topThreeNoSss = scoringGoal !== "sss" && tailPolicy || (payload?.summary.method.sssRefinement as { version?: number } | undefined)?.version === 2;
@@ -552,19 +549,19 @@ export default function TierListPage() {
       const response = await fetch(`/api/tier-list?bpmPolicy=focal-v1${fresh ? "&fresh=1" : ""}`, { cache: fresh ? "no-store" : "default" });
       if (response.status === 404) {
         setPayload(null);
-        setMessage("No stored combined analysis is available yet.");
+        setMessage("No Phoenix 2 tier list is available yet.");
         return null;
       }
       const latest = await readJsonResponse<AnalysisPayload>(response);
       requireFocalBpmMetadata(latest.bpmMetadata);
-      if (latest.mix?.key !== "combined") {
-        throw new Error("The server returned a version-specific tier list.");
+      if (!isPhoenix2Tier(latest)) {
+        throw new Error("The server returned an incompatible tier list. Refresh after the Phoenix 2 tiers are published.");
       }
       setPayload(latest);
       setMessage(null);
       return latest;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not load the combined tier list.");
+      setMessage(error instanceof Error ? error.message : "Could not load the Phoenix 2 tier list.");
       return null;
     } finally {
       if (showLoading) setLoading(false);
@@ -651,13 +648,10 @@ export default function TierListPage() {
     () => estimatedTierGroups(filteredCharts, activeMetric, activeMode),
     [activeMode, activeMetric, filteredCharts],
   );
-  const officialD26Clearing = modeCharts.some(chart => ["official-d26-clearer-ability-v1", "official-d26-clearer-ability-combined-v2"].includes(chart.tierMetrics?.clearing.method ?? ""));
-  const combinedD26Clearing = modeCharts.some(chart => chart.tierMetrics?.clearing.method === "official-d26-clearer-ability-combined-v2");
-  const p1ObservedD26Clearing = modeCharts.some(chart => chart.tierMetrics?.clearing.clearingEvidence?.capPolicy === "phoenix1-diagnostic-phoenix2-default-v1");
   const showOfficialMethod = activeMode !== "coop" && ((officialTiers?.enabled
     && filteredCharts.some((chart) => activeMetric === "clearing"
       ? chart.tierMetrics?.clearing.skillMetric === "official-clearer-ability" : chart.officialScoringEvidence || chart.officialEvidence))
-    || filteredCharts.some(chart => ["official-d26-clearer-ability-v1", "official-d26-clearer-ability-combined-v2"].includes(chart.tierMetrics?.clearing.method ?? "")));
+    || filteredCharts.some(chart => chart.tierMetrics?.clearing.method === "official-d26-clearer-ability-v1"));
   const showSubmittedMethod = !showOfficialMethod || filteredCharts.some((chart) => activeMetric === "scoring"
     ? chart.scoringMethod === "submitted-score-profile-v2" || !crossLevelScoring && !chart.officialEvidence : chart.tierMetrics?.clearing.skillMetric !== "official-clearer-ability");
   const unratedCharts = useMemo(

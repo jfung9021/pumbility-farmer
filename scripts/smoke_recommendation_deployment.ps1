@@ -518,14 +518,12 @@ $tierList = Invoke-DeploymentRequest `
 Assert-Status $tierList @(200) "tier-list API"
 Assert-ResponseWithinLimit $tierList "tier-list API"
 $tierSchemaVersion = [int](Get-PropertyValue $tierList.Payload "schemaVersion")
-if ($tierSchemaVersion -ne 11 -and (
-    -not [string]::IsNullOrWhiteSpace($AnalysisJobId) -or $tierSchemaVersion -ne 10
-)) {
-    throw "The tier-list API did not return a compatible combined-tier contract."
+if ($tierSchemaVersion -ne 162 -or (Get-PropertyValue $tierList.Payload "tierContract") -ne "phoenix2-tiers-v1") {
+    throw "The active tier contract is incompatible."
 }
 $tierMix = Get-PropertyValue $tierList.Payload "mix"
-if ([string](Get-PropertyValue $tierMix "key") -ne "combined") {
-    throw "The tier-list API did not return the combined mix."
+if ((Get-PropertyValue $tierMix "key") -ne "phoenix2" -or (Get-PropertyValue $tierMix "apiValue") -ne "Phoenix2") {
+    throw "The tier list has invalid Phoenix 2 metadata."
 }
 $tierModes = @("singles", "doubles", "coop")
 foreach ($tierMode in $tierModes) {

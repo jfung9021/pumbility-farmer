@@ -80,7 +80,7 @@ class DebutMetadataTests(unittest.TestCase):
         targets[0]["originalMix"] = "Rise"
         targets[-1].pop("originalMix", None)
         results, _, summary, _ = analyze_snapshot(players, charts, scores,
-                                                  AnalysisConfig(mix="phoenix1", bootstrap_samples=0))
+                                                  AnalysisConfig(mix="phoenix2", bootstrap_samples=0))
         records = build_web_payload(results, summary)
         by_id = {row["chartId"]: row for mode in ("singles", "doubles") for row in records[mode]}
         self.assertEqual(by_id[targets[0]["id"]]["originalMix"], "Rise")
@@ -96,11 +96,11 @@ class DebutMetadataTests(unittest.TestCase):
                    "plate": "RG", "recordedAt": "2026-10-01T00:00:00Z"}
                   for player in range(6) for i, chart in enumerate(charts)]
         snapshot = {"charts": charts, "scores": scores}
-        old_records, _, _ = build_combined_chart_results(snapshot, snapshot)
+        old_records, _, _ = build_combined_chart_results(snapshot)
         updated = deepcopy(snapshot)
         updated["charts"][0]["originalMix"] = "Phoenix2"
         updated["charts"][1]["originalMix"] = "Rise"
-        records, _, metadata = build_combined_chart_results(snapshot, updated)
+        records, _, metadata = build_combined_chart_results(updated)
         by_id = {row["chartId"]: row for row in records}
         self.assertEqual(by_id["chart-0"]["originalMix"], "Phoenix2")
         self.assertEqual(by_id["chart-1"]["originalMix"], "Rise")
@@ -112,7 +112,7 @@ class DebutMetadataTests(unittest.TestCase):
     def test_coop_rows_retain_optional_metadata(self):
         charts = [{"id": "new-coop", "songName": "New", "type": "CoOp", "level": 2, "originalMix": "Phoenix2"},
                   {"id": "old-coop", "songName": "Old", "type": "CoOp", "level": 3}]
-        records, _ = build_coop_chart_results({"charts": [], "scores": []}, {"charts": charts, "scores": []})
+        records, _ = build_coop_chart_results({"charts": charts, "scores": []})
         by_id = {row["chartId"]: row for row in records}
         self.assertEqual(by_id["new-coop"]["originalMix"], "Phoenix2")
         self.assertNotIn("originalMix", by_id["old-coop"])
@@ -126,7 +126,7 @@ class DebutMetadataTests(unittest.TestCase):
         self.assertEqual(next(row for row in result["singles"] if row["chartId"] == charts[0]["id"])["originalMix"], "Phoenix2")
 
     def test_hybrid_replacement_uses_current_metadata_and_public_views_retain_it(self):
-        base, _, _, _ = hybrid_fixture()
+        base, _, _ = hybrid_fixture()
         base["schemaVersion"] = 43
         submitted = deepcopy(base)
         submitted["schemaVersion"] = 26

@@ -109,6 +109,9 @@ test("local list projection matches Python publication DTO and preserves full-pr
   const before = structuredClone(source);
   const actual = compactTierPayload(source);
   assert.deepEqual(actual, expected);
+  assert.equal(actual.tierContract, "phoenix2-tiers-v1");
+  assert.equal(tierChartDetails(source, "d18")?.tierContract, actual.tierContract);
+  assert.deepEqual(tierChartDetails(source, "d18")?.mix, actual.mix);
   assert.deepEqual(source, before);
   for (const goal of ["general", "sss", "sssplus"] as const) {
     const original = source.doubles.map(row => projectScoringGoal(row, goal, "pumbility"));
@@ -128,7 +131,7 @@ test("lazy evidence is deduplicated, retried after failures, and isolated by pub
     calls.push(url);
     if (fail) return Response.json({error:"Temporarily unavailable"}, {status:503});
     const params = new URL(url, "https://example.test").searchParams;
-    return Response.json({generatedAtUtc:params.get("generatedAtUtc"), chart:source.doubles[0]});
+    return Response.json({...tierChartDetails(source, "d18"), generatedAtUtc:params.get("generatedAtUtc")});
   }) as typeof fetch);
   await assert.rejects(load("d18", source.generatedAtUtc), /Temporarily unavailable/);
   fail = false;
@@ -136,7 +139,9 @@ test("lazy evidence is deduplicated, retried after failures, and isolated by pub
   assert.equal(a, b); assert.equal(calls.length, 2);
   await load("d18", source.generatedAtUtc); assert.equal(calls.length, 2);
   await load("d18", "next-generation"); assert.equal(calls.length, 3);
-  const mismatch = createTierChartDetailLoader((async () => Response.json({generatedAtUtc:"wrong", chart:source.doubles[0]})) as typeof fetch);
+  const stale = createTierChartDetailLoader((async () => Response.json({generatedAtUtc:source.generatedAtUtc, chart:source.doubles[0]})) as typeof fetch);
+  await assert.rejects(stale("d18", source.generatedAtUtc), /do not match/);
+  const mismatch = createTierChartDetailLoader((async () => Response.json({...tierChartDetails(source, "d18"), generatedAtUtc:"wrong"})) as typeof fetch);
   await assert.rejects(mismatch("d18", source.generatedAtUtc), /do not match/);
 });
 

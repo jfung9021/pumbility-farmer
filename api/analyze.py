@@ -7,7 +7,7 @@ import os
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 
 from analysis_runtime import (
     PrivateBlobStore,
@@ -31,17 +31,6 @@ def get_analysis(
 ):
     try:
         mix_spec = resolve_mix(mix)
-        if mix_spec.archived:
-            if job_id and job_id.strip():
-                return JSONResponse(
-                    status_code=410,
-                    content={
-                        "outcome": "archived",
-                        "error": f"{mix_spec.label} refresh jobs are no longer available.",
-                        "archiveUrl": mix_spec.archive_url,
-                    },
-                )
-            return RedirectResponse(url=mix_spec.archive_url or "/", status_code=307)
         if job_id and job_id.strip():
             job = RuntimeJobStore(canary_domain="job-status").get(job_id.strip())
             if job is None:

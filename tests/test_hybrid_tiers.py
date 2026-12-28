@@ -15,7 +15,7 @@ from tier_postprocessing import finalize_tiers, initial_fit_payload, validate_po
 
 
 def fixture():
-    base, first, second, charts = clearing_fixture()
+    base, snapshot, charts = clearing_fixture()
     for mode, key in (("Single", "singles"), ("Double", "doubles")):
         for row in base[key]:
             row.update(level=row["level"] + 4, scoringMethod="official-cross-level-v1")
@@ -30,23 +30,23 @@ def fixture():
                 "folder": f"{'S' if mode == 'Single' else 'D'}19", "scoringMethod": "submitted-score-profile-v2",
                 "estimatedDifficulty": 19.7, "difficultyDelta": .2, "evidenceStatus": "Published", "nContributors": 40,
                 "difficultyCi95Low": 19.5, "difficultyCi95High": 19.9, "tierMetrics": {}})
-            first["scores"].extend({"playerId": f"private:{mode}:{2 if index == 5 else 0}:{p}",
+            snapshot["scores"].extend({"playerId": f"private:{mode}:{2 if index == 5 else 0}:{p}",
                 "chartId": cid, "pumbility": 0, "score": 1, "isBroken": False} for p in range(20))
     base["summary"]["method"].update(hybridTiers={**hybrid_tier_method_identity(), "submittedScoring": {
         "method": {"calibration": "folder-scaled-score-profile"}, "scoreProfileCalibration": {}, "confidenceIntervals": {}}},
         officialCrossLevelScoring={"version": 1, "minimumOfficialLevel": 20, "source": "piuscores-official",
             "mergePolicy": "maximum-raw-score", "minimumOtherCharts": 3, "modelVersion": 1,
             "calibrationVersion": 1, "bootstrapSamples": 1000, "manifestSha256": "a" * 64})
-    return base, first, second, charts
+    return base, snapshot, charts
 
 
 class HybridClearingTests(unittest.TestCase):
     def test_upper_anchors_lower_formula_support_and_single_compression(self):
-        base, first, second, charts = fixture()
-        frozen = copy.deepcopy((base, first, second, charts))
-        evidence = prepare_clearing_evidence(first, second, charts)
-        result = apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True)
-        self.assertEqual((base, first, second, charts), frozen)
+        base, snapshot, charts = fixture()
+        frozen = copy.deepcopy((base, snapshot, charts))
+        evidence = prepare_clearing_evidence(snapshot, charts)
+        result = apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True)
+        self.assertEqual((base, snapshot, charts), frozen)
         self.assertEqual(result["schemaVersion"], 46)
         for mode, key in (("Single", "singles"), ("Double", "doubles")):
             anchors = result["summary"]["method"]["crossLevelClearing"]["calibration"][mode]["anchors"]
@@ -68,17 +68,17 @@ class HybridClearingTests(unittest.TestCase):
         self.assertEqual(compressed["coop"], base["coop"])
 
     def test_below20_pool_does_not_change_upper_curve_with_fixed_evidence(self):
-        base, first, second, charts = fixture()
-        evidence = prepare_clearing_evidence(first, second, charts)
+        base, snapshot, charts = fixture()
+        evidence = prepare_clearing_evidence(snapshot, charts)
         with patch("cross_level_clearing.prepare_clearing_evidence", return_value=evidence):
-            before = apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True)
+            before = apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True)
         changed = copy.deepcopy(evidence)
         for cid, chart in changed["catalog"].items():
             if chart["level"] < 20:
                 changed["charts"][cid]["q10Skill"] = 999
                 changed["charts"][cid]["anchorEligible"] = False
         with patch("cross_level_clearing.prepare_clearing_evidence", return_value=changed):
-            after = apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True)
+            after = apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True)
         self.assertEqual(before["summary"]["method"]["crossLevelClearing"]["calibration"],
                          after["summary"]["method"]["crossLevelClearing"]["calibration"])
         for row in after["singles"]:
@@ -87,9 +87,9 @@ class HybridClearingTests(unittest.TestCase):
                 self.assertIn("five comparable", row["tierMetrics"]["clearing"]["unratedReason"])
 
     def test_missing_20_anchor_and_nonincreasing_upper_medians_fail(self):
-        base, first, second, charts = fixture()
+        base, snapshot, charts = fixture()
         for change in ("missing", "nonincreasing"):
-            evidence = prepare_clearing_evidence(first, second, charts)
+            evidence = prepare_clearing_evidence(snapshot, charts)
             for cid, chart in evidence["catalog"].items():
                 if chart["level"] == 20:
                     if change == "missing":
@@ -98,18 +98,18 @@ class HybridClearingTests(unittest.TestCase):
                         evidence["charts"][cid]["q10Skill"] = 999
             with patch("cross_level_clearing.prepare_clearing_evidence", return_value=evidence):
                 with self.assertRaises(ValueError):
-                    apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True)
+                    apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True)
 
     def test_histories_below20_satisfy_record_gate_and_top30_skill(self):
         charts = [{"id": str(i), "type": "Single", "level": 10 if i < 180 else 20, "noteCount": 100}
                   for i in range(200)]
         scores = [{"playerId": "p", "chartId": str(i), "pumbility": 0, "isBroken": False} for i in range(200)]
         source = {"charts": charts, "scores": scores}
-        evidence = prepare_clearing_evidence(source, source, charts)
+        evidence = prepare_clearing_evidence(source, charts)
         self.assertEqual(evidence["diagnostics"]["Single"]["qualifiedPlayers"], 1)
         self.assertAlmostEqual(evidence["charts"]["199"]["q10Skill"], (20 * 20 + 10 * 10) / 30)
         without_lower = {"charts": charts, "scores": scores[180:]}
-        self.assertEqual(prepare_clearing_evidence(without_lower, without_lower, charts)["charts"]["199"]["ratedClearCount"], 0)
+        self.assertEqual(prepare_clearing_evidence(without_lower, charts)["charts"]["199"]["ratedClearCount"], 0)
 
 
 class HybridScoringTests(unittest.TestCase):
@@ -144,7 +144,7 @@ class HybridScoringTests(unittest.TestCase):
         self.assertEqual(absent["scoringMethod"], "official-cross-level-v1")
 
     def test_pinned_restore_only_changes_lower_scoring_and_requires_matching_catalog(self):
-        base, first, second, charts = fixture()
+        base, snapshot, charts = fixture()
         base["schemaVersion"] = 43
         submitted = copy.deepcopy(base)
         submitted["schemaVersion"] = 26
@@ -164,8 +164,8 @@ class HybridScoringTests(unittest.TestCase):
 class HybridRuntimeTests(unittest.TestCase):
     def test_hybrid_checkpoint_is_local_explicit_and_does_not_reinterpret_44(self):
         from analysis_runtime import _validate_checkpoint_combined_tier
-        base, first, second, charts = fixture()
-        candidate = finalize_tiers(apply_cross_level_clearing(base, first, second, charts, hybrid_lower_tiers=True))
+        base, snapshot, charts = fixture()
+        candidate = finalize_tiers(apply_cross_level_clearing(base, snapshot, charts, hybrid_lower_tiers=True))
         flags = {"PIU_LOCAL_HYBRID_TIERS": "1", "PIU_LOCAL_ANALYSIS": "1", "PIU_OFFICIAL_CROSS_LEVEL_SCORING": "1",
                  "PIU_CROSS_LEVEL_CLEARING": "1", "PIU_TIER_MIDPOINT_COMPRESSION": "1"}
         with patch.dict(os.environ, flags):

@@ -1,3 +1,4 @@
+from pumbility_contract import TIER_CONTRACT, TIER_MIX
 import copy
 import os
 import tempfile
@@ -29,7 +30,7 @@ def fixture():
                                              "evidenceStatus": "Unrated" if clearing is None else "Provisional", "ratedClearCount": 25,
                                              "q10Skill": 23.7, "extrapolated": True, "difficultyCi95Low": None, "difficultyCi95High": None},
                                 "pumbility": {"estimatedDifficulty": None}}}
-    return {"schemaVersion": 43, "singles": [row("hard",25,26.6,24.4),row("easy",25,24.4,25.5),row("missing",25,None,25.4)],
+    return {"tierContract": TIER_CONTRACT, "mix": TIER_MIX, "schemaVersion": 43, "singles": [row("hard",25,26.6,24.4),row("easy",25,24.4,25.5),row("missing",25,None,25.4)],
             "doubles": [], "coop": [{"chartId":"coop","estimatedDifficulty":19}], "summary":{"method":{},"modes":{}}}
 
 
@@ -134,7 +135,7 @@ class MidpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/"tiers.json";path.write_text(json.dumps(fixture()),encoding="utf-8")
             protected=Path(directory)/"recommendations.json";protected.write_bytes(b"unchanged")
-            with (patch.object(builder,"COMBINED_OUTPUT_PATH",path),
+            with (patch.object(builder,"TIER_OUTPUT_PATH",path),
                   patch.object(builder,"_read_snapshot",side_effect=AssertionError("No input refit")),
                   patch.object(builder,"build_recommendation_index",side_effect=AssertionError("No recommendation rebuild")),
                   patch.object(sys,"argv",["builder","--compress-tiers"])):
@@ -152,9 +153,9 @@ class MidpointTests(unittest.TestCase):
         rebuilt=scoring_fixtures.apply_cross_level_scoring(finalize_tiers(raw),merged,charts)
         for mode in ("singles","doubles"):
             self.assertEqual(raw[mode],rebuilt[mode])
-        base,p1,p2,charts=clearing_fixtures.fixture()
-        raw=clearing_fixtures.apply_cross_level_clearing(base,p1,p2,charts)
-        rebuilt=clearing_fixtures.apply_cross_level_clearing(finalize_tiers(raw),p1,p2,charts)
+        base,p2,charts=clearing_fixtures.fixture()
+        raw=clearing_fixtures.apply_cross_level_clearing(base,p2,charts)
+        rebuilt=clearing_fixtures.apply_cross_level_clearing(finalize_tiers(raw),p2,charts)
         for mode in ("singles","doubles"):
             self.assertEqual(raw[mode],rebuilt[mode])
 

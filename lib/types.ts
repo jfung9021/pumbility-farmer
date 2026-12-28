@@ -1,4 +1,4 @@
-import type { CombinedMixInfo, MixInfo, MixKey } from "./mixes";
+import type { MixInfo, MixKey, TIER_CONTRACT } from "./mixes";
 
 export type ModeKey = "singles" | "doubles" | "coop";
 export type RecommendationModeKey = "overall" | ModeKey;
@@ -164,12 +164,6 @@ export interface FinalFolderWidthEvidence {
   initialCompressionApplications: number;
 }
 
-export interface ChartSourceExclusionEvidence {
-  rules: Array<{ source: string; chartId: string; mode: string; label: string; reason: string; enabled: boolean }>;
-  capturedSourceStates: Record<string, OfficialScoringSourceState>;
-  effectiveSourceStates: Record<string, OfficialScoringSourceState>;
-}
-
 export interface SubmittedSssplusChartCalibration {
   version: 1;
   method: "submitted-folder-centered-shared-q90-v1";
@@ -253,7 +247,7 @@ export interface TierMetricResult {
 
 export interface ClearingTierMetric extends TierMetricResult {
   finalFolderWidth?: FinalFolderWidthEvidence;
-  method?: "submitted-cross-level-clearing-v1" | "submitted-cross-level-clearing-v2" | "submitted-folder-centered-clearing-v1" | "official-d26-clearer-ability-v1" | "official-d26-clearer-ability-combined-v2" | "official-clearer-ability-combined-v3" | "official-clearer-ability-observed-capped-v1";
+  method?: "submitted-cross-level-clearing-v1" | "submitted-cross-level-clearing-v2" | "submitted-folder-centered-clearing-v1" | "official-d26-clearer-ability-v1";
   clearingEvidence?: OfficialClearingEvidence;
   observedClearCount?: number;
   recenteringShift?: number;
@@ -262,7 +256,6 @@ export interface ClearingTierMetric extends TierMetricResult {
   uncertaintyReason?: string | null;
   unratedReason?: string | null;
   sourceCounts?: Record<string, number>;
-  retainedSources?: string[];
   comparability?: "comparable" | "changed" | "unknown" | "no-evidence";
   anchorEligible?: boolean;
   qualificationExclusions?: Record<string, number>;
@@ -321,18 +314,17 @@ export interface OfficialTierEvidence {
 }
 
 export interface OfficialClearingEvidence extends Omit<OfficialTierEvidence, "status"> {
-  capPolicy?: "phoenix1-diagnostic-phoenix2-default-v1" | "observed-capped-s24-d25-fixed-reference-v1";
-  mix: "Phoenix2" | "Phoenix+Phoenix2";
+  capPolicy?: "phoenix2-default-v1" | "observed-capped-s24-d25-fixed-reference-v1";
+  mix: "Phoenix2";
   status: "available" | "empty" | "possibly-truncated" | "missing";
   sourceDates?: Record<string, string | null>;
   sourceStates?: Record<string, OfficialScoringSourceState>;
   manifestSha256?: string;
   comparability?: string;
-  mergedPlayers?: number;
 }
 
 export interface OfficialScoringSourceState {
-  status: "available" | "empty" | "absent-from-catalog" | "not-mirrored" | "not-captured";
+  status: "available" | "empty" | "absent-from-catalog" | "not-mirrored";
   asOf: string | null;
   rawRowCount: number;
   maxRank: number;
@@ -374,7 +366,7 @@ export interface CrossLevelClearingMethod {
   lowerLevelMethod?: { method: "folder-centered-q10"; difficultyDeltaScale: 0.70; referenceMinimumClearers: 20; referenceMinimumCharts: 5 };
   lowerReferenceSkills?: Record<"Single" | "Double", Record<string, { level: number; threshold: number; referenceCharts: number; chartIds: string[] }>>;
   skillMethod: { version: 1 | 2; topClearCount: 30; minimumScoreRecords: 100 | 200; minimumUniqueClears: 30;
-    difficultyBasis: "current-official-level"; scope: "same-mode-current-catalog"; recordDeduplication: "account-chart-across-mixes" };
+    difficultyBasis: "current-official-level"; scope: "same-mode-current-catalog"; recordDeduplication: "account-chart" };
   sourceDates: Record<string, string | null>;
   inputHashes: Record<string, string>;
   calibration: Record<"Single" | "Double", CrossLevelClearingCurve | null>;
@@ -462,20 +454,11 @@ export interface PumbilityTierMetric extends TierMetricResult {
   clearingSupportCount: number;
 }
 
-export interface ChartRerate {
-  from: string;
-  to: string;
-  delta: number;
-  direction: "uprated" | "downrated";
-  sourceRow: number;
-}
-
 export interface ChartResult {
   submittedSssplusCalibrationBaseline?: {
     scoring: { changed: Record<string, unknown>; added: string[] };
     pumbility: { changed: Record<string, unknown>; added: string[] };
   };
-  combinedOfficialClearingBaseline?: { clearing: ClearingTierMetric; pumbility: PumbilityTierMetric; pumbilityVariants: ScoringVariantMap<PumbilityTierMetric> };
   sssCenteringBaseline?: { scoring: ScoringVariant; pumbility: PumbilityTierMetric };
   sssTailBaseline?: { scoring: ScoringVariant; pumbility: PumbilityTierMetric };
   sssplusCenteringBaseline?: { scoring: ScoringVariant; pumbility: PumbilityTierMetric };
@@ -491,7 +474,6 @@ export interface ChartResult {
   level20WidthBaseline?: Record<string, Record<string, { changed: Record<string, unknown>; added: string[] }>>;
   scoringSubmittedCalibration?: SubmittedSssplusChartCalibration;
   finalFolderWidth?: FinalFolderWidthEvidence;
-  chartSourceExclusions?: ChartSourceExclusionEvidence;
   scoringEstimateBranch?: SssEstimateBranch;
   scoringRefinement?: SssRefinementEvidence;
   /** Complete-board records used by a boundary estimate in compact list rows. */
@@ -602,10 +584,7 @@ export interface ChartResult {
   difficultyCi95High: number | null;
   nContributors: number;
   nPlayersScored: number;
-  phoenix1Contributors?: number;
-  phoenix2Contributors?: number;
   evidenceStatus: EvidenceStatus;
-  phoenix2Rerate?: ChartRerate;
 }
 
 export interface FolderSummary {
@@ -619,24 +598,20 @@ export interface FolderSummary {
 }
 
 export interface CoopDifficultyModelSummary {
-  difficultyModel: string;
+  difficultyModel: "conditional-q75-player-adjusted-log-miss-v5";
   difficultyTransform: string;
   difficultyConditionalQuantile: number;
   difficultyReferenceAbilityPercentile: number;
-  difficultyReferenceSource: "phoenix2";
   difficultyCalibrationAnchors: {
     easiest: 10;
     median: 17;
     hardest: 25;
   };
   abilityCoverageObservations: number;
-  abilitySameSourceObservations: number;
-  abilityOppositeSourceObservations: number;
   abilityMedianFallbackObservations: number;
   difficultyFitObservations: number;
   difficultyResidualRefitIterations: 0;
   abilityCoefficients: number[];
-  phoenix2SourceCoefficient: number;
 }
 
 export interface ModeSummary {
@@ -665,7 +640,8 @@ export interface AnalysisPayload {
   tierListView?: { version: 1; kind: "list"; detailsAvailable: boolean; detailsPrefix?: string; detailsGeneratedAtUtc?: string };
   schemaVersion?: number;
   generatedAtUtc: string;
-  mix: MixInfo | CombinedMixInfo;
+  mix: MixInfo;
+  tierContract?: typeof TIER_CONTRACT;
   summary: {
     scriptVersion: string;
     method: Record<string, unknown> & {
@@ -697,6 +673,8 @@ export interface AnalysisPayload {
 }
 
 export interface TierChartDetailsResponse {
+  mix: MixInfo;
+  tierContract: typeof TIER_CONTRACT;
   bpmMetadata?: BpmMetadataIdentity;
   generatedAtUtc: string;
   chart: ChartResult;
@@ -770,8 +748,6 @@ export interface RecommendationChartEstimate {
   difficultyCi95Low: number | null;
   difficultyCi95High: number | null;
   nContributors: number | null;
-  phoenix1Contributors: number | null;
-  phoenix2Contributors: number | null;
   evidenceStatus: EvidenceStatus | null;
 }
 
@@ -796,7 +772,7 @@ export interface RecommendationChart extends RecommendationChartEstimate, Partia
   projectedPlate: string | null;
   projectedPlateCode: string | null;
   projectedPlateProbability: number | null;
-  plateProjectionSource: "phoenix1" | "phoenix2" | "population" | "fixed-fair-game" | "fixed-pumbility-policy" | "piuscores-peer-median" | null;
+  plateProjectionSource: "phoenix2" | "population" | "fixed-fair-game" | "fixed-pumbility-policy" | "piuscores-peer-median" | null;
   scoreProjectionSource?: string | null;
   scoreProjectionSupportCount?: number | null;
   scoreProjectionConfidence?: "high" | "medium" | "low" | "limited" | "unavailable";
@@ -834,8 +810,6 @@ export interface RecommendationTopScore {
   difficultyCi95Low: number | null;
   difficultyCi95High: number | null;
   nContributors: number | null;
-  phoenix1Contributors: number | null;
-  phoenix2Contributors: number | null;
   evidenceStatus: EvidenceStatus | null;
   /** Present on recommendation schema 26+ public Top 50 rows. */
   score?: number | null;
@@ -880,7 +854,7 @@ export interface RecommendationModeResult {
   requiredScoreCount?: number;
   phoenix2ScoreCount?: number;
   phoenix2ScoreThreshold?: number;
-  ratingSource?: "phoenix1" | "phoenix2" | null;
+  ratingSource?: "phoenix2" | null;
   ratingSourceScoreCount?: number;
   ratingBaselineRanks?: [number, number];
   ratingBaselineLabel?: string;
@@ -892,7 +866,7 @@ export interface RecommendationModeResult {
   clearingRating?: number | null;
   clearingSkill?: ClearingSkillMetadata;
   projectionRating?: number | null;
-  projectionRatingSource?: "phoenix1" | "phoenix2" | null;
+  projectionRatingSource?: "phoenix2" | null;
   projectionRatingSourceScoreCount?: number;
   projectionRatingRequiredScoreCount?: number;
   projectionRatingRanks?: [number, number];
@@ -902,24 +876,9 @@ export interface RecommendationModeResult {
   ratingReferenceMultiplier?: number;
   projectionAvailable?: boolean;
   scoreProjectionModel?:
-    | "population-crossfit-monotone-v1"
-    | "population-crossfit-monotone-v2"
-    | "similar-skill-top100-q75-v1"
-    | "similar-skill-top100-q50-v1"
-    | "similar-skill-top100-q50-v2"
-    | "similar-skill-staged-q50-v3"
-    | "similar-skill-all-q50-v4"
-    | "similar-skill-all-q50-v5"
-    | "similar-skill-pumbility-11-30-q50-v6"
-    | "similar-skill-pumbility-11-30-weighted-q50-v8"
-    | "similar-skill-pumbility-11-30-weighted-q50-v9"
     | "general-piuscores-p50-modes-overall-top50-phoenix2-v4"
-    | "chart-population-q75-v1"
-    | "estimated-difficulty-master-grade-ladder-v1"
-    | "estimated-difficulty-master-grade-ladder-v2"
-    | "estimated-difficulty-master-grade-ladder-v3"
-    | "estimated-difficulty-master-grade-ladder-v4"
-    | "estimated-difficulty-master-grade-ladder-v5";
+    | "estimated-difficulty-master-grade-ladder-v6"
+    | null;
   pumbilityPerLevel?: number | null;
   currentTop50Pumbility?: number;
   currentTop50CutoffPumbility?: number | null;

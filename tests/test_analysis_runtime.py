@@ -74,7 +74,7 @@ from analysis_runtime import (
 )
 from api.cron import cron_authorized
 from api_service import app as api_app
-from mix_registry import resolve_mix
+from mix_registry import PHOENIX2, resolve_mix
 from phoenix2_sync import analyzer_input, synchronize_phoenix2_snapshot
 from piu_misgrade_analyzer import (
     AnalysisConfig,
@@ -85,22 +85,24 @@ from piu_misgrade_analyzer import (
 )
 from piu_recommendations import (
     RECOMMENDATION_SCHEMA_VERSION,
-    ScoreResponseModel,
     combined_tier_blob_path,
-    fit_score_response_model_from_frames,
-    fit_score_response_model_mode_from_frames,
-    merge_score_response_mode_models,
     recommendation_blob_path,
-    recommendation_shard_path,
 )
 from pumbility_contract import (
     MODEL_ARTIFACT_SCHEMA_VERSION,
     COMBINED_TIER_SCHEMA_VERSION,
+    PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+    TIER_CONTRACT,
+    TIER_MIX,
     recommendation_generation_key,
+    recommendation_phoenix2_shard_path,
+    recommendation_score_model_path,
     recommendation_model_path,
 )
+from general_pumbility import GeneralPumbilityModel
 from recommendation_artifacts import compact_player_recommendation_cache
 from recommendation_refresh import (
+    build_recommendation_score_mode_artifact,
     player_refresh_job_id,
     recommendation_index_path,
     recommendation_player_path,
@@ -129,15 +131,28 @@ class RecordingBlobClient:
         self.delete_calls.append(pathnames)
 
 
-def latest_payload(generated: datetime, mix: str = "phoenix2") -> dict:
-    mix_value = "Phoenix" if mix == "phoenix1" else "Phoenix2"
-    mix_label = "Phoenix 1" if mix == "phoenix1" else "Phoenix 2"
+def index_contract() -> dict:
+    return {
+        "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+        "storageSchemaVersion": PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+        "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+        "method": {"mix": "Phoenix2"},
+    }
+
+
+def model_contract() -> dict:
+    return {
+        "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+        "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+        "method": {"mix": "Phoenix2"},
+    }
+
+
+def latest_payload(generated: datetime) -> dict:
     return {
         "generatedAtUtc": isoformat_utc(generated),
-        "mix": {"key": mix, "apiValue": mix_value, "label": mix_label},
-        "summary": {"scriptVersion": SCRIPT_VERSION, "modes": {}, "mix": {
-            "key": mix, "apiValue": mix_value, "label": mix_label,
-        }},
+        "mix": PHOENIX2.as_payload(),
+        "summary": {"scriptVersion": SCRIPT_VERSION, "modes": {}, "mix": PHOENIX2.as_payload()},
         "singles": [],
         "doubles": [],
         "relativeGroups": [],
@@ -190,20 +205,21 @@ class CoordinatorTests(unittest.TestCase):
             self.assertIsNotNone(_fresh_result(current, NOW + timedelta(minutes=1)))
             self.assertIsNone(_fresh_result(previous, NOW + timedelta(minutes=1)))
 
-    def test_legacy_phoenix2_payload_is_normalized_without_rewriting_it(self) -> None:
-        blobs = MemoryBlobStore()
-        legacy = latest_payload(NOW)
-        legacy.pop("mix")
-        legacy["summary"].pop("mix")
-        blobs.put_json("analysis/latest.json", legacy)
+    def test_latest_payload_rejects_missing_or_inconsistent_mix(self) -> None:
+        for field in ("mix", "summary"):
+            with self.subTest(field=field):
+                blobs = MemoryBlobStore()
+                payload = latest_payload(NOW)
+                if field == "mix":
+                    del payload["mix"]
+                else:
+                    payload["summary"]["mix"] = {"key": "combined"}
+                blobs.put_json(LATEST_BLOB_PATH, payload)
+                with self.assertRaisesRegex(ValueError, "mix metadata"):
+                    read_latest_payload(blobs)
+                self.assertEqual(blobs.get_json(LATEST_BLOB_PATH), payload)
 
-        normalized = read_latest_payload(blobs, "phoenix2")
-
-        self.assertEqual(normalized["mix"]["key"], "phoenix2")
-        self.assertEqual(normalized["summary"]["mix"]["apiValue"], "Phoenix2")
-        self.assertNotIn("mix", blobs.get_json("analysis/latest.json"))
-
-    def test_archived_phoenix1_refresh_is_rejected_before_job_coordination(self) -> None:
+    def test_unsupported_refresh_is_rejected_before_job_coordination(self) -> None:
         blobs = MemoryBlobStore()
         jobs = MemoryJobStore()
         active = new_job("analysis-20260807T06", NOW, mix="phoenix2")
@@ -211,16 +227,10 @@ class CoordinatorTests(unittest.TestCase):
         jobs.set_active_job_id(active["id"])
         enqueued: list[str] = []
 
-        status, body = request_refresh(
-            blobs,
-            jobs,
-            enqueued.append,
-            now=NOW,
-            mix="phoenix1",
-        )
-
-        self.assertEqual((status, body["outcome"]), (409, "archived"))
-        self.assertEqual(body["archiveUrl"], "/data/phoenix1.json")
+        for selector in ("phoenix1", "Phoenix", "combined"):
+            with self.subTest(selector=selector), self.assertRaisesRegex(ValueError, "Unsupported mix"):
+                request_refresh(blobs, jobs, enqueued.append, now=NOW, mix=selector)
+        self.assertEqual(jobs.active_job_id(), active["id"])
         self.assertEqual(enqueued, [])
 
     def test_successful_result_has_no_manual_refresh_cooldown(self) -> None:
@@ -521,18 +531,11 @@ class ApiRouteTests(unittest.TestCase):
             missing = API_CLIENT.post("/api/jonathan/refresh?mode=official-status", headers=headers)
             self.assertEqual(missing.json()["outcome"], "official-sources-missing")
             dates = {"asOf": "2026-10-11T00:00:00Z", "fetchedAtUtc": "2026-10-17T04:00:00Z"}
-            manifest = {"captures": {"Phoenix2": {**dates, "path": "private", "sha256": "private"}}}
+            manifest = {"schemaVersion": 2, "captures": {"Phoenix2": {**dates, "path": "private", "sha256": "private"}}}
             store.return_value.get_json.side_effect = lambda key: manifest if key.endswith("manifest.json") else None
             ready = API_CLIENT.post("/api/jonathan/refresh?mode=official-status", headers=headers)
-            self.assertEqual(ready.json(), {"outcome": "official-sources-ready", "frozenPhoenix": None, "sources": {"Phoenix2": dates}})
+            self.assertEqual(ready.json(), {"outcome": "official-sources-ready", "sources": {"Phoenix2": dates}})
             self.assertEqual(ready.headers["cache-control"], "no-store")
-            archive = {"sha256": "a" * 64, "capture": {"private": "PLAYER#1234"}}
-            store.return_value.get_json.side_effect = lambda key: manifest if key.endswith("manifest.json") else archive
-            with patch("official_scoring_sources.validate_phoenix_archive", return_value={**dates, "boards": {"chart": {}}}) as validate:
-                frozen = API_CLIENT.post("/api/jonathan/refresh?mode=official-status", headers=headers)
-                validate.assert_called_once_with(archive)
-            self.assertEqual(frozen.json()["frozenPhoenix"], {**dates, "sha256": "a" * 64, "boardCount": 1})
-            self.assertNotIn("PLAYER#1234", frozen.text)
             capture.assert_not_called()
             start.assert_not_called()
             store.return_value.put_json.assert_not_called()
@@ -634,11 +637,8 @@ class ApiRouteTests(unittest.TestCase):
             combined_tier_blob_path(),
             {
                 "generatedAtUtc": isoformat_utc(NOW),
-                "mix": {
-                    "key": "combined",
-                    "apiValue": "Phoenix+Phoenix2",
-                    "label": "Phoenix 1 + 2",
-                },
+                "tierContract": TIER_CONTRACT,
+                "mix": TIER_MIX,
                 "summary": {"modes": {}},
                 "singles": [],
                 "doubles": [],
@@ -650,56 +650,36 @@ class ApiRouteTests(unittest.TestCase):
             response = API_CLIENT.get("/api/tier-list")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["mix"]["key"], "combined")
+        self.assertEqual(response.json()["mix"], TIER_MIX)
+        self.assertEqual(response.json()["tierContract"], TIER_CONTRACT)
         self.assertNotIn("players", response.json())
+
+        stale = blobs.get_json(combined_tier_blob_path())
+        stale.pop("tierContract")
+        blobs.put_json(combined_tier_blob_path(), stale)
+        with patch("api.tier_list.PrivateBlobStore", return_value=blobs):
+            self.assertEqual(API_CLIENT.get("/api/tier-list").status_code, 503)
 
     def test_recommendation_routes_return_safe_player_slices(self) -> None:
         blobs = MemoryBlobStore()
+        player = {"playerKey": "public-key", "username": "PLAYER", "displayName": "PLAYER"}
+        index = {
+            **index_contract(),
+            "generationKey": "generation",
+            "generatedAtUtc": isoformat_utc(NOW),
+            "players": [{**player, "eligibility": {"singles": True, "doubles": False}}],
+        }
+        blobs.put_json(recommendation_blob_path(), index)
         blobs.put_json(
-            recommendation_blob_path(),
+            recommendation_player_path("public-key"),
             {
-                "schemaVersion": 1,
-                "storageSchemaVersion": 2,
-                "generationKey": "generation",
+                "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+                "method": index["method"],
+                "modelGeneration": "generation",
                 "generatedAtUtc": isoformat_utc(NOW),
-                "method": {"baselineRanks": [11, 30]},
-                "players": [
-                    {
-                        "playerKey": "public-key",
-                        "username": "PLAYER",
-                        "displayName": "PLAYER",
-                        "eligibility": {"singles": True, "doubles": False},
-                        "shard": 0,
-                    }
-                ],
-            },
-        )
-        blobs.put_json(
-            recommendation_shard_path("generation", 0),
-            {
-                "storageSchemaVersion": 2,
-                "generationKey": "generation",
-                "players": [
-                    {
-                        "playerKey": "public-key",
-                        "username": "PLAYER",
-                        "displayName": "PLAYER",
-                        "modes": {
-                            "singles": {
-                                "eligible": True,
-                                "validScoreCount": 30,
-                                "candidates": [],
-                                "topRecommendations": [],
-                            },
-                            "doubles": {
-                                "eligible": False,
-                                "validScoreCount": 2,
-                                "candidates": [],
-                                "topRecommendations": [],
-                            },
-                        },
-                    }
-                ],
+                "modelGeneratedAtUtc": isoformat_utc(NOW),
+                "playerSyncedAtUtc": isoformat_utc(NOW),
+                "player": {**player, "modes": {"singles": {"eligible": True, "validScoreCount": 50}}},
             },
         )
         with patch("api.recommendations.PrivateBlobStore", return_value=blobs):
@@ -714,7 +694,7 @@ class ApiRouteTests(unittest.TestCase):
         )
         self.assertNotIn("modes", players.json()["players"][0])
         self.assertEqual(selected.json()["player"]["playerKey"], "public-key")
-        self.assertTrue(selected.json()["legacySnapshot"])
+        self.assertEqual(selected.json()["method"]["mix"], "Phoenix2")
         self.assertEqual(selected.json()["modelGeneratedAtUtc"], isoformat_utc(NOW))
         self.assertEqual(selected.json()["playerSyncedAtUtc"], isoformat_utc(NOW))
         self.assertEqual(selected.headers["cache-control"], "no-store")
@@ -725,7 +705,7 @@ class ApiRouteTests(unittest.TestCase):
         blobs.put_json(
             recommendation_blob_path(),
             {
-                "storageSchemaVersion": 3,
+                **index_contract(),
                 "refreshSupported": True,
                 "generationKey": "generation",
                 "generatedAtUtc": isoformat_utc(NOW),
@@ -749,8 +729,7 @@ class ApiRouteTests(unittest.TestCase):
         effective_now = NOW.replace(second=5)
         player_key = "public-key"
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "generation",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -805,37 +784,50 @@ class ApiRouteTests(unittest.TestCase):
     def test_protected_recommendation_rollback_repoints_the_stable_index(self) -> None:
         blobs = MemoryBlobStore()
         target = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 2,
-            "generationKey": "legacy-target",
+            **index_contract(),
+            "generationKey": "target",
             "generatedAtUtc": isoformat_utc(NOW - timedelta(days=1)),
-            "players": [{"playerKey": "public-key", "shard": 0}],
+            "inputShardCount": 1,
+            "players": [{"playerKey": "public-key", "inputShard": 0}],
         }
         current = {
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "generationKey": "current-generation",
             "generatedAtUtc": isoformat_utc(NOW),
             "players": [],
         }
-        blobs.put_json(recommendation_index_path("legacy-target"), target)
-        blobs.put_json(recommendation_shard_path("legacy-target", 0), {"players": []})
+        blobs.put_json(recommendation_index_path("target"), target)
+        blobs.put_json(recommendation_model_path("target"), {
+            **model_contract(),
+            "generationKey": "target",
+        })
+        blobs.put_bytes(recommendation_score_model_path("target"), b"model", content_type="application/x-npz")
+        blobs.put_json(recommendation_phoenix2_shard_path("target", 0), {"generationKey": "target"})
         blobs.put_json(recommendation_blob_path(), current)
         with (
             patch.dict("os.environ", {"CRON_SECRET": "admin-secret"}),
             patch("api.recommendations.PrivateBlobStore", return_value=blobs),
         ):
             unauthorized = API_CLIENT.post(
-                "/api/recommendations/rollback?generationKey=legacy-target"
+                "/api/recommendations/rollback?generationKey=target"
             )
+            blobs.put_json(recommendation_index_path("target"), {**target, "method": {"mix": "Phoenix"}})
+            incompatible = API_CLIENT.post(
+                "/api/recommendations/rollback?generationKey=target",
+                headers={"X-Analysis-Run-Secret": "admin-secret"},
+            )
+            self.assertEqual(incompatible.status_code, 409)
+            self.assertEqual(blobs.get_json(recommendation_blob_path()), current)
+            blobs.put_json(recommendation_index_path("target"), target)
             response = API_CLIENT.post(
-                "/api/recommendations/rollback?generationKey=legacy-target",
+                "/api/recommendations/rollback?generationKey=target",
                 headers={"X-Analysis-Run-Secret": "admin-secret"},
             )
         self.assertEqual(unauthorized.status_code, 401)
         self.assertEqual(response.json()["outcome"], "rolled-back")
         self.assertEqual(
             blobs.get_json(recommendation_blob_path())["generationKey"],
-            "legacy-target",
+            "target",
         )
         self.assertIsNotNone(
             blobs.get_json(recommendation_index_path("current-generation"))
@@ -845,13 +837,12 @@ class ApiRouteTests(unittest.TestCase):
         blobs = MemoryBlobStore()
         jobs = MemoryJobStore()
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "daily-generation",
             "generatedAtUtc": isoformat_utc(NOW),
             "modelGeneratedAtUtc": isoformat_utc(NOW),
-            "method": {"baselineRanks": [11, 30]},
+            "method": {"mix": "Phoenix2", "baselineRanks": [11, 30]},
             "players": [
                 {
                     "playerKey": "public-key",
@@ -933,8 +924,7 @@ class ApiRouteTests(unittest.TestCase):
     def test_player_recommendations_support_compact_and_mode_filtered_caches(self) -> None:
         blobs = MemoryBlobStore()
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "daily-generation",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -956,6 +946,7 @@ class ApiRouteTests(unittest.TestCase):
         }
         full_cache = {
             "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+            "method": index["method"],
             "generatedAtUtc": isoformat_utc(NOW),
             "modelGeneratedAtUtc": isoformat_utc(NOW),
             "playerSyncedAtUtc": isoformat_utc(NOW),
@@ -1111,8 +1102,7 @@ class ApiRouteTests(unittest.TestCase):
     def test_cross_schema_player_cache_handles_forward_and_rollback(self) -> None:
         blobs = MemoryBlobStore()
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "generationKey": "current-generation",
             "players": [{"playerKey": "public-key"}],
         }
@@ -1141,39 +1131,39 @@ class ApiRouteTests(unittest.TestCase):
                 "/api/recommendations?playerKey=public-key"
             )
 
-        self.assertEqual(rollback_response.status_code, 200)
-        self.assertTrue(rollback_response.json()["stale"])
+        self.assertEqual(rollback_response.status_code, 404)
+        self.assertTrue(rollback_response.json()["refreshRequired"])
 
-    def test_mix_specific_cron_route_rejects_archived_phoenix1(self) -> None:
+    def test_mix_specific_cron_route_rejects_unsupported_mix(self) -> None:
         with patch.dict("os.environ", {"CRON_SECRET": "cron-secret-value"}):
             response = API_CLIENT.get(
                 "/api/cron/phoenix1",
                 headers={"Authorization": "Bearer cron-secret-value"},
             )
-        self.assertEqual((response.status_code, response.json()["outcome"]), (409, "archived"))
+        self.assertEqual(response.status_code, 400)
 
     def test_analysis_route_reads_only_the_requested_mix(self) -> None:
         blobs = MemoryBlobStore()
-        phoenix2 = latest_payload(NOW, "phoenix2")
+        phoenix2 = latest_payload(NOW)
         blobs.put_json(latest_blob_path("phoenix2"), phoenix2)
         with patch("api.analyze.PrivateBlobStore", return_value=blobs):
             first = API_CLIENT.get("/api/analyze?mix=phoenix1", follow_redirects=False)
             second = API_CLIENT.get("/api/analyze?mix=phoenix2")
             invalid = API_CLIENT.get("/api/analyze?mix=Fiesta")
-        self.assertEqual(first.status_code, 307)
-        self.assertEqual(first.headers["location"], "/data/phoenix1.json")
+        self.assertEqual(first.status_code, 400)
+        self.assertNotIn("location", first.headers)
         self.assertEqual(second.json()["mix"]["key"], "phoenix2")
         self.assertEqual(invalid.status_code, 400)
 
-    def test_archived_phoenix1_manual_refresh_and_job_lookup_are_rejected(self) -> None:
+    def test_unsupported_mix_manual_refresh_and_job_lookup_are_rejected(self) -> None:
         with patch.dict("os.environ", {"CRON_SECRET": "admin-secret"}):
             refresh = API_CLIENT.post(
                 "/api/analyze?mix=phoenix1",
                 headers={"X-Analysis-Run-Secret": "admin-secret"},
             )
         job = API_CLIENT.get("/api/analyze?mix=phoenix1&jobId=stale")
-        self.assertEqual((refresh.status_code, refresh.json()["outcome"]), (409, "archived"))
-        self.assertEqual((job.status_code, job.json()["outcome"]), (410, "archived"))
+        self.assertEqual(refresh.status_code, 400)
+        self.assertEqual(job.status_code, 400)
 
     def test_missing_latest_and_unauthorized_cron_are_json(self) -> None:
         blobs = MemoryBlobStore()
@@ -1242,7 +1232,7 @@ class ApiRouteTests(unittest.TestCase):
             )
         self.assertEqual((response.status_code, response.json()["outcome"]), (202, "ignored"))
 
-    def test_deployment_webhook_rejects_archived_phoenix1(self) -> None:
+    def test_deployment_webhook_rejects_unsupported_mix(self) -> None:
         secret = "deployment-secret"
         raw = json.dumps({
             "type": "deployment.promoted",
@@ -1264,7 +1254,7 @@ class ApiRouteTests(unittest.TestCase):
                 content=raw,
                 headers={"x-vercel-signature": signature},
             )
-        self.assertEqual((response.status_code, response.json()["outcome"]), (409, "archived"))
+        self.assertEqual(response.status_code, 400)
 
     def test_post_returns_async_refresh_contract(self) -> None:
         job = new_job("analysis-20260807T06", NOW)
@@ -1358,9 +1348,7 @@ def _recommendation_model_artifacts_fixture(
 ):
     return (
         {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": generation_key,
             "generatedAtUtc": generated_at_utc,
@@ -1371,11 +1359,9 @@ def _recommendation_model_artifacts_fixture(
         {
             "generationKey": generation_key,
             "generatedAtUtc": generated_at_utc,
-            "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-            "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+            **model_contract(),
         },
         b"model",
-        [],
         [],
     )
 
@@ -1387,6 +1373,8 @@ def _combined_tier_payload_fixture(*_args, generated_at_utc: str, **_kwargs):
     return {
         "summary": {"method": {"scoring": scoring_tier_method_identity(), "tierMetrics": tier_metric_method({})}},
         "schemaVersion": COMBINED_TIER_SCHEMA_VERSION,
+        "tierContract": TIER_CONTRACT,
+        "mix": TIER_MIX,
         "generatedAtUtc": generated_at_utc,
         "singles": [{
             "chartId": "chart-00",
@@ -1407,8 +1395,6 @@ def _combined_tier_payload_fixture(*_args, generated_at_utc: str, **_kwargs):
 def _recommendation_mode_artifact_fixture(
     *_args, chart_type: str, **_kwargs
 ):
-    from general_pumbility import GeneralPumbilityModel
-
     model = GeneralPumbilityModel.from_snapshot(
         {"mix": "Phoenix2", "charts": [], "scores": []},
         mode_types=(chart_type,),
@@ -1486,24 +1472,24 @@ class WorkerTests(unittest.TestCase):
         job_id = "obsolete-model-recovery"
         generation = recommendation_generation_key(job_id)
         generated_at = isoformat_utc(NOW)
-        for stale_artifact in ("index", "model"):
+        for stale_artifact in ("index", "model", "mix"):
             with self.subTest(artifact=stale_artifact):
                 blobs = MemoryBlobStore()
                 index = {
-                    "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-                    "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+                    **index_contract(),
                     "generationKey": generation,
                     "modelGeneratedAtUtc": generated_at,
                     "modelPath": recommendation_model_path(generation),
                     "inputShardCount": 0,
                 }
                 model = {
-                    "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-                    "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+                    **model_contract(),
                     "generationKey": generation,
                     "generatedAtUtc": generated_at,
                 }
-                if stale_artifact == "index":
+                if stale_artifact == "mix":
+                    index["method"] = {"mix": "Phoenix"}
+                elif stale_artifact == "index":
                     index["schemaVersion"] -= 1
                 else:
                     model["artifactSchemaVersion"] -= 1
@@ -1525,21 +1511,21 @@ class WorkerTests(unittest.TestCase):
             recommendation_score_model_path,
         )
 
-        for stale_artifact in ("index", "model"):
+        for stale_artifact in ("index", "model", "mix"):
             with self.subTest(artifact=stale_artifact):
                 blobs = MemoryBlobStore()
                 generation = "old-model-checkpoint"
                 index = {
-                    "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-                    "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+                    **index_contract(),
                     "generationKey": generation,
                     "inputShardCount": 0,
                 }
                 model = {
-                    "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-                    "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+                    **model_contract(),
                 }
-                if stale_artifact == "index":
+                if stale_artifact == "mix":
+                    index["method"] = {"mix": "Phoenix"}
+                elif stale_artifact == "index":
                     index["schemaVersion"] -= 1
                 else:
                     model["artifactSchemaVersion"] -= 1
@@ -1594,25 +1580,24 @@ class WorkerTests(unittest.TestCase):
 
         store = RecordingStore()
         generation = "bounded-publication"
-        phoenix1_shards = [{"rows": [shard]} for shard in range(4)]
         phoenix2_shards = [{"rows": [shard]} for shard in range(3)]
         publish_recommendation_model_artifacts(
             store,
             index={
+                **index_contract(),
                 "generationKey": generation,
-                "inputShardCount": 4,
+                "inputShardCount": len(phoenix2_shards),
                 "players": [],
             },
-            model={"generationKey": generation},
+            model={**model_contract(), "generationKey": generation},
             score_model_bytes=b"model",
-            phoenix1_shards=phoenix1_shards,
             phoenix2_shards=phoenix2_shards,
             index_path=recommendation_blob_path(),
             publish_index=False,
         )
 
         self.assertLessEqual(store.maximum_active_writes, 2)
-        self.assertTrue(all(value is None for value in phoenix1_shards))
+        self.assertEqual(len(store.list("analysis/private/recommendation-inputs/")), 3)
         self.assertTrue(all(value is None for value in phoenix2_shards))
 
     def test_queue_visibility_covers_the_full_worker_duration(self) -> None:
@@ -1699,18 +1684,26 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertEqual(blobs.values, {})
 
-    def test_archived_phoenix1_cannot_be_published(self) -> None:
-        blobs = MemoryBlobStore()
-        snapshot1 = {"mix": "Phoenix", "players": [], "charts": [], "scores": []}
-        with self.assertRaisesRegex(ValueError, "archived"):
-            publish_success(
-                blobs,
-                job_id="p1",
-                snapshot=snapshot1,
-                payload=latest_payload(NOW, "phoenix1"),
-                mix="phoenix1",
-            )
-        self.assertEqual(blobs.values, {})
+    def test_publication_rejects_foreign_or_unversioned_inputs_before_writes(self) -> None:
+        valid = {
+            "job_id": "publish",
+            "snapshot": {"mix": "Phoenix2", "players": [], "charts": [], "scores": []},
+            "payload": latest_payload(NOW),
+        }
+        for field, incompatible in (
+            ("mix", "phoenix1"),
+            ("payload", {**latest_payload(NOW), "mix": {"key": "combined"}}),
+            ("snapshot", {"mix": "Phoenix"}),
+            ("recommendations", {**index_contract(), "method": {"mix": "Phoenix"}}),
+            ("recommendations", {**index_contract(), "storageSchemaVersion": 3}),
+            ("combined_tier", {"mix": TIER_MIX}),
+            ("combined_tier", {"tierContract": TIER_CONTRACT, "mix": {"key": "combined"}}),
+        ):
+            with self.subTest(field=field, incompatible=incompatible):
+                blobs = MemoryBlobStore()
+                with self.assertRaises(ValueError):
+                    publish_success(blobs, **{**valid, field: incompatible})
+                self.assertEqual(blobs.values, {})
 
     def test_phoenix2_publish_paths_remain_available(self) -> None:
         blobs = MemoryBlobStore()
@@ -1719,9 +1712,12 @@ class WorkerTests(unittest.TestCase):
             blobs,
             job_id="p2",
             snapshot=snapshot2,
-            payload=latest_payload(NOW, "phoenix2"),
-            recommendations={"generatedAtUtc": isoformat_utc(NOW), "players": []},
-            combined_tier={"generatedAtUtc": isoformat_utc(NOW), "singles": []},
+            payload=latest_payload(NOW),
+            recommendations={**index_contract(), "generatedAtUtc": isoformat_utc(NOW), "players": []},
+            combined_tier={
+                "tierContract": TIER_CONTRACT, "mix": TIER_MIX,
+                "generatedAtUtc": isoformat_utc(NOW), "singles": [],
+            },
             mix="phoenix2",
         )
         self.assertEqual(read_latest_payload(blobs, "phoenix2")["mix"]["key"], "phoenix2")
@@ -1730,21 +1726,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(blobs.get_json(recommendation_blob_path())["players"], [])
         self.assertEqual(blobs.get_json(combined_tier_blob_path())["singles"], [])
 
-    def test_new_model_publish_keeps_legacy_shards_and_removes_unretained_v3(self) -> None:
+    def test_new_model_publish_removes_unretained_model_and_input_shards(self) -> None:
         blobs = MemoryBlobStore()
-        blobs.put_json("analysis/recommendations/models/old.json", {"old": True})
-        blobs.put_json(
-            "analysis/private/recommendation-inputs/old/phoenix1/0000.json",
-            {"old": True},
-        )
-        blobs.put_json(recommendation_shard_path("legacy", 0), {"old": True})
-        blobs.put_json(
-            "analysis/recommendations/models/current.json", {"current": True}
-        )
-        blobs.put_json(
-            "analysis/private/recommendation-inputs/current/phoenix1/0000.json",
-            {"current": True},
-        )
+        for generation in ("old", "current"):
+            blobs.put_json(recommendation_model_path(generation), {"generationKey": generation})
+            blobs.put_json(recommendation_phoenix2_shard_path(generation, 0), {"generationKey": generation})
 
         with patch.dict(
             "os.environ", {"PLAYER_RECOMMENDATION_REFRESH_ENABLED": "true"}
@@ -1753,10 +1739,9 @@ class WorkerTests(unittest.TestCase):
                 blobs,
                 job_id="current-model",
                 snapshot={"mix": "Phoenix2", "players": [], "charts": [], "scores": []},
-                payload=latest_payload(NOW, "phoenix2"),
+                payload=latest_payload(NOW),
                 recommendations={
-                    "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-                    "storageSchemaVersion": 3,
+                    **index_contract(),
                     "refreshSupported": True,
                     "generationKey": "current",
                     "generatedAtUtc": isoformat_utc(NOW),
@@ -1765,36 +1750,25 @@ class WorkerTests(unittest.TestCase):
                 mix="phoenix2",
             )
 
-        self.assertIsNone(blobs.get_json("analysis/recommendations/models/old.json"))
-        self.assertIsNone(
-            blobs.get_json(
-                "analysis/private/recommendation-inputs/old/phoenix1/0000.json"
-            )
-        )
-        self.assertIsNotNone(blobs.get_json(recommendation_shard_path("legacy", 0)))
-        self.assertIsNotNone(
-            blobs.get_json("analysis/recommendations/models/current.json")
-        )
-        self.assertIsNotNone(
-            blobs.get_json(
-                "analysis/private/recommendation-inputs/current/phoenix1/0000.json"
-            )
-        )
+        self.assertIsNone(blobs.get_json(recommendation_model_path("old")))
+        self.assertIsNone(blobs.get_json(recommendation_phoenix2_shard_path("old", 0)))
+        self.assertIsNotNone(blobs.get_json(recommendation_model_path("current")))
+        self.assertIsNotNone(blobs.get_json(recommendation_phoenix2_shard_path("current", 0)))
         self.assertEqual(
             blobs.get_json(recommendation_blob_path())["generationKey"], "current"
         )
 
-    def test_v3_publication_is_not_suppressed_by_player_refresh_flag(self) -> None:
+    def test_publication_is_not_suppressed_by_player_refresh_flag(self) -> None:
         blobs = MemoryBlobStore()
-        legacy = {
-            "storageSchemaVersion": 2,
-            "generationKey": "legacy",
+        previous = {
+            **index_contract(),
+            "generationKey": "previous",
             "generatedAtUtc": isoformat_utc(NOW - timedelta(days=1)),
             "players": [],
         }
-        blobs.put_json(recommendation_blob_path(), legacy)
+        blobs.put_json(recommendation_blob_path(), previous)
         candidate = {
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "candidate",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -1823,8 +1797,7 @@ class WorkerTests(unittest.TestCase):
 
         blobs = CleanupFailingStore()
         recommendation = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "current",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -1857,7 +1830,7 @@ class WorkerTests(unittest.TestCase):
         blobs = FailingBundleStore()
         blobs.put_json(
             recommendation_blob_path(),
-            {"generationKey": "previous", "players": []},
+            {**index_contract(), "generationKey": "previous", "players": []},
         )
         with self.assertRaises(TimeoutError):
             publish_success(
@@ -1865,7 +1838,7 @@ class WorkerTests(unittest.TestCase):
                 job_id="candidate",
                 snapshot={"mix": "Phoenix2", "players": [], "charts": [], "scores": []},
                 payload=latest_payload(NOW),
-                recommendations={"generationKey": "candidate", "players": []},
+                recommendations={**index_contract(), "generationKey": "candidate", "players": []},
                 publish_snapshot=False,
             )
 
@@ -1874,13 +1847,13 @@ class WorkerTests(unittest.TestCase):
         )
         self.assertIsNone(blobs.get_json(LATEST_BLOB_PATH))
 
-    def test_v3_publish_removes_revoked_player_state_and_result_only(self) -> None:
+    def test_publish_removes_revoked_player_state_and_result_only(self) -> None:
         blobs = MemoryBlobStore()
         for player_key in ("allowed", "revoked"):
             blobs.put_json(recommendation_player_state_path(player_key), {"scores": []})
             blobs.put_json(recommendation_player_path(player_key), {"player": {}})
         recommendation = {
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "current",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -1902,16 +1875,14 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(blobs.get_json(recommendation_player_state_path("revoked")))
         self.assertIsNone(blobs.get_json(recommendation_player_path("revoked")))
 
-    def test_v3_retention_keeps_at_least_two_generations(self) -> None:
+    def test_retention_keeps_at_least_two_generations(self) -> None:
         blobs = MemoryBlobStore()
         for number, generation in enumerate(("generation-one", "generation-two"), 1):
             index_path = recommendation_index_path(generation)
-            model_path = f"analysis/recommendations/models/{generation}.json"
-            input_path = (
-                f"analysis/private/recommendation-inputs/{generation}/phoenix1/0000.json"
-            )
+            model_path = recommendation_model_path(generation)
+            input_path = recommendation_phoenix2_shard_path(generation, 0)
             blobs.put_json(index_path, {
-                "storageSchemaVersion": 3,
+                **index_contract(),
                 "generationKey": generation,
             })
             blobs.put_json(model_path, {"generationKey": generation})
@@ -1920,7 +1891,7 @@ class WorkerTests(unittest.TestCase):
             for path in (index_path, model_path, input_path):
                 blobs.uploaded[path] = old
         current = {
-            "storageSchemaVersion": 3,
+            **index_contract(),
             "refreshSupported": True,
             "generationKey": "generation-three",
             "generatedAtUtc": isoformat_utc(NOW),
@@ -1951,17 +1922,19 @@ class WorkerTests(unittest.TestCase):
             blobs.get_json("analysis/recommendations/models/generation-three.json")
         )
 
-    def test_stale_archived_job_fails_without_syncing_or_publishing(self) -> None:
+    def test_stale_unsupported_job_fails_without_syncing_or_publishing(self) -> None:
         blobs = MemoryBlobStore()
         jobs = MemoryJobStore()
-        job = new_job("stale-phoenix1", NOW, mix="phoenix1")
+        job = {**new_job("stale-unsupported", NOW), "mix": "phoenix1"}
         jobs.save(job)
         jobs.set_active_job_id(job["id"])
-        result = execute_analysis_job(
-            job["id"], blobs=blobs, jobs=jobs, client=WorkerClient(), now=lambda: NOW
-        )
+        with patch("analysis_runtime.synchronize_phoenix2_snapshot") as sync:
+            result = execute_analysis_job(
+                job["id"], blobs=blobs, jobs=jobs, client=WorkerClient(), now=lambda: NOW
+            )
+        sync.assert_not_called()
         self.assertEqual(result["status"], "failed")
-        self.assertIn("archived", result["error"])
+        self.assertIn("Unsupported mix", result["error"])
         self.assertEqual(blobs.values, {})
         self.assertIsNone(jobs.active_job_id())
 
@@ -2005,10 +1978,6 @@ class WorkerTests(unittest.TestCase):
                 )
 
         blobs = TypedMemoryStore()
-        blobs.put_json(
-            "analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []},
-        )
         jobs = MemoryJobStore()
         job = new_job("typed-analysis", NOW)
         jobs.save(job)
@@ -2108,9 +2077,8 @@ class WorkerTests(unittest.TestCase):
                     generated_at_utc=isoformat_utc(NOW),
                     combined_tier=stored,
                     model_charts=[],
-                    phoenix2_slopes={},
-                    source_hashes={"phoenix1": "a" * 64, "phoenix2": "b" * 64},
-                    snapshot_hashes={"phoenix1": "c" * 64, "phoenix2": "d" * 64},
+                    source_hashes={"phoenix2": "b" * 64},
+                    snapshot_hashes={"phoenix2": "d" * 64},
                     input_sha256="e" * 64,
                 )
                 if schema_version == COMBINED_TIER_SCHEMA_VERSION:
@@ -2146,9 +2114,8 @@ class WorkerTests(unittest.TestCase):
             generated_at_utc=isoformat_utc(NOW),
             combined_tier=tier,
             model_charts=[{"difficultyDelta": -0.0}],
-            phoenix2_slopes={},
-            source_hashes={"phoenix1": "a" * 64, "phoenix2": "b" * 64},
-            snapshot_hashes={"phoenix1": "c" * 64, "phoenix2": "d" * 64},
+            source_hashes={"phoenix2": "b" * 64},
+            snapshot_hashes={"phoenix2": "d" * 64},
             input_sha256="e" * 64,
         )
         loaded = _load_typed_checkpoint_combined(
@@ -2185,7 +2152,10 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(first[ANALYSIS_CONTINUATION_FIELD], "combined")
         pathname = typed_checkpoint_path(job["id"])
         base_checkpoint = blobs.get_json(pathname)
-        previous = {"schemaVersion": COMBINED_TIER_SCHEMA_VERSION - 1, "singles": []}
+        previous = {
+            **_combined_tier_payload_fixture(generated_at_utc=isoformat_utc(NOW)),
+            "schemaVersion": COMBINED_TIER_SCHEMA_VERSION - 1,
+        }
         blobs.put_json(combined_tier_blob_path(), previous)
         for phase in (
             TYPED_CHECKPOINT_MODEL_PHASE,
@@ -2300,7 +2270,6 @@ class WorkerTests(unittest.TestCase):
         from pumbility_contract import (
             recommendation_index_path,
             recommendation_model_path,
-            recommendation_phoenix1_shard_path,
             recommendation_phoenix2_shard_path,
             recommendation_score_model_path,
         )
@@ -2308,17 +2277,14 @@ class WorkerTests(unittest.TestCase):
         blobs = RecordingStore()
         generation = "compact-model-resume"
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+            **index_contract(),
             "generationKey": generation,
             "inputShardCount": 1,
             "players": [],
         }
         model = {
             "generationKey": generation,
-            "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-            "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "method": {},
+            **model_contract(),
         }
         score_model = b"numeric-model"
         blobs.put_json(recommendation_index_path(generation), index)
@@ -2328,11 +2294,7 @@ class WorkerTests(unittest.TestCase):
             score_model,
             content_type="application/octet-stream",
         )
-        phoenix1_shard = {"rows": [1]}
         phoenix2_shard = {"rows": [2]}
-        blobs.put_json(
-            recommendation_phoenix1_shard_path(generation, 0), phoenix1_shard
-        )
         blobs.put_json(
             recommendation_phoenix2_shard_path(generation, 0), phoenix2_shard
         )
@@ -2341,14 +2303,10 @@ class WorkerTests(unittest.TestCase):
             blobs,
             {
                 "generationKey": generation,
-                "phoenix1ShardCount": 1,
                 "phoenix2ShardCount": 1,
                 "indexSha256": _canonical_json_sha256(index),
                 "modelSha256": _canonical_json_sha256(model),
                 "scoreModelSha256": hashlib.sha256(score_model).hexdigest(),
-                "phoenix1ShardsSha256": _canonical_json_sha256(
-                    [_canonical_json_sha256(phoenix1_shard)]
-                ),
                 "phoenix2ShardsSha256": _canonical_json_sha256(
                     [_canonical_json_sha256(phoenix2_shard)]
                 ),
@@ -2356,14 +2314,11 @@ class WorkerTests(unittest.TestCase):
         )
 
         self.assertEqual(loaded_index, index)
-        self.assertEqual(artifacts[3:], (1, 1))
-        self.assertNotIn(
-            recommendation_phoenix1_shard_path(generation, 0), blobs.json_reads
-        )
+        self.assertEqual(artifacts, (index, model, score_model, 1))
         self.assertNotIn(
             recommendation_phoenix2_shard_path(generation, 0), blobs.json_reads
         )
-        self.assertEqual(len(blobs.list_prefixes), 2)
+        self.assertEqual(len(blobs.list_prefixes), 1)
         blobs.delete(
             recommendation_phoenix2_shard_path(generation, 0)
         )
@@ -2372,14 +2327,10 @@ class WorkerTests(unittest.TestCase):
                 blobs,
                 {
                     "generationKey": generation,
-                    "phoenix1ShardCount": 1,
                     "phoenix2ShardCount": 1,
                     "indexSha256": _canonical_json_sha256(index),
                     "modelSha256": _canonical_json_sha256(model),
                     "scoreModelSha256": hashlib.sha256(score_model).hexdigest(),
-                    "phoenix1ShardsSha256": _canonical_json_sha256(
-                        [_canonical_json_sha256(phoenix1_shard)]
-                    ),
                     "phoenix2ShardsSha256": _canonical_json_sha256(
                         [_canonical_json_sha256(phoenix2_shard)]
                     ),
@@ -2438,10 +2389,6 @@ class WorkerTests(unittest.TestCase):
         job = new_job("typed-model-commit-redelivery", NOW)
         jobs.save(job)
         jobs.set_active_job_id(job["id"])
-        blobs.put_json(
-            "analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []},
-        )
         first = execute_analysis_job(
             job["id"],
             blobs=blobs,
@@ -2483,12 +2430,10 @@ class WorkerTests(unittest.TestCase):
         model = {
             "generationKey": generation,
             "generatedAtUtc": generated_at,
-            "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-            "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+            **model_contract(),
         }
         index = {
-            "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
+            **index_contract(),
             "generationKey": generation,
             "modelGeneratedAtUtc": generated_at,
             "modelPath": recommendation_model_path(generation),
@@ -2551,10 +2496,6 @@ class WorkerTests(unittest.TestCase):
                 )
 
         blobs = ResumableTypedStore()
-        blobs.put_json(
-            "analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []},
-        )
         jobs = MemoryJobStore()
         job = new_job("typed-analysis-resume", NOW)
         jobs.save(job)
@@ -2610,6 +2551,23 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(blobs.get_json(typed_checkpoint_path(job["id"])))
         self.assertIsNotNone(blobs.get_json(LATEST_BLOB_PATH))
 
+    def test_checkpoint_phase_progress_is_bounded_and_distinct_from_completion(self) -> None:
+        jobs = MemoryJobStore()
+        job = new_job("phase-progress", NOW)
+        jobs.save(job)
+        result = _checkpoint_continuation(job_store=jobs, job_id=job["id"],
+            continuation="combined", stage="analyzing", message="Three fits saved.",
+            lease_heartbeat=None, phase_progress={"current": 3, "total": 18})
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(result["progress"], {"current": 3, "total": 18, "percent": 16,
+            "phase": "tier-analysis", "indeterminate": False, "message": "Three fits saved."})
+        for progress in ({"current": -1, "total": 18}, {"current": 19, "total": 18},
+                         {"current": 0, "total": 0}, {"current": True, "total": 18}):
+            with self.subTest(progress=progress), self.assertRaises(ValueError):
+                _checkpoint_continuation(job_store=jobs, job_id=job["id"],
+                    continuation="combined", stage="analyzing", message="Invalid progress.",
+                    lease_heartbeat=None, phase_progress=progress)
+        self.assertEqual(jobs.get(job["id"])["progress"], result["progress"])
     def test_typed_queue_execution_yields_at_bounded_checkpoint_phases(self) -> None:
         class TypedMemoryStore(MemoryBlobStore):
             typed_persistence_enabled = True
@@ -2651,31 +2609,9 @@ class WorkerTests(unittest.TestCase):
         jobs.save(job)
         jobs.set_latest_job_id(job["id"])
         jobs.set_active_job_id(job["id"])
-        blobs.put_json(
-            "analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []},
-        )
         generation = recommendation_generation_key(job["id"])
-        model_artifacts = (
-            {
-                "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-                "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-                "storageSchemaVersion": 3,
-                "refreshSupported": True,
-                "generationKey": generation,
-                "generatedAtUtc": isoformat_utc(NOW),
-                "modelGeneratedAtUtc": isoformat_utc(NOW),
-                "inputShardCount": 0,
-                "players": [],
-            },
-            {
-                "generationKey": generation,
-                "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION,
-                "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
-            },
-            b"model",
-            [],
-            [],
+        model_artifacts = _recommendation_model_artifacts_fixture(
+            generated_at_utc=isoformat_utc(NOW), generation_key=generation
         )
 
         first = execute_analysis_job(
@@ -2859,24 +2795,6 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(result["progress"]["indeterminate"])
         self.assertEqual(result["progress"]["phase"], "model")
 
-    def test_checkpoint_phase_progress_is_bounded_and_distinct_from_completion(self) -> None:
-        jobs = MemoryJobStore()
-        job = new_job("phase-progress", NOW)
-        jobs.save(job)
-        result = _checkpoint_continuation(job_store=jobs, job_id=job["id"],
-            continuation="combined", stage="analyzing", message="Three fits saved.",
-            lease_heartbeat=None, phase_progress={"current": 3, "total": 18})
-        self.assertEqual(result["status"], "running")
-        self.assertEqual(result["progress"], {"current": 3, "total": 18, "percent": 16,
-            "phase": "tier-analysis", "indeterminate": False, "message": "Three fits saved."})
-        for progress in ({"current": -1, "total": 18}, {"current": 19, "total": 18},
-                         {"current": 0, "total": 0}, {"current": True, "total": 18}):
-            with self.subTest(progress=progress), self.assertRaises(ValueError):
-                _checkpoint_continuation(job_store=jobs, job_id=job["id"],
-                    continuation="combined", stage="analyzing", message="Invalid progress.",
-                    lease_heartbeat=None, phase_progress=progress)
-        self.assertEqual(jobs.get(job["id"])["progress"], result["progress"])
-
     def test_analysis_worker_queues_checkpoint_continuation_once(self) -> None:
         from worker.tasks import refresh_analysis
 
@@ -2958,10 +2876,6 @@ class WorkerTests(unittest.TestCase):
         job = new_job("lease-covered-analysis", NOW)
         jobs.save(job)
         jobs.set_active_job_id(job["id"])
-        blobs.put_json(
-            "analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []},
-        )
         client = WorkerClient()
         original_fetch = client.fetch_page_collection
 
@@ -2983,14 +2897,7 @@ class WorkerTests(unittest.TestCase):
 
         def observed_model(*_args, **_kwargs):
             jobs.handle.assert_active()
-            generation = str(_kwargs["generation_key"])
-            return (
-                {"generationKey": generation, "players": [], "inputShardCount": 0},
-                {"generationKey": generation},
-                b"",
-                [],
-                [],
-            )
+            return _recommendation_model_artifacts_fixture(*_args, **_kwargs)
 
         def observed_model_publish(*_args, **_kwargs):
             jobs.handle.assert_active()
@@ -3002,7 +2909,7 @@ class WorkerTests(unittest.TestCase):
         with (
             patch("analysis_runtime.analyze_snapshot", side_effect=observed_analyze),
             patch("analysis_runtime.build_combined_chart_results", side_effect=observed_combined),
-            patch("analysis_runtime.build_combined_tier_payload", return_value={}),
+            patch("analysis_runtime.build_combined_tier_payload", side_effect=_combined_tier_payload_fixture),
             patch("analysis_runtime.build_recommendation_model_artifacts", side_effect=observed_model),
             patch("analysis_runtime.publish_recommendation_model_artifacts", side_effect=observed_model_publish),
             patch("analysis_runtime.publish_success", side_effect=observed_publish),
@@ -3242,66 +3149,40 @@ class WorkerTests(unittest.TestCase):
 
 
 class EquivalenceTests(unittest.TestCase):
-    def test_split_score_model_is_byte_exact_with_monolithic_fit(self) -> None:
-        catalog_rows = []
-        combined_rows = []
+    def test_split_general_model_is_byte_exact_with_monolithic_fit(self) -> None:
+        charts = [
+            {"id": f"{kind}-{index:02d}", "type": kind, "level": 18 + index % 4}
+            for kind in ("Single", "Double")
+            for index in range(52)
+        ]
+        snapshot = {
+            "mix": "Phoenix2",
+            "generatedAtUtc": isoformat_utc(NOW),
+            "charts": charts,
+            "scores": [
+                {
+                    "playerId": f"player-{player}",
+                    "chartId": chart["id"],
+                    "pumbility": 420.0 - index - player,
+                    "score": 985_000 - index * 500 - player * 100,
+                    "plate": "Fair Game",
+                }
+                for player in range(12)
+                for index, chart in enumerate(charts)
+            ],
+        }
+        monolithic = GeneralPumbilityModel.from_snapshot(snapshot)
+        parts = []
         for chart_type in ("Single", "Double"):
-            prefix = "s" if chart_type == "Single" else "d"
-            for index in range(32):
-                chart_id = f"{prefix}-{index:02d}"
-                catalog_rows.append(
-                    {
-                        "chartId": chart_id,
-                        "songName": chart_id,
-                        "type": chart_type,
-                        "level": 18 + index % 4,
-                    }
-                )
-                combined_rows.append(
-                    {
-                        "chartId": chart_id,
-                        "type": chart_type,
-                        "level": 18 + index % 4,
-                        "estimatedDifficulty": 18.2 + index % 4,
-                    }
-                )
-
-        def scores(source: str) -> pd.DataFrame:
-            return pd.DataFrame(
-                [
-                    {
-                        "playerId": f"{source}-player-{player}",
-                        "chartId": chart["chartId"],
-                        "pumbility": 420.0 - index - player,
-                        "score": 985_000 - index * 500 - player * 100,
-                        "plate": "Fair Game",
-                    }
-                    for player in range(6)
-                    for index, chart in enumerate(catalog_rows)
-                ]
+            raw, method = build_recommendation_score_mode_artifact(
+                snapshot, combined_charts=[], chart_type=chart_type
             )
-
-        catalog = pd.DataFrame(catalog_rows)
-        phoenix1_scores = scores("p1")
-        phoenix2_scores = scores("p2")
-        monolithic, monolithic_metadata = fit_score_response_model_from_frames(
-            phoenix1_scores,
-            catalog,
-            phoenix2_scores,
-            combined_rows,
-        )
-        parts = {}
-        for mode, chart_type in (("singles", "Single"), ("doubles", "Double")):
-            parts[mode] = fit_score_response_model_mode_from_frames(
-                phoenix1_scores,
-                catalog,
-                phoenix2_scores,
-                combined_rows,
-                chart_type,
-            )
-        merged, merged_metadata = merge_score_response_mode_models(parts)
-
-        self.assertEqual(merged_metadata, monolithic_metadata)
+            part = GeneralPumbilityModel.from_npz_bytes(raw)
+            self.assertEqual(part.metadata, method)
+            parts.append(part)
+        merged = GeneralPumbilityModel.merge_models(parts)
+        self.assertEqual(merged.player_counts("player-0"), {"singles": 52, "doubles": 52})
+        self.assertEqual(merged.metadata, monolithic.metadata)
         self.assertEqual(merged.to_npz_bytes(), monolithic.to_npz_bytes())
 
     def test_optimized_and_full_snapshot_payloads_are_identical(self) -> None:

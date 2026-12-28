@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from mix_registry import MIX_SPECS, resolve_mix  # noqa: E402
+from mix_registry import DEFAULT_MIX_KEY, resolve_mix  # noqa: E402
 from phoenix2_sync import sanitize_snapshot  # noqa: E402
 from piu_misgrade_analyzer import load_snapshot  # noqa: E402
 from pumbility_store import _assert_schema, require_loopback_database_url  # noqa: E402
@@ -247,7 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url-env", default="PUMBILITY_DATABASE_URL")
     parser.add_argument("--source-root", type=Path, default=DEFAULT_SOURCE_ROOT)
-    parser.add_argument("--mix", action="append", choices=sorted(MIX_SPECS))
+    parser.add_argument("--mix", action="append", choices=[DEFAULT_MIX_KEY])
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--change-ledger", type=Path)
     parser.add_argument("--output", type=Path)
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     with psycopg.connect(database_url) as connection:
         with connection.cursor() as cursor:
             _assert_schema(cursor)
-        for mix in args.mix or sorted(MIX_SPECS):
+        for mix in args.mix or [DEFAULT_MIX_KEY]:
             results[mix] = reconcile(
                 _source_snapshot(args.source_root, mix),
                 _database_snapshot(connection, mix),

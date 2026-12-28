@@ -42,17 +42,10 @@ class CheckpointTests(TestCase):
         self.assertEqual(json.loads(gzip.decompress(store.get_bytes("legacy-audit.json.gz"))), value)
         self.assertEqual(result, tiers.digest(value))
 
-    def test_general_cache_adoption_is_portable_across_checkout_line_endings(self):
-        with patch("pathlib.Path.read_bytes", return_value=b"VALUE = 1\r\nVALUE += 2\r\n"):
-            windows = tiers.general_code_identity()
-            windows_fit = tiers.model_code_identity()
-        with patch("pathlib.Path.read_bytes", return_value=b"VALUE = 1\nVALUE += 2\n"):
-            linux = tiers.general_code_identity()
-            linux_fit = tiers.model_code_identity()
-        self.assertEqual(windows, linux)
-        # New numeric recipes ignore source line endings; verified legacy
-        # byte identities remain available through explicit migration.
-        self.assertEqual(windows_fit, linux_fit)
+    def test_numeric_recipes_are_portable_across_checkout_line_endings(self):
+        from numeric_recipe import _ast_recipe
+        self.assertEqual(_ast_recipe(b"VALUE = 1\r\nVALUE += 2\r\n"),
+                         _ast_recipe(b"VALUE = 1\nVALUE += 2\n"))
 
     def test_content_addressed_roundtrip_preserves_number_representation_and_checks_bytes(self):
         store = MemoryBlobStore()
@@ -115,12 +108,12 @@ class PipelineResumeTests(TestCase):
         for goal in ("sss", "sssplus"):
             for source in ("official", "submitted"):
                 for mode, _ in tiers.MODES:
-                    boards, _, identity = tiers.cohort(self.context[-1], goal, source, mode)
+                    boards, identity = tiers.cohort(self.context[-1], goal, source, mode)
                     self.store.put_json(tiers.fit_path(identity), {"identity": identity,
                         "fit": fit_for(boards, identity["target"])})
 
     def advance(self):
-        return tiers.build_hosted_tiers([], {}, {}, {}, store=self.store,
+        return tiers.build_hosted_tiers([], {}, {}, store=self.store,
             arguments=self.args, generated_at_utc=self.timestamp)
 
     def state(self):
@@ -179,27 +172,20 @@ class PipelineResumeTests(TestCase):
         self.general.assert_called_once()
         self.fitter.assert_not_called()
 
-    def test_pinned_timestamp_adopts_compatible_legacy_none_timestamp_general_cache(self):
-        from production_tiers import PREVIOUS_VERSION, LEGACY_GENERAL_CODE_IDENTITY
-        legacy = {"version": PREVIOUS_VERSION, "phoenix1": tiers.digest({}), "phoenix2": tiers.digest({}),
-            "catalog": tiers.digest(self.context[2]), "officialManifest": "official",
-            "sourcePolicy": "policy", "modelCode": tiers.model_code_identity(), "generationTimestamp": None}
-        path = tiers.PREFIX+"generations/"+tiers.digest(legacy)+"/general.json"
-        self.store.put_json(path, {"schemaVersion": 48, "values": [19.5, 20.5]})
-        with patch("production_tiers._legacy_general_code_identity", return_value=LEGACY_GENERAL_CODE_IDENTITY), \
-             patch("production_tiers._finish_stage", side_effect=self.transition):
-            with self.assertRaises(tiers.TierAnalysisPending): self.advance()
-        self.general.assert_not_called()
+    def test_generation_ignores_unversioned_general_cache(self):
+        self.store.put_json(tiers.PREFIX + "generations/legacy/general.json", {"schemaVersion": 48})
+        self.prepare()
+        self.general.assert_called_once()
         self.fitter.assert_not_called()
 
     def test_worker_adapter_rejects_changed_pinned_creation_time(self):
-        ref = tiers.pin_tier_publication_inputs(self.store, first={}, second={}, manifest={}, records=[],
+        ref = tiers.pin_tier_publication_inputs(self.store, snapshot={}, manifest={}, records=[],
             metadata={}, generated_at_utc=self.timestamp)
         with self.assertRaisesRegex(ValueError, "creation time"):
             tiers.advance_tier_publication(self.store, {"inputs": ref, "generatedAtUtc": "changed", "producer": tiers.RETAINED_PRODUCER})
 
     def test_worker_adapter_rejects_changed_code_before_advancing_pinned_job(self):
-        ref = tiers.pin_tier_publication_inputs(self.store, first={}, second={}, manifest={}, records=[],
+        ref = tiers.pin_tier_publication_inputs(self.store, snapshot={}, manifest={}, records=[],
             metadata={}, generated_at_utc=self.timestamp)
         with patch("production_tiers.pipeline_code_identity", return_value="different-pipeline"), \
              patch("production_tiers.build_retained_hosted_tiers") as build:
@@ -208,19 +194,19 @@ class PipelineResumeTests(TestCase):
         build.assert_not_called()
 
     def test_worker_resume_hydrates_only_phase_inputs_and_required_fit_cohorts(self):
-        ref = tiers.pin_tier_publication_inputs(self.store, first={}, second={},
+        ref = tiers.pin_tier_publication_inputs(self.store, snapshot={},
             manifest=self.args["official_scoring_manifest"], records=[], metadata={}, generated_at_utc=self.timestamp)
         state = {"inputs": ref, "generatedAtUtc": self.timestamp, "producer": tiers.RETAINED_PRODUCER}
         started = []
         with patch("production_tiers._finish_stage", side_effect=self.transition), \
-             patch("production_tiers._retained_dependencies", return_value=(self.context[2], self.context[3], "source")):
+             patch("production_tiers._retained_dependencies", return_value=(self.context[1], "source")):
             for _ in range(8):
                 result = tiers.advance_tier_publication(self.store, state, on_stage_start=started.append)
                 state = result["state"]
             prepared = tiers.advance_tier_publication(self.store, state, on_stage_start=started.append)
             self.assertEqual(prepared["stage"], "prepared-inputs")
             self.assertEqual(prepared["progressOrdinal"], 5)
-            self.assertEqual(prepared["totalStages"], 20)
+            self.assertEqual(prepared["totalStages"], 19)
             captured = self.store.get_json(tiers.PREFIX + "generations/" + prepared["state"]["generation"] + "/state.json")
             references = captured["fitReferences"]
             self.assertEqual(len(references), 4)
@@ -242,6 +228,16 @@ class PipelineResumeTests(TestCase):
         self.assertEqual(started[-3:], ["official-clearing", "sssplus", "median"])
         self.fitter.assert_not_called()
 
+    def test_extended_phase_hydrates_pinned_official_boards_without_target_fits(self):
+        self.prepare()
+        with patch.object(self.store, "get_json", wraps=self.store.get_json) as reads:
+            context, fits, identities = tiers._load_phase_inputs(self.store, self.state(), "extended-clearing")
+        self.assertEqual(fits, {})
+        self.assertEqual(len(identities), 8)
+        self.assertIn("_releasePhoenix2Capture", context[2])
+        self.assertEqual(context[2]["manifestSha256"], "official")
+        self.assertFalse(any("/fits/" in call.args[0] for call in reads.call_args_list))
+
 
 class TimestampOrderingTests(TestCase):
     def test_timestamp_is_pinned_before_schema57_predecessor_hash_and_survives_reload(self):
@@ -249,9 +245,7 @@ class TimestampOrderingTests(TestCase):
         from submitted_sssplus_calibration import validate_submitted_sssplus_calibration
         base, fit, identity = calibration_fixture()
         created = "2026-10-18T18:00:00+00:00"
-        provenance = base["summary"]["method"]["sourceAwareTiers"]["sourcePolicy"]
-        context = ({}, {}, [], type("Policy", (), {"public": lambda _: provenance})(),
-            {"charts": {}, "manifestSha256": "manifest", "effectiveInputSha256": "input", "sourceDates": {}}, {})
+        context = ({}, [], {"charts": {}, "manifestSha256": "manifest", "sourceDates": {"Phoenix2": "current"}}, {})
         fits = {"sssplus": {"submitted": {"Double": fit}}}
         identities = [{"goal": "sssplus", "source": "submitted", "mode": "Double", "identity": identity}]
         with patch("source_aware_tiers.apply_source_aware_tiers", return_value=copy.deepcopy(base)):

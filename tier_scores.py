@@ -10,6 +10,8 @@ from phoenix2_pumbility import PLATE_CODES, normalize_plate
 from phoenix2_sync import merge_best_scores, parse_utc
 from pumbility_contract import (
     combined_tier_blob_path,
+    require_current_tiers,
+    require_current_index,
     find_player_metadata,
     recommendation_blob_path,
     recommendation_phoenix2_shard_path,
@@ -75,6 +77,7 @@ def read_tier_player_scores(store: JsonReader, player_key: str, mode: str) -> di
     index = store.get_json(recommendation_blob_path())
     if index is None:
         raise TierScoresNotFoundError("The player list is unavailable.")
+    require_current_index(index)
     metadata = find_player_metadata(index, player_key)
     if metadata is None:
         raise TierScoresNotFoundError("The selected player was not found.")
@@ -85,7 +88,8 @@ def read_tier_player_scores(store: JsonReader, player_key: str, mode: str) -> di
         raise TierScoresNotFoundError("Tier scores require a current player score snapshot.")
     tier_payload = store.get_json(combined_tier_blob_path())
     if tier_payload is None:
-        raise TierScoresNotFoundError("The combined tier list is unavailable.")
+        raise TierScoresNotFoundError("The Phoenix 2 tier list is unavailable.")
+    require_current_tiers(tier_payload)
     shard = store.get_json(recommendation_phoenix2_shard_path(generation, shard_number))
     base = next((row for row in (shard or {}).get("players", [])
                  if isinstance(row, Mapping) and str(row.get("playerId")) == player_id), None)

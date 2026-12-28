@@ -21,5 +21,9 @@ runtime_reference_data/
 runtime_reference_data/*
 !runtime_reference_data/pro-recommendations-bootstrap.json.gz
 
-# Local-only event source and aggregate archive; never upload to deployment.
-archive/phoenix-event-2026/
+# Private run artifacts, experimental evidence and local operators.
+archive/
+tmp/
+output/
+*.log
+.env*

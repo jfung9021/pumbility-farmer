@@ -31,12 +31,9 @@ class SssTailPublicationTests(unittest.TestCase):
         cls.base = production_fixture()
         cls.artifacts = {goal: artifact_fixture(cls.base, goal) for goal in ("ss", "ssplus")}
         cls.expanded = apply_goal_artifacts(cls.base, cls.artifacts, expected_input_identity=INPUTS)
-        cls.policy_hash = cls.base["summary"]["method"]["sourceAwareTiers"]["sourcePolicy"]["effectivePolicySha256"]
 
     def publication_context(self):
         stack = ExitStack()
-        stack.enter_context(patch("chart_source_exclusions.load_exclusions",
-            return_value=SimpleNamespace(semantic_hash=lambda: self.policy_hash)))
         # The historical synthetic fixture uses an opaque Co-op sentinel.
         stack.enter_context(patch("tier_public.MODES", ("singles", "doubles")))
         return stack

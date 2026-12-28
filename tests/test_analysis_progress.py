@@ -8,12 +8,12 @@ from unittest.mock import Mock, patch
 import production_tiers as tiers
 
 from analysis_runtime import (
-    ANALYSIS_CONTINUATION_FIELD, LEGACY_TYPED_CHECKPOINT_SCHEMA_VERSION,
+    ANALYSIS_CONTINUATION_FIELD, TYPED_CHECKPOINT_SCHEMA_VERSION,
     LATEST_BLOB_PATH, MemoryBlobStore, MemoryJobStore,
     _database_cursor_token, execute_analysis_job, new_job, request_refresh, typed_checkpoint_path,
 )
 from production_tiers import FINISH_STAGES, PREFIX, STAGE_SCHEMAS, TierAnalysisPending
-from pumbility_contract import combined_tier_blob_path
+from pumbility_contract import combined_tier_blob_path, official_scoring_manifest_path
 from pumbility_store import JobLeaseHeldError, JobLeaseLostError
 from tests.test_analysis_runtime import (
     NOW, WorkerClient, _combined_tier_payload_fixture,
@@ -44,8 +44,6 @@ class AnalysisProgressTests(unittest.TestCase):
         self.job = new_job("nested-progress-regression", NOW)
         self.jobs.save(self.job)
         self.jobs.set_active_job_id(self.job["id"])
-        self.blobs.put_json("analysis/private/phoenix1.json",
-            {"mix": "Phoenix", "players": [], "charts": [], "scores": []})
         first = self.resume()
         self.assertEqual(first[ANALYSIS_CONTINUATION_FIELD], "combined")
         self.path = typed_checkpoint_path(self.job["id"])
@@ -108,9 +106,9 @@ class AnalysisProgressTests(unittest.TestCase):
     def test_all_nested_fits_and_finishing_resumes_reach_publication(self):
         ordinals, preparation = [], []
         with self.hosted_pipeline() as (fitter, finish, public):
-            # 12 preparation units, 8 fits, 9 finish/public steps, then at most
+            # 12 preparation units, 8 fits, 8 finish/public steps, then at most
             # 20 typed model, shard and pointer continuations for this fixture.
-            for _ in range(12 + 8 + 9 + 20):
+            for _ in range(12 + 8 + 8 + 20):
                 result = self.resume()
                 self.assertNotEqual(result["status"], "failed", result.get("error"))
                 checkpoint = self.blobs.get_json(self.path)
@@ -127,11 +125,11 @@ class AnalysisProgressTests(unittest.TestCase):
                     self.assertEqual(progress["phase"], "tier-analysis")
                     self.assertFalse(progress["indeterminate"])
                     self.assertEqual(progress["current"], checkpoint["tierProgress"]["ordinal"])
-                    self.assertEqual(progress["total"], 18)
+                    self.assertEqual(progress["total"], 17)
                     self.assertLess(progress["percent"], 100)
             else:
                 self.fail("nested tier continuations never reached publication")
-        self.assertEqual(ordinals, list(range(1, 18)))
+        self.assertEqual(ordinals, list(range(1, 17)))
         self.assertEqual(preparation, list(range(1, 13)))
         self.assertEqual(fitter.call_count, 8)
         self.assertEqual(finish.call_count, len(FINISH_STAGES))
@@ -214,19 +212,15 @@ class AnalysisProgressTests(unittest.TestCase):
         self.assertIn("no progress", result["error"])
         fitter.assert_not_called()
 
-    def test_legacy_checkpoint_recovers_only_after_reconciling_committed_fits(self):
-        with self.hosted_pipeline() as (fitter, _, _):
-            self.pin_preparation_inputs()
-            self.assertEqual(self.resume()["status"], "running")
-            checkpoint = self.blobs.get_json(self.path)
-            checkpoint["schemaVersion"] = LEGACY_TYPED_CHECKPOINT_SCHEMA_VERSION
-            checkpoint.pop("tierProgress")
-            checkpoint["resumeAudit"] = {"token": "analysis", "observations": 2}
-            self.blobs.put_json(self.path, checkpoint)
+    def test_previous_checkpoint_cannot_resume_a_phoenix2_run(self):
+        checkpoint = self.blobs.get_json(self.path)
+        checkpoint["schemaVersion"] = TYPED_CHECKPOINT_SCHEMA_VERSION - 1
+        self.blobs.put_json(self.path, checkpoint)
+        with self.hosted_pipeline() as (fitter, _, _), self.assertLogs("pumbility.publication", level="ERROR"):
             result = self.resume()
-            self.assertEqual(result["status"], "running", result.get("error"))
-        self.assertEqual(fitter.call_count, 2)
-        self.assertEqual(self.blobs.get_json(self.path)["tierProgress"]["ordinal"], 2)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("checkpoint identity is invalid", result["error"])
+        fitter.assert_not_called()
 
     def test_changed_generation_or_corrupt_fit_cannot_advance_old_progress(self):
         for change in ("inputs", "code", "corrupt-fit", "invalid-progress"):
@@ -243,9 +237,10 @@ class AnalysisProgressTests(unittest.TestCase):
                         self.assertEqual(self.resume()["status"], "running")
                     with ExitStack() as stack:
                         if change == "inputs":
-                            source = self.blobs.get_json("analysis/private/phoenix1.json")
-                            self.blobs.put_json("analysis/private/phoenix1.json",
-                                {**source, "generatedAtUtc": "changed-source"})
+                            snapshot_path = self.blobs.get_json(self.path)["snapshot"]["pathname"]
+                            source = self.blobs.get_json(snapshot_path)
+                            source["snapshot"]["generatedAtUtc"] = "changed-source"
+                            self.blobs.put_json(snapshot_path, source)
                         elif change == "code":
                             stack.enter_context(patch("production_tiers.pipeline_code_identity", return_value="changed-code"))
                         elif change == "corrupt-fit":
@@ -275,7 +270,7 @@ class AnalysisProgressTests(unittest.TestCase):
         from analysis_runtime import _canonical_json_sha256
         self.source_revision = {"value": "original"}
         self.blobs.tier_publication_revisions = lambda: {
-            "analysis/private/source-revisions/phoenix1.json": dict(self.source_revision)}
+            official_scoring_manifest_path(): dict(self.source_revision)}
         self.blobs.artifact_revision = lambda path: (
             {"sha256": _canonical_json_sha256(self.blobs.values[path])}
             if path in self.blobs.values else None)

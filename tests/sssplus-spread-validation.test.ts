@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { localCombinedResultsPath, SSSPLUS_SPREAD_LOCAL_RESULTS_PATH, SSSPLUS_COMBINED_CLEARING_LOCAL_RESULTS_PATH, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { localTierResultsPath, SSSPLUS_SPREAD_LOCAL_RESULTS_PATH, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { recoverSpreadBaseline, spreadRating, validateSpreadAnalysisPayload } from "../lib/sssplus-spread-validation.ts";
 import { hasSssScoringVariants, projectScoringGoal, scoringGoalFromSearchParams, scoringTargetForPayload } from "../lib/scoring-variants.ts";
 import type { AnalysisPayload } from "../lib/types.ts";
@@ -16,11 +16,10 @@ test("spread overlay recovers its exact predecessor and independently replays pr
   assert.deepEqual(recoverSpreadBaseline(candidate),base);
   assert.equal(validate(candidate),candidate);
 });
-test("spread selector is local only; both new schemas default to SSS+",()=>{
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-spread"}),SSSPLUS_SPREAD_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-spread"}),SSSPLUS_SPREAD_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-spread-combined-clearing"}),SSSPLUS_COMBINED_CLEARING_LOCAL_RESULTS_PATH);
-  for(const schemaVersion of [54,55]) {
+test("spread selector is local only; the width stages default to SSS+",()=>{
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-spread"}),SSSPLUS_SPREAD_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sssplus-spread"}),SSSPLUS_SPREAD_LOCAL_RESULTS_PATH);
+  for(const schemaVersion of [54,56]) {
     const p={...candidate,schemaVersion};assert.equal(hasSssScoringVariants(p),true);
     assert.deepEqual(scoringTargetForPayload(p),{goal:"sssplus",label:"SSS+",score:995000});
     assert.equal(scoringGoalFromSearchParams(new URLSearchParams("scoring=sss"),p),"sssplus");
@@ -80,5 +79,5 @@ for(const [name,edit] of [
 });
 test("spread checks privacy before historical snapshot recovery",()=>{
   const bad=structuredClone(candidate);Object.assign(bad.doubles[0].sssplusSpreadBaseline!.scoring,{gameTag:"private-player"});
-  assert.throws(()=>validateLocalAnalysisPayload(bad,"combined"),/private/);
+  assert.throws(()=>validateLocalTierPayload(bad),/private/);
 });

@@ -6,13 +6,13 @@ import copy
 import hashlib
 import json
 import math
-from collections import Counter, defaultdict
+from collections import defaultdict
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
 
-from phoenix1_score_overrides import build_phoenix1_score_normalizations, convert_phoenix1_score
+from mix_registry import resolve_mix
 from piu_misgrade_analyzer import MIN_TARGET_LEVEL, _apply_chart_ranks_and_groups
 from piu_recommendations import _clearers_by_chart, build_combined_tier_payload
 from player_skill_ratings import clearing_ratings_by_player_mode
@@ -43,43 +43,30 @@ RARITY_THRESHOLD = 10
 RARITY_PENALTY = .05
 
 
-def collect_percentile_scores(
-    phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
-    *, exclusions=None,
-) -> dict[tuple[str, str], tuple[str, float]]:
-    """Private player/chart records: best raw score within source, P2 precedence."""
-    catalog = {str(row['id']): row for row in phoenix2.get('charts', [])}
-    normalizations = build_phoenix1_score_normalizations(
-        phoenix1.get('charts', []), phoenix2.get('charts', []),
-    )
-    combined = {}
-    for name, snapshot in (('phoenix1', phoenix1), ('phoenix2', phoenix2)):
-        source_types = {str(row['id']): row.get('type') for row in snapshot.get('charts', [])}
-        best = {}
-        for row in snapshot.get('scores', []):
-            if exclusions is not None and exclusions.excludes(name, str(row.get('chartId'))):
-                continue
-            player, cid = str(row.get('playerId') or '').strip(), str(row.get('chartId') or '').strip()
-            chart = catalog.get(cid)
-            if (not player or not chart or bool(row.get('isBroken', False))
-                    or chart.get('type') not in ('Single', 'Double')
-                    or source_types.get(cid) != chart['type']):
-                continue
-            raw = row.get('score')
-            if isinstance(raw, bool):
-                continue
-            try:
-                score = float(raw)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            if not math.isfinite(score) or not 0 <= score <= 1_000_000:
-                continue
-            if name == 'phoenix1':
-                score = convert_phoenix1_score(cid, score, normalizations)
-            key = (player, cid)
-            best[key] = max(best.get(key, -math.inf), score)
-        combined.update({key: (name, value) for key, value in best.items()})
-    return combined
+def collect_percentile_scores(phoenix2: Mapping[str, Any]) -> dict[tuple[str, str], float]:
+    """Keep one successful raw Phoenix 2 best per submitted player and chart."""
+    resolve_mix(phoenix2.get("mix"))
+    catalog = {str(row["id"]): row for row in phoenix2.get("charts", [])}
+    best = {}
+    for row in phoenix2.get("scores", []):
+        if "mix" in row:
+            resolve_mix(row["mix"])
+        player = str(row.get("playerId") or "").strip()
+        cid = str(row.get("chartId") or "").strip()
+        chart = catalog.get(cid)
+        if (not player or not chart or row.get("isBroken")
+                or chart.get("type") not in ("Single", "Double")):
+            continue
+        raw = row.get("score")
+        if isinstance(raw, bool):
+            continue
+        try:
+            score = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(score) and 0 <= score <= 1_000_000:
+            best[player, cid] = max(best.get((player, cid), -math.inf), score)
+    return best
 
 
 def _increasing(values: np.ndarray) -> np.ndarray:
@@ -350,20 +337,19 @@ def fit_profile_scales(
 
 def build_percentile_tier_payload(
     base_records: Sequence[Mapping[str, Any]], metadata: Mapping[str, Any],
-    phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
+    phoenix2: Mapping[str, Any],
     *, generated_at_utc: str | None = None, cache_store=None,
 ) -> dict[str, Any]:
     """Replace only S/D tier scoring; preserve the existing recommendation model."""
     records = copy.deepcopy([row for row in base_records
                              if row['type'] == 'CoOp' or row['level'] >= MIN_TARGET_LEVEL])
     scoring_rows = [row for row in records if row['type'] in ('Single', 'Double')]
-    observations = collect_percentile_scores(phoenix1, phoenix2)
-    samples, sources, players = defaultdict(list), defaultdict(Counter), defaultdict(set)
+    observations = collect_percentile_scores(phoenix2)
+    samples, players = defaultdict(list), defaultdict(set)
     by_id = {row['chartId']: row for row in scoring_rows}
-    for (player, cid), (source, score) in sorted(observations.items()):
+    for (player, cid), score in sorted(observations.items()):
         if cid in by_id:
             samples[cid].append(score)
-            sources[cid][source] += 1
             players[by_id[cid]['type']].add(player)
     folders, reference_folders = defaultdict(list), defaultdict(dict)
     for row in scoring_rows:
@@ -402,7 +388,6 @@ def build_percentile_tier_payload(
                 'difficultyDeltaCi95Low': low - midpoint if low is not None else None,
                 'difficultyDeltaCi95High': high - midpoint if high is not None else None,
                 'nContributors': len(values), 'nPlayersScored': len(values),
-                'phoenix1Contributors': sources[cid]['phoenix1'], 'phoenix2Contributors': sources[cid]['phoenix2'],
                 'evidenceStatus': ('Unrated' if estimate is None else 'Published' if len(values) >= 10
                                    else 'Provisional' if len(values) >= 5 else 'Insufficient'),
                 'folderRangeCompression': 1.0, 'folderMeasuredCharts': len(folders[(row['type'], level)]),
@@ -437,7 +422,7 @@ def build_percentile_tier_payload(
             endpoint = midpoint + scale * (raw_endpoint - center) if raw_endpoint is not None else None
             row[f'difficultyCi95{suffix}'] = endpoint
             row[f'difficultyDeltaCi95{suffix}'] = endpoint - midpoint if endpoint is not None else None
-    clearers = _clearers_by_chart(phoenix1, phoenix2)
+    clearers = _clearers_by_chart(phoenix2)
     skills = clearing_ratings_by_player_mode(clearers, phoenix2['charts'])
     metrics, clearing_references = build_tier_metrics(scoring_rows, clearers, skills)
     for row, metric in zip(scoring_rows, metrics):
@@ -454,18 +439,15 @@ def build_percentile_tier_payload(
         relevant = [row for row in scoring_rows if row['type'] == chart_type]
         updated_metadata['modes'][mode] = {
             'eligiblePlayers': len(players[chart_type]),
-            **{f'{source}Observations': sum(row[f'{source}Contributors'] for row in relevant)
-               for source in ('phoenix1', 'phoenix2')},
+            'sourceObservations': sum(row['nContributors'] for row in relevant),
         }
-    for source in ('phoenix1', 'phoenix2'):
-        updated_metadata[f'{source}Observations'] = sum(row[f'{source}Contributors'] for row in scoring_rows)
     updated_metadata['sourceObservations'] = sum(row['nContributors'] for row in scoring_rows)
     payload = build_combined_tier_payload(ranked_records, updated_metadata, generated_at_utc=generated_at_utc)
     payload['schemaVersion'] = LOCAL_PERCENTILE_SCHEMA_VERSION
     payload['summary']['scriptVersion'] += '+local-score-profile-level-scales-v3'
     method = payload['summary']['method']
     method.update({
-        'scoring': {'version': 2, 'population': 'combined', 'calibration': 'folder-scaled-score-profile',
+        'scoring': {'version': 2, 'population': 'phoenix2', 'calibration': 'folder-scaled-score-profile',
                     'percentiles': list(SCORE_PERCENTILES), 'percentileMethod': 'linear interpolation',
                     'profileWeights': list(PROFILE_WEIGHTS), 'scoreUnit': SCORE_UNIT,
                     'referenceSmoothing': REFERENCE_SMOOTHING,
@@ -481,9 +463,8 @@ def build_percentile_tier_payload(
                     'neighborSmoothing': NEIGHBOR_SMOOTHING,
                     'rarityThreshold': RARITY_THRESHOLD, 'rarityPenalty': RARITY_PENALTY},
         'localExperiment': 'scoring-profile-level-scales',
-        'sourceMinimumScoresPerPlayer': {'phoenix1': 0, 'phoenix2': 0},
-        'crossVersionNormalization': 'Phoenix 1 catalog note-count normalization of raw scores; Phoenix 2 raw scores unchanged',
-        'observationWeighting': {'sourceWeights': {'phoenix1': 1, 'phoenix2': 1}, 'playerAbility': 'none', 'formula': 'one equal-weight successful score per player/chart'},
+        'sourceMinimumScoresPerPlayer': {'phoenix2': 0},
+        'observationWeighting': {'playerAbility': 'none', 'formula': 'one equal-weight successful score per player/chart'},
         'levelReference': 'raw profile matches centered by the median in each official mode/level folder; final medians anchor at level + 0.5',
         'modeSeparation': 'independent Singles/Doubles profile curves; Co-op unchanged',
         'difficultyDeltaScale': None,
@@ -519,7 +500,7 @@ def build_percentile_tier_payload(
 
 def build_production_tier_payload(
     base_records: Sequence[Mapping[str, Any]], metadata: Mapping[str, Any],
-    phoenix1: Mapping[str, Any], phoenix2: Mapping[str, Any],
+    phoenix2: Mapping[str, Any],
     *, generated_at_utc: str | None = None,
     official_snapshot: Mapping[str, Any] | None = None,
     official_scoring_manifest: Mapping[str, Any] | None = None,
@@ -527,7 +508,6 @@ def build_production_tier_payload(
     midpoint_compression: bool = False,
     hybrid_lower_tiers: bool = False,
     average_pumbility: bool = False,
-    source_exclusions=None,
     source_aware_store=None,
     cache_store=None,
 ) -> dict[str, Any]:
@@ -537,16 +517,13 @@ def build_production_tier_payload(
                 and cross_level_clearing and official_scoring_manifest is not None):
             raise ValueError('Source-aware tiers require the enabled hybrid average source policy.')
         from production_tiers import build_retained_hosted_tiers
-        return build_retained_hosted_tiers(base_records, metadata, phoenix1, phoenix2, store=source_aware_store,
+        return build_retained_hosted_tiers(base_records, metadata, phoenix2, store=source_aware_store,
             generated_at_utc=generated_at_utc, arguments={
                 'official_snapshot': official_snapshot, 'official_scoring_manifest': official_scoring_manifest,
                 'cross_level_clearing': cross_level_clearing, 'midpoint_compression': midpoint_compression,
                 'hybrid_lower_tiers': hybrid_lower_tiers, 'average_pumbility': average_pumbility})
-    if source_exclusions is not None:
-        phoenix1 = source_exclusions.filter_snapshot(phoenix1, 'phoenix1')
-        phoenix2 = source_exclusions.filter_snapshot(phoenix2, 'phoenix2')
     payload = build_percentile_tier_payload(
-        base_records, metadata, phoenix1, phoenix2, generated_at_utc=generated_at_utc,
+        base_records, metadata, phoenix2, generated_at_utc=generated_at_utc,
         cache_store=cache_store,
     )
     payload['schemaVersion'] = COMBINED_TIER_SCHEMA_VERSION
@@ -573,16 +550,16 @@ def build_production_tier_payload(
                        allow_nan=False).encode('utf-8')
         ).hexdigest()
     if official_scoring_manifest is not None:
-        from official_score_merge import merge_official_scores
+        from official_score_merge import project_official_scores
         from official_cross_level_scoring import apply_cross_level_scoring
 
-        merged = merge_official_scores(official_scoring_manifest, exclusions=source_exclusions)
+        merged = project_official_scores(official_scoring_manifest)
         payload = apply_cross_level_scoring(payload, merged, merged['currentCatalog'],
                                           retain_submitted_below20=hybrid_lower_tiers)
     if cross_level_clearing:
         from cross_level_clearing import apply_cross_level_clearing, current_clearing_catalog
 
-        payload = apply_cross_level_clearing(payload, phoenix1, phoenix2, current_clearing_catalog(payload, phoenix2),
+        payload = apply_cross_level_clearing(payload, phoenix2, current_clearing_catalog(payload, phoenix2),
                                            hybrid_lower_tiers=hybrid_lower_tiers)
     if hybrid_lower_tiers:
         from hybrid_tiers import refresh_hybrid_summary

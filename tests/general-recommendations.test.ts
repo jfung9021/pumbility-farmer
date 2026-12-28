@@ -29,7 +29,7 @@ function chart(id: string, level: number, gain = 10, expected = 400): Recommenda
     chartId: id, imageUrl: null, noteCount: null, stepArtist: null,
     estimatedDifficulty: null, difficultyDelta: null,
     difficultyCi95Low: null, difficultyCi95High: null,
-    nContributors: null, phoenix1Contributors: null, phoenix2Contributors: null,
+    nContributors: null,
     evidenceStatus: null, distanceFromRating: null, farmEdge: null,
     existingPumbility: null, expectedPumbility: expected, projectedGain: gain,
     projectedScore: 995_000, projectedGrade: "SSS+", projectedPlate: "Fair Game",
@@ -105,7 +105,7 @@ test("local General projection preserves full candidates and distinct Overall ga
   overall.sourceModeEligibility = { singles: true, doubles: false };
   const player: RecommendationPlayer = { playerKey: "opaque", username: "Test", displayName: "Test",
     modes: { singles, doubles, overall } };
-  const index = { schemaVersion: 30, generatedAtUtc: "2026-11-28T00:00:00Z", method: {},
+  const index = { schemaVersion: 31, generatedAtUtc: "2026-11-28T00:00:00Z", method: { mix: "Phoenix2" },
     charts: candidates, players: [player] };
   const response = recommendationsForPlayer(index, "opaque");
   assert.ok(response);
@@ -145,7 +145,7 @@ test("General readiness ignores legacy skill windows and stale summary progress"
     { validScoreCount: 0, requiredScoreCount: 50 });
 });
 
-test("schema 29 retains known Pumbility history without a fabricated raw score or tier estimate", () => {
+test("schema 31 retains known Pumbility history without a fabricated raw score or tier estimate", () => {
   const candidate = chart("history", 16);
   const topScore: RecommendationTopScore = { ...candidate, bpmMin: null, bpmMax: null,
     score: null, pumbility: 0, grade: null, plate: null, plateCode: null };
@@ -160,14 +160,15 @@ test("schema 29 retains known Pumbility history without a fabricated raw score o
     rankScore: _rankScore, recommendationRank: _recommendationRank,
     ...publicTopScore } = topScore as RecommendationTopScore & RecommendationChart;
   const singles = { ...mode([candidate]), topScores: [publicTopScore] };
-  const payload = { schemaVersion: 30, generatedAtUtc: "2026-11-28T00:00:00Z", method: {},
+  const payload = { schemaVersion: 31, generatedAtUtc: "2026-11-28T00:00:00Z", method: { mix: "Phoenix2" },
     charts: [candidate], players: [{ playerKey: "opaque", username: "Test", displayName: "Test",
       modes: { singles, doubles: mode([], 49) } }] };
-  assert.equal(validateLocalRecommendationIndex(payload).schemaVersion, 30);
+  assert.equal(validateLocalRecommendationIndex(payload).schemaVersion, 31);
   const invalidRank = structuredClone(payload);
   invalidRank.players[0].modes.singles.topRecommendations[0].rankScore = 3;
   assert.throws(() => validateLocalRecommendationIndex(invalidRank));
-  assert.throws(() => validateLocalRecommendationIndex({ ...payload, schemaVersion: 28 }));
+  assert.throws(() => validateLocalRecommendationIndex({ ...payload, schemaVersion: 30 }));
+  assert.throws(() => validateLocalRecommendationIndex({ ...payload, method: {} }));
   const manual = recommendationsForRating({ ...payload, players: [] }, 20);
   assert.equal(manual.player.modes.singles?.manual, true);
   assert.equal(manual.player.modes.singles?.filterCandidates?.length, 0);
@@ -175,12 +176,13 @@ test("schema 29 retains known Pumbility history without a fabricated raw score o
 
 test("sharded General index includes public chart annotations for the manual difficulty route", () => {
   const annotation = { ...chart("manual-chart", 20), estimatedDifficulty: 19.5 };
-  const index = { schemaVersion: 30, storageSchemaVersion: 2,
+  const index = { schemaVersion: 31, storageSchemaVersion: 2,
     generationKey: "a".repeat(20), generatedAtUtc: "2026-11-28T00:00:00Z",
-    method: { skillMethod: GENERAL_PUMBILITY_METHOD }, charts: [annotation],
+    method: { mix: "Phoenix2", skillMethod: GENERAL_PUMBILITY_METHOD }, charts: [annotation],
     players: [{ playerKey: "opaque", username: "Test", displayName: "Test", shard: 0,
       eligibility: { singles: true, doubles: false, coop: false },
       scoreProgress: { singles: { validScoreCount: 50, requiredScoreCount: 50 } } }] };
+  assert.throws(() => validateLocalRecommendationIndex({ ...index, storageSchemaVersion: 1 }));
   const validated = validateLocalRecommendationIndex(index);
   assert.equal(recommendationPlayerList(validated).players[0].eligibility.singles, true);
   assert.deepEqual(recommendationsForRating(validated, 20).player.modes.singles

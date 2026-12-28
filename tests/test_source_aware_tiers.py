@@ -16,9 +16,9 @@ class SourceAwareTierTests(unittest.TestCase):
         self.assertEqual(payload_sha256(recover_source_aware_tiers(self.candidate)),payload_sha256(self.base))
 
     def test_exact_recovery_retains_numeric_representation(self):
-        a=copy.deepcopy(self.base);b=copy.deepcopy(a)
-        a['doubles'][0]['bpmMin']=100.0;b['doubles'][0]['bpmMin']=100
-        c=apply_source_aware_tiers(a,b,self.candidate['summary']['method']['sourceAwareTiers']['sourcePolicy'])
+        a=copy.deepcopy(self.base)
+        a['doubles'][0]['bpmMin']=100.0
+        c=apply_source_aware_tiers(a,self.candidate['summary']['method']['sourceAwareTiers']['sourcePolicy'])
         self.assertEqual(payload_sha256(recover_source_aware_tiers(c)),payload_sha256(a))
 
     def test_point_and_pumbility_tampering_are_rejected(self):

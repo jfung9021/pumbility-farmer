@@ -145,7 +145,7 @@ class SubmittedSssplusCalibrationTests(unittest.TestCase):
                     self.assertEqual(row["scoringVariants"]["sssplus"][key], old["scoringVariants"]["sssplus"][key])
 
     def test_wrong_identity_target_or_cache_is_rejected(self):
-        for key, value in (("boards", "f"*64), ("sourceBoards", "e"*64), ("target", 990000)):
+        for key, value in (("boards", "f"*64), ("mix", "unsupported"), ("target", 990000)):
             bad = {**self.identity, key: value}
             with self.assertRaises(ValueError):
                 apply_submitted_sssplus_calibration(self.base, self.fit, fit_identity=bad)

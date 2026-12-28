@@ -27,9 +27,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from analysis_runtime import VercelPrivateBlobStore  # noqa: E402
 from phoenix2_sync import parse_utc, sanitize_snapshot  # noqa: E402
+from general_pumbility import GeneralPumbilityModel
 from piu_recommendations import (  # noqa: E402
     COMBINED_TIER_SCHEMA_VERSION,
-    ScoreResponseModel,
     build_combined_chart_results,
 )
 from pumbility_store import (  # noqa: E402
@@ -44,7 +44,6 @@ from recommendation_refresh import (  # noqa: E402
     build_recommendation_model_artifacts,
     recommendation_index_path,
     recommendation_model_path,
-    recommendation_phoenix1_shard_path,
     recommendation_phoenix2_shard_path,
     recommendation_score_model_path,
 )
@@ -116,17 +115,14 @@ _PUBLIC_SUMMARY_FIELDS = (
 _PUBLIC_RECOMMENDATION_METHOD_FIELDS = (
     "catalog",
     "overlapRule",
-    "phoenix1RerateHandling",
     "crossVersionNormalization",
     "difficultyDeltaScale",
-    "phoenix1ScoreOverrides",
     "pumbilityPerLevel",
     "scoreProjectionCoverage",
     "scoreProjectionData",
     "baselineRanks",
     "recommendationRatingRanks",
     "projectionRatingRanks",
-    "phoenix1RatingRanks",
     "phoenix2RatingRanks",
     "phoenix2RatingScoreThreshold",
     "projectionRatingScoreThreshold",
@@ -148,7 +144,6 @@ _PUBLIC_RECOMMENDATION_METHOD_FIELDS = (
     "plateProjection",
     "plateProjectionStatistic",
     "pumbilityProjectionStatistic",
-    "phoenix1PlatePriorCap",
     "projectedGain",
     "projectedGainTieBreak",
     "skillRatingCatalog",
@@ -179,9 +174,7 @@ _LIVE_RECOMMENDATION_MODEL_FIELDS = frozenset(
     {
         "catalog",
         "recommendationCharts",
-        "phoenix2Slopes",
         "scoreProjectionMetadata",
-        "plateModel",
         "method",
     }
 )
@@ -193,10 +186,9 @@ _PINNED_RECOMMENDATION_MODEL_FIELDS = frozenset(
         "generatedAtUtc",
         "catalog",
         "recommendationCharts",
-        "phoenix2Slopes",
-        "scoreResponseModelPath",
+        "pumbilityPeerModelPath",
+        "peerGenerationAtUtc",
         "scoreProjectionMetadata",
-        "plateModel",
         "method",
     }
 )
@@ -554,26 +546,17 @@ def _assert_source_input_shards(
     shard_count: int,
     player_count: int,
 ) -> None:
-    counts = {"phoenix1": 0, "phoenix2": 0}
+    count = 0
     for shard in range(shard_count):
-        payloads = {
-            "phoenix1": _required_production_json(
-                source,
-                recommendation_phoenix1_shard_path(generation, shard),
-                "Phoenix 1 recommendation input",
-            ),
-            "phoenix2": _required_production_json(
-                source,
-                recommendation_phoenix2_shard_path(generation, shard),
-                "Phoenix 2 recommendation input",
-            ),
-        }
-        for mix, payload in payloads.items():
-            players = payload.get("players")
-            if payload.get("generationKey") != generation or not isinstance(players, list):
-                raise RuntimeError("A pinned recommendation input shard is invalid.")
-            counts[mix] += len(players)
-    if counts != {"phoenix1": player_count, "phoenix2": player_count}:
+        payload = _required_production_json(
+            source, recommendation_phoenix2_shard_path(generation, shard),
+            "Phoenix 2 recommendation input",
+        )
+        players = payload.get("players")
+        if payload.get("generationKey") != generation or not isinstance(players, list):
+            raise RuntimeError("A pinned recommendation input shard is invalid.")
+        count += len(players)
+    if count != player_count:
         raise RuntimeError("Pinned recommendation input shard counts are inconsistent.")
 
 
@@ -628,12 +611,12 @@ def _verify_relational(
             key=private_key,
             accepted_changes=set(),
         )
-        for mix in ("phoenix1", "phoenix2")
+        for mix in ("phoenix2",)
     }
     unexplained = sum(int(result["unexplainedMismatchCount"]) for result in results.values())
     if unexplained:
         raise RuntimeError("Hosted typed population found relational mismatches.")
-    for mix in ("phoenix1", "phoenix2"):
+    for mix in ("phoenix2",):
         _assert_source_rows_equal(source_snapshots[mix], inputs[mix])
     return results
 
@@ -668,13 +651,11 @@ def _load_pinned_model_artifacts(
         != active_index.get("schemaVersion")
         or source_model.get("generationKey") != generation
         or parse_utc(source_model.get("generatedAtUtc")) is None
-        or source_model.get("scoreResponseModelPath")
+        or source_model.get("pumbilityPeerModelPath")
         != recommendation_score_model_path(generation)
         or not isinstance(source_model.get("catalog"), list)
         or not isinstance(source_model.get("recommendationCharts"), list)
-        or not isinstance(source_model.get("phoenix2Slopes"), Mapping)
         or not isinstance(source_model.get("scoreProjectionMetadata"), Mapping)
-        or not isinstance(source_model.get("plateModel"), Mapping)
     ):
         raise RuntimeError("The pinned recommendation model contract is invalid.")
     source_method = source_model.get("method")
@@ -715,7 +696,7 @@ def _load_pinned_model_artifacts(
         source, recommendation_score_model_path(generation), "numeric recommendation model"
     )
     try:
-        ScoreResponseModel.from_npz_bytes(source_score_bytes)
+        GeneralPumbilityModel.from_npz_bytes(source_score_bytes)
     except ValueError:
         raise RuntimeError("The pinned recommendation numeric model is invalid.") from None
     print(json.dumps({"status": "stage-completed", "stage": "pinned-model-numeric"}, sort_keys=True))
@@ -728,16 +709,14 @@ def _verify_model(
     pointers: Mapping[str, Mapping[str, Any]],
     *,
     rebuild_live_model: bool = True,
-) -> tuple[dict[str, Any], dict[str, Any], bytes, int, int]:
-    combined_charts, slopes, metadata = build_combined_chart_results(
-        inputs["phoenix1"].snapshot,
+) -> tuple[dict[str, Any], dict[str, Any], bytes, int]:
+    combined_charts, _, metadata = build_combined_chart_results(
         inputs["phoenix2"].snapshot,
     )
     combined_generated_at = str(pointers["combinedTier"].get("generatedAtUtc") or "")
     combined = build_combined_tier_payload(
         combined_charts,
         metadata,
-        inputs["phoenix1"].snapshot,
         inputs["phoenix2"].snapshot,
         generated_at_utc=combined_generated_at,
     )
@@ -769,17 +748,15 @@ def _verify_model(
                 sort_keys=True,
             )
         )
-        return active_index, source_model, source_score_bytes, shard_count, shard_count
+        return active_index, source_model, source_score_bytes, shard_count
     artifacts = build_recommendation_model_artifacts(
-        inputs["phoenix1"].snapshot,
         inputs["phoenix2"].snapshot,
         combined_charts=combined_charts,
-        phoenix2_slopes=slopes,
         generation_key=generation,
         generated_at_utc=generated_at,
     )
     print(json.dumps({"status": "stage-completed", "stage": "model-compute"}, sort_keys=True))
-    candidate_index, candidate_model, candidate_score_bytes, phoenix1_shards, phoenix2_shards = (
+    candidate_index, candidate_model, candidate_score_bytes, phoenix2_shards = (
         artifacts
     )
     candidate_index = _recommendation_index_for_active_generation(
@@ -831,8 +808,7 @@ def _verify_model(
         )
     )
     if (
-        len(phoenix1_shards) != int(candidate_index["inputShardCount"])
-        or len(phoenix2_shards) != int(candidate_index["inputShardCount"])
+        len(phoenix2_shards) != int(candidate_index["inputShardCount"])
     ):
         raise RuntimeError("Candidate recommendation input shard counts are inconsistent.")
     _assert_source_input_shards(
@@ -846,8 +822,8 @@ def _verify_model(
         source, recommendation_score_model_path(generation), "numeric recommendation model"
     )
     try:
-        ScoreResponseModel.from_npz_bytes(candidate_score_bytes)
-        ScoreResponseModel.from_npz_bytes(source_score_bytes)
+        GeneralPumbilityModel.from_npz_bytes(candidate_score_bytes)
+        GeneralPumbilityModel.from_npz_bytes(source_score_bytes)
     except ValueError:
         raise RuntimeError("A recommendation numeric model is invalid.") from None
     numeric_differences = _npz_difference_summary(
@@ -869,7 +845,6 @@ def _verify_model(
         source_model,
         source_score_bytes,
         shard_count,
-        shard_count,
     )
 
 
@@ -879,7 +854,7 @@ def _persist_model_generation(
     analysis_run_id: Any,
     inputs: Mapping[str, DatabaseInput] | None = None,
     artifacts: tuple[
-        dict[str, Any], dict[str, Any], bytes, int, int
+        dict[str, Any], dict[str, Any], bytes, int
     ] | None = None,
     metadata: Mapping[str, Any] | None = None,
 ) -> Any:
@@ -894,7 +869,6 @@ def _persist_model_generation(
             return bool(re.fullmatch(r"[0-9a-f]{64}", str(value or "")))
 
         generation = str(metadata.get("generationKey") or "").strip()
-        phoenix1_shard_count = int(metadata.get("phoenix1ShardCount") or 0)
         phoenix2_shard_count = int(metadata.get("phoenix2ShardCount") or 0)
         player_count = int(metadata.get("playerCount") or 0)
         input_hash = str(metadata.get("inputSha256") or "")
@@ -903,14 +877,13 @@ def _persist_model_generation(
         raw_manifest = metadata.get("artifactManifest")
         if (
             not generation
-            or phoenix1_shard_count < 0
             or phoenix2_shard_count < 0
             or player_count < 0
             or not isinstance(raw_source_hashes, Mapping)
-            or set(raw_source_hashes) != {"phoenix1", "phoenix2"}
+            or set(raw_source_hashes) != {"phoenix2"}
             or not all(
                 valid_digest(raw_source_hashes.get(mix))
-                for mix in ("phoenix1", "phoenix2")
+                for mix in ("phoenix2",)
             )
             or not valid_digest(input_hash)
             or not valid_digest(output_hash)
@@ -918,17 +891,18 @@ def _persist_model_generation(
         ):
             raise ValueError("Typed model registration metadata is invalid.")
         source_hashes = {
-            mix: str(raw_source_hashes[mix]) for mix in ("phoenix1", "phoenix2")
+            mix: str(raw_source_hashes[mix]) for mix in ("phoenix2",)
         }
         sections = raw_manifest.get("sections")
         if (
             raw_manifest.get("generationKey") != generation
             or not isinstance(sections, Mapping)
-            or int(raw_manifest.get("schemaVersion") or 0) not in {0, 1}
+            or set(sections) != {"index", "model", "scoreModel", "phoenix2Shards"}
+            or raw_manifest.get("schemaVersion") not in {0, 1}
             or raw_manifest.get("sha256") != _sha256(sections)
         ):
             raise ValueError("Typed model artifact metadata is invalid.")
-        manifest_schema = int(raw_manifest.get("schemaVersion") or 0)
+        has_digests = raw_manifest["schemaVersion"] == 1
         expected_artifacts = []
         for name, expected_path in (
             ("index", recommendation_index_path(generation)),
@@ -946,11 +920,6 @@ def _persist_model_generation(
                 raise ValueError("Typed model artifact metadata is invalid.")
             expected_artifacts.append(dict(descriptor))
         for name, count, path_builder in (
-            (
-                "phoenix1Shards",
-                phoenix1_shard_count,
-                recommendation_phoenix1_shard_path,
-            ),
             (
                 "phoenix2Shards",
                 phoenix2_shard_count,
@@ -974,7 +943,7 @@ def _persist_model_generation(
                 ):
                     raise ValueError("Typed model artifact metadata is invalid.")
                 descriptor_value = dict(descriptor)
-                if manifest_schema >= 1 and (
+                if has_digests and (
                     not valid_digest(descriptor_value.get("sha256"))
                     or not isinstance(descriptor_value.get("byteSize"), int)
                     or int(descriptor_value["byteSize"]) < 0
@@ -982,7 +951,7 @@ def _persist_model_generation(
                     raise ValueError("Typed model artifact metadata is invalid.")
                 group_descriptors.append(descriptor_value)
                 expected_artifacts.append(descriptor_value)
-            if manifest_schema >= 1 and (
+            if has_digests and (
                 group.get("sha256") != _sha256(group_descriptors)
                 or int(group.get("byteSize") or 0)
                 != sum(int(item["byteSize"]) for item in group_descriptors)
@@ -1007,13 +976,12 @@ def _persist_model_generation(
             index,
             model,
             score_bytes,
-            phoenix1_shard_count,
             phoenix2_shard_count,
         ) = artifacts
         generation = str(index["generationKey"])
         player_count = len(index.get("players", []))
         input_hash = _sha256(
-            {mix: inputs[mix].snapshot for mix in ("phoenix1", "phoenix2")}
+            {mix: inputs[mix].snapshot for mix in ("phoenix2",)}
         )
         output_hash = _sha256(
             {
@@ -1078,8 +1046,7 @@ def _persist_model_generation(
                     {
                         "parity": "exact",
                         "playerCount": player_count,
-                        "inputShardCount": phoenix1_shard_count,
-                        "phoenix2InputShardCount": phoenix2_shard_count,
+                        "inputShardCount": phoenix2_shard_count,
                         **(
                             {
                                 "sourceHashes": source_hashes,
@@ -1131,9 +1098,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise RuntimeError("The exact hosted population confirmation is required for --apply.")
     session_url = session_url_from_runtime(runtime_url)
     source = VercelPrivateBlobStore()
-    pointers, phoenix1, phoenix2 = _read_stable_boundary(source)
+    pointers, phoenix2 = _read_stable_boundary(source)
     print(json.dumps({"status": "stage-completed", "stage": "source-boundary"}, sort_keys=True))
-    source_snapshots = {"phoenix1": phoenix1, "phoenix2": phoenix2}
+    source_snapshots = {"phoenix2": phoenix2}
     private_key = os.environ["BLOB_READ_WRITE_TOKEN"].encode("utf-8")
 
     import psycopg
@@ -1144,16 +1111,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             _assert_database_target(cursor)
         inputs = {
             mix: _read_database_input(connection, mix)
-            for mix in ("phoenix1", "phoenix2")
+            for mix in ("phoenix2",)
         }
     relational = _verify_relational(source_snapshots, inputs, private_key=private_key)
     print(json.dumps({"status": "stage-completed", "stage": "relational"}, sort_keys=True))
     source_snapshots.clear()
-    del phoenix1
     gc.collect()
     outputs = {
         mix: _analyze(inputs[mix], args.bootstrap_samples)
-        for mix in ("phoenix1", "phoenix2")
+        for mix in ("phoenix2",)
     }
     print(json.dumps({"status": "stage-completed", "stage": "analysis-compute"}, sort_keys=True))
     _verify_analysis(outputs, pointers)
@@ -1170,7 +1136,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.apply:
         run_ids: dict[str, Any] = {}
-        for mix in ("phoenix1", "phoenix2"):
+        for mix in ("phoenix2",):
             with psycopg.connect(session_url, prepare_threshold=None) as connection:
                 run_ids[mix] = _persist_analysis(
                     connection,
@@ -1207,7 +1173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "playerModeFeatures": len(outputs[mix].baselines),
                         "contributions": len(outputs[mix].contributions),
                     }
-                    for mix in ("phoenix1", "phoenix2")
+                    for mix in ("phoenix2",)
                 },
                 "model": {
                     "players": len(index.get("players", [])),

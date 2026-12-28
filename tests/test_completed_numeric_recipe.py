@@ -111,7 +111,7 @@ class CompletedNumericalReuseTests(TestCase):
         self.assertEqual(after["computedAtUtc"], h.first_time)
         self.assertEqual(current["generatedAtUtc"], h.second_time)
         self.assertTrue(after["reusedComputation"])
-        self.assertEqual(h.transition.call_count, 7)
+        self.assertEqual(h.transition.call_count, len(tiers.FINISH_STAGES))
         h.general.assert_called_once()
         h.fitter.assert_not_called()
 
@@ -122,5 +122,5 @@ class CompletedNumericalReuseTests(TestCase):
         with patch("production_tiers.pipeline_code_identity", return_value="new-math"), \
              patch("production_tiers.numerical_pipeline_recipe", return_value=changed):
             h.complete(h.second_time)
-        self.assertEqual(h.transition.call_count, 14)
+        self.assertEqual(h.transition.call_count, 2 * len(tiers.FINISH_STAGES))
         h.general.assert_called_once()

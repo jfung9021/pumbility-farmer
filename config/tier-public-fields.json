@@ -5,7 +5,6 @@
     "evidenceStatus"
   ],
   "browserMethod": [
-    "sourceSelection",
     "scoring",
     "officialTiers",
     "officialCrossLevelScoring",
@@ -144,8 +143,6 @@
     "bpmMax",
     "nContributors",
     "nPlayersScored",
-    "phoenix1Contributors",
-    "phoenix2Contributors",
     "scoringMethod",
     "scoringTarget",
     "scoringSource",
@@ -193,7 +190,6 @@
     "clearingSupportCount"
   ],
   "method": [
-    "sourceSelection",
     "scoring",
     "officialTiers",
     "officialCrossLevelScoring",
@@ -202,7 +198,6 @@
     "tierMetrics",
     "pumbilityExperiment",
     "ratingPostprocessing",
-    "phoenix1ScoreOverrides",
     "sourceAwareTiers",
     "productionTierPublication",
     "scoringGoalPolicies",

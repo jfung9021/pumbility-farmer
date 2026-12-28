@@ -182,9 +182,13 @@ function Invoke-ProbeRequest(
         }
         $responseSha256 = $null
         if ($null -eq $errorKind) {
-            $responseSha256 = (
-                Get-FileHash -LiteralPath $bodyPath -Algorithm SHA256
-            ).Hash.ToLowerInvariant()
+            $hasher = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $hash = $hasher.ComputeHash([System.IO.File]::ReadAllBytes($bodyPath))
+                $responseSha256 = [BitConverter]::ToString($hash).Replace("-", "").ToLowerInvariant()
+            } finally {
+                $hasher.Dispose()
+            }
         }
 
         $record = [ordered]@{

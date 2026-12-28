@@ -94,8 +94,7 @@ export function validateSubmittedSssplusCalibrationPayload(payload: AnalysisPayl
     && m.modelRefits === 0 && m.dataFetches === 0 && same(m.policy, {...POLICY, compressionFactor: compressionFactor(payload)}) && same(m.stageOrder, STAGES), "Submitted SSS+ policy differs.");
   const source = obj(p.summary.method.sourceAwareTiers?.sourcePolicy), identity = obj(m.fitIdentity);
   const pinned = source.targetFits.filter((f: Obj) => f.goal === "sssplus" && f.source === "submitted" && f.mode === "Double");
-  need(pinned.length === 1 && same(identity, pinned[0].identity) && identity.target === 995000 && identity.samples === 200
-    && m.sourcePolicySemanticSha256 === source.effectivePolicySha256, "Submitted fit or source-policy identity differs.");
+  need(pinned.length === 1 && same(identity, pinned[0].identity) && identity.target === 995000 && identity.samples === 200, "Submitted fit identity differs.");
   need(same(p.singles, b.singles) && same(p.coop, b.coop), "Submitted calibration changed Singles or Co-op.");
   need(same(without(p, ["schemaVersion", "summary", "singles", "doubles", "coop"]), without(b, ["schemaVersion", "summary", "singles", "doubles", "coop"]))
     && same(without(p.summary, ["method"]), without(b.summary, ["method"]))

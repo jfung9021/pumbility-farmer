@@ -23,7 +23,6 @@ class Level20WidthPublicationTests(unittest.TestCase):
         tail_fixtures.SssTailPublicationTests.setUpClass()
         cls.base = tail_fixtures.SssTailPublicationTests.base
         cls.expanded = tail_fixtures.SssTailPublicationTests.expanded
-        cls.policy_hash = tail_fixtures.SssTailPublicationTests.policy_hash
 
     publication_context = tail_fixtures.SssTailPublicationTests.publication_context
     public = tail_fixtures.SssTailPublicationTests.public

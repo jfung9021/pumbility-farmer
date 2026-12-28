@@ -34,7 +34,7 @@ const readIndex = cachedFileReader(async filePath => validateOfficialComparisonI
 export async function readLocalOfficialComparisonIndex(bpmPolicy?: string): Promise<OfficialComparisonIndex> {
   try {
     const index = await readIndex(path.join(officialComparisonDirectory(bpmPolicy), "index.json"));
-    if (index.schemaVersion !== (bpmPolicy === "focal-v1" ? 3 : 2)) throw new Error("The official comparison BPM policy does not match the requested contract.");
+    if (index.schemaVersion !== (bpmPolicy === "focal-v1" ? 5 : 4)) throw new Error("The official comparison BPM policy does not match the requested contract.");
     return { ...index, players: index.players.filter(player => player.recordedScoreCount >= MINIMUM_OFFICIAL_SCORES) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import analysis_runtime as runtime
-from pumbility_contract import combined_tier_blob_path, phoenix1_snapshot_path, recommendation_blob_path
+from pumbility_contract import combined_tier_blob_path, TIER_CONTRACT, TIER_MIX, recommendation_blob_path
 from recommendation_model_refresh import checkpoint_path, execute_recommendation_model_refresh
 
 
@@ -34,12 +34,12 @@ class RecommendationStore(runtime.MemoryBlobStore):
             scores.append({"playerId": f"peer-{peer}", "chartId": "target", "pumbility": 0,
                            "score": 995000, "plate": "MG", "isBroken": False})
         paths = {"base": runtime.latest_blob_path("phoenix2"), "tiers": combined_tier_blob_path(),
-                 "recommendations": recommendation_blob_path(), "phoenix1": phoenix1_snapshot_path(),
+                 "recommendations": recommendation_blob_path(),
                  "phoenix2": runtime.current_snapshot_path("phoenix2")}
         self.put_json(paths["base"], {"generatedAtUtc": "2026-11-27T00:00:00Z", "base": "unchanged"})
-        self.put_json(paths["tiers"], {"generatedAtUtc": "2026-11-27T00:00:00Z", "singles": [], "doubles": [], "coop": []})
+        self.put_json(paths["tiers"], {"mix": TIER_MIX, "tierContract": TIER_CONTRACT,
+            "generatedAtUtc": "2026-11-27T00:00:00Z", "singles": [], "doubles": [], "coop": []})
         self.put_json(paths["recommendations"], {"generationKey": "previous"})
-        self.put_json(paths["phoenix1"], {"mix": "Phoenix", "charts": charts, "players": [], "scores": []})
         self.put_json(paths["phoenix2"], {"mix": "Phoenix2", "generatedAtUtc": "2026-11-27T00:00:00Z",
             "charts": charts, "players": [{"playerId": "subject", "username": "Subject"}], "scores": scores})
         self.boundary = {"analysisRunId": "existing-published-analysis", "previousModelGenerationId": "old-model",
@@ -83,7 +83,7 @@ class RecommendationModelRefreshTests(unittest.TestCase):
 
     def test_runtime_dispatch_skips_capture_analyzer_and_tier_functions(self):
         paths = self.store.boundary["artifactPaths"]
-        protected = {key: copy.deepcopy(self.store.values[paths[key]]) for key in ("base", "tiers", "phoenix1", "phoenix2")}
+        protected = {key: copy.deepcopy(self.store.values[paths[key]]) for key in ("base", "tiers", "phoenix2")}
         timestamps = {key: self.store.uploaded[paths[key]] for key in protected}
         with patch.object(runtime, "_advance_job_official_sources", side_effect=AssertionError("no official capture")), \
              patch.object(runtime, "analyze_snapshot", side_effect=AssertionError("no numeric analysis")), \

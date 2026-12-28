@@ -51,7 +51,7 @@ def captured_run_recovery_context(store, checkpoint):
     if state["identity"].get("generalArguments") != digest(arguments):
         raise ValueError("The captured General policy arguments changed.")
     context = {"version": 1, "sourceGuard": guard, "arguments": arguments,
-               "catalog": model["prepared"]["catalog"], "sourcePolicy": provenance["policy"],
+               "catalog": model["prepared"]["catalog"], "tierContract": provenance.get("tierContract"),
                "originalProducerIdentity": state["identity"],
                "producerRecipe": numerical_pipeline_recipe(True),
                "sourceObjects": {}}
@@ -72,7 +72,7 @@ def captured_run_recovery_context(store, checkpoint):
 
 def validate_captured_context(store, context):
     import analysis_runtime as runtime
-    from chart_source_exclusions import load_exclusions
+    from pumbility_contract import TIER_CONTRACT
     from production_tiers import numerical_pipeline_recipe
 
     if not isinstance(context, Mapping) or context.get("version") != 1:
@@ -84,11 +84,9 @@ def validate_captured_context(store, context):
         raise ValueError("The captured source revisions or enabled policy changed.")
     if context.get("producerRecipe") != numerical_pipeline_recipe(True):
         raise ValueError("The captured recovery producer changed after preparation.")
-    catalog = context["catalog"]
-    rows = list(catalog.values()) if isinstance(catalog, dict) else catalog
-    policy = load_exclusions(rows)
-    if policy.public() != context["sourcePolicy"]:
-        raise ValueError("The captured source exclusion policy changed.")
+    if (context.get("tierContract") != TIER_CONTRACT
+            or context["originalProducerIdentity"].get("tierContract") != TIER_CONTRACT):
+        raise ValueError("The captured tier contract changed.")
 
 
 class CapturedInputStore:
@@ -145,10 +143,9 @@ def capture_publication_sources(store):
     import analysis_runtime as runtime
     validate_captured_context(store.base, store.captured_bundle["context"])
     revisions = store.base.tier_publication_revisions()
-    required = {"analysis/private/source-revisions/phoenix1.json",
-                "analysis/private/source-revisions/phoenix2.json", runtime.official_scoring_manifest_path()}
+    required = {"analysis/private/source-revisions/phoenix2.json", runtime.official_scoring_manifest_path()}
     selected = {key: value for key, value in revisions.items()
-                if key in required or key.startswith("analysis/private/official/scoring/")}
+                if key in required or key.startswith("analysis/private/official/scoring/phoenix2/")}
     if not required <= selected.keys():
         raise ValueError("The recovery canonical source revisions are unavailable.")
     high = runtime.official_tier_snapshot_path()
@@ -170,8 +167,6 @@ def adopt_captured_run_checkpoint(*, blob_store, job_store, job_id, mix_spec, bu
     import analysis_runtime as runtime
     from analysis_budget import work_budget_available
     from piu_misgrade_analyzer import AnalysisConfig
-    from target_fit_cache import adopt_reviewed_retained_components
-    from tier_pipeline_checkpoints import read_checkpoint
 
     config = AnalysisConfig(**bundle["config"])
     if (mix_spec.key != "phoenix2" or runtime.resolve_mix(config.mix).key != mix_spec.key
@@ -188,24 +183,19 @@ def adopt_captured_run_checkpoint(*, blob_store, job_store, job_id, mix_spec, bu
             raise ValueError("The existing captured adoption belongs to another input.")
         runtime._typed_manifest(existing)
         return existing
-    source = bundle["sourceGeneration"]
-    cohorts = [item for item in source.get("preparedFitInputs", []) if item["goal"] == "sssplus"]
-    cohort_keys = [digest(item) for item in cohorts]
     shard_counts = {name: (len(bundle["typedFrames"][name]) + runtime.TYPED_CHECKPOINT_ROW_LIMIT - 1)
                          // runtime.TYPED_CHECKPOINT_ROW_LIMIT for name in names}
-    total = len(cohorts) + sum(shard_counts.values()) + 1
+    total = sum(shard_counts.values()) + 1
     cursor_path = runtime.typed_checkpoint_shard_prefix(job_id, mix_spec) + "captured-adoption.json"
     identity = {"version": 1, "jobId": job_id, "mix": mix_spec.key, "bundleId": bundle["bundleId"],
                 "sourceJobId": bundle["sourceJobId"], "configSha256": digest(bundle["config"]),
                 "framesSha256": digest(bundle["typedFrames"]), "snapshotSha256": digest(bundle["phoenix2"]),
-                "cohortKeys": cohort_keys, "rowLimit": runtime.TYPED_CHECKPOINT_ROW_LIMIT}
+                "rowLimit": runtime.TYPED_CHECKPOINT_ROW_LIMIT}
     cursor = blob_store.get_json(cursor_path)
     if cursor is None:
         cursor = {"identity": identity, "createdAtUtc": runtime.isoformat_utc(now()),
-                  "fitAdoptions": [], "shards": {name: [] for name in names}, "receipts": {}, "snapshot": None}
-    if (cursor.get("identity") != identity or not isinstance(cursor.get("fitAdoptions"), list)
-            or cursor.get("fitAdoptions") != cohort_keys[:len(cursor.get("fitAdoptions", []))]
-            or len(cursor.get("fitAdoptions", [])) > len(cohort_keys)
+                  "shards": {name: [] for name in names}, "receipts": {}, "snapshot": None}
+    if (cursor.get("identity") != identity
             or not isinstance(cursor.get("shards"), dict) or set(cursor["shards"]) != set(names)):
         raise ValueError("The captured adoption cursor inputs differ.")
     revision = getattr(blob_store, "artifact_revision", None)
@@ -217,7 +207,7 @@ def adopt_captured_run_checkpoint(*, blob_store, job_store, job_id, mix_spec, bu
             raise ValueError("The captured adoption receipt changed during persistence.")
 
     def completed():
-        return len(cursor["fitAdoptions"]) + sum(len(cursor["shards"][name]) for name in names) + int(cursor["snapshot"] is not None)
+        return sum(len(cursor["shards"][name]) for name in names) + int(cursor["snapshot"] is not None)
 
     def pending():
         save()
@@ -271,17 +261,6 @@ def adopt_captured_run_checkpoint(*, blob_store, job_store, job_id, mix_spec, bu
         runtime._load_typed_checkpoint_snapshot(blob_store, checkpoint=snapshot_checkpoint,
             reference=cursor["snapshot"], mix_spec=mix_spec)
 
-    # A completed compatibility bridge is recorded independently of row copies.
-    # The bridge itself remains idempotent if a process dies before its receipt.
-    for item in cohorts[len(cursor["fitAdoptions"]):]:
-        begin_unit()
-        reference = item["inputs"]
-        values = read_checkpoint(blob_store, reference, stage="cohort-inputs", identity=reference["identity"])
-        adopt_reviewed_retained_components(blob_store, values["boards"],
-            legacy_producer_identity=source["identity"].get("modelCode"))
-        cursor["fitAdoptions"].append(digest(item))
-        units += 1
-        save()
     datasets = {}
     for name in names:
         rows = bundle["typedFrames"][name]

@@ -3,17 +3,22 @@ from __future__ import annotations
 import copy
 import unittest
 
+from pumbility_contract import TIER_CONTRACT, TIER_MIX
 from official_cross_level_calibration import inverse_chart_cost
 from sss_scoring import (FIT_FIELDS, _composite, apply_sss_variants, fit_target_curve,
                          general_scoring_view, prepare_target_observations, recover_general_payload,
                          validate_sss_variants)
 
 
+SOURCE_HASHES = {"phoenix2": "b"*64, "currentCatalog": "c"*64, "officialManifest": "a"*64}
+SOURCE_DATES = {"Phoenix2": "2026-10-26T00:00:00Z"}
+
+
 def fixture():
-    base = {"schemaVersion": 48, "summary": {"method": {"unchanged": True}},
+    base = {"schemaVersion": 48, "tierContract": TIER_CONTRACT, "mix": TIER_MIX, "generatedAtUtc": "2026-10-27T00:00:00Z", "summary": {"method": {"unchanged": True}},
             "singles": [], "doubles": [], "coop": [{"unmodified": [1, 2, 3]}]}
     catalog, fits = {}, {"submitted": {}, "official": {}}
-    prepared = {"catalog": catalog, "sourceDates": {}, "manifestSha256": "a" * 64}
+    prepared = {"catalog": catalog, "sourceDates": SOURCE_DATES, "manifestSha256": "a" * 64}
     for source, minimum in (("submitted", 16), ("official", 20)):
         prepared[source] = {"charts": {}}
         for mode, key in (("Single", "singles"), ("Double", "doubles")):
@@ -23,7 +28,7 @@ def fixture():
                 for index in range(5):
                     cid = f"{mode}-{level}-{index}"
                     catalog[cid] = {"id": cid, "type": mode, "level": level}
-                    prepared[source]["charts"][cid] = {"anchorEligible": True, "comparability": "comparable", "provisional": False}
+                    prepared[source]["charts"][cid] = {"anchorEligible": True, "comparability": "comparable" if source == "submitted" else "single-source-known", "provisional": False}
                     charts[cid] = {"effect": (level - minimum + 1) ** 2 + index * .02,
                         "effectLow": (level - minimum + 1) ** 2 + index * .02 - .1,
                         "effectHigh": (level - minimum + 1) ** 2 + index * .02 + .1,
@@ -50,7 +55,7 @@ def fixture():
 class TargetOverlayTests(unittest.TestCase):
     def build(self):
         base, prepared, fits = fixture()
-        result = apply_sss_variants(base, prepared, fits, source_hashes={"submitted": "b" * 64}, bootstrap_samples=200, seed=7)
+        result = apply_sss_variants(base, prepared, fits, source_hashes=SOURCE_HASHES, bootstrap_samples=200, seed=7)
         return base, prepared, fits, result
 
     def test_preserves_complete_general_and_clearing_and_averages_full_precision(self):
@@ -115,13 +120,12 @@ class TargetOverlayTests(unittest.TestCase):
         self.assertTrue(s["scoringPossiblyTruncated"])
         self.assertEqual(s["evidenceStatus"], "Provisional")
 
-    def test_successful_selection_threshold_after_normalization_and_missing_unknown(self):
+    def test_successful_selection_threshold_and_missing_unknown(self):
         charts = [{"id": str(i), "type": "Single", "level": 20, "noteCount": 100} for i in range(5)]
-        first = {"charts": charts, "scores": [{"chartId": "0", "playerId": "p", "score": 990000, "isBroken": False}]}
         second = {"charts": charts, "scores": [{"chartId": "0", "playerId": "p", "score": 989999, "isBroken": False},
             {"chartId": "1", "playerId": "p", "score": 1000000, "isBroken": True},
             {"chartId": "2", "playerId": "p", "score": 990000, "isBroken": False}]}
-        prepared = prepare_target_observations(first, second, {"boards": {}, "charts": {}}, charts)
+        prepared = prepare_target_observations(second, {"boards": {}, "charts": {}}, charts)
         self.assertEqual(prepared["submitted"]["boards"]["0"]["submitted:p"], 989999)
         self.assertNotIn("1", prepared["submitted"]["boards"])
         self.assertNotIn("3", prepared["submitted"]["boards"])

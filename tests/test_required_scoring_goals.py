@@ -27,19 +27,13 @@ class RequiredScoringGoalsTests(unittest.TestCase):
         self.stack.enter_context(patch("production_tiers.REQUIRED_REFRESH_GOALS", ("ss", "ssplus")))
         self.store = MemoryBlobStore()
         self.base = production_fixture()
-        self.policy_hash = self.base["summary"]["method"]["sourceAwareTiers"]["sourcePolicy"]["effectivePolicySha256"]
         self.context = list(context_fixture())
-        self.context[3] = SimpleNamespace(semantic_hash=lambda: self.policy_hash,
-                                         public=lambda: {"policy": self.policy_hash})
         for name, value in (("load_context", self.context), ("pipeline_code_identity", "pipeline"),
                 ("model_code_identity", "model"), ("general_code_identity", "general"),
-                ("_legacy_general_code_identity", "not-legacy"),
                 ("stage_code_identity", "stage-code")):
             self.stack.enter_context(patch("production_tiers." + name, return_value=value))
         self.stack.enter_context(patch("production_tiers._goal_recipe", side_effect=lambda goal: {"goal": goal}))
         self.stack.enter_context(patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"))
-        self.stack.enter_context(patch("chart_source_exclusions.load_exclusions",
-            return_value=SimpleNamespace(semantic_hash=lambda: self.policy_hash)))
         self.stack.enter_context(patch("scoring_percentile.build_production_tier_payload", return_value={"schemaVersion": 48}))
         self.stack.enter_context(patch("production_tiers._finish_stage", side_effect=self.finish))
         self.stack.enter_context(patch("target_fit_cache.hydrate_point_context"))
@@ -52,7 +46,7 @@ class RequiredScoringGoalsTests(unittest.TestCase):
         for goal in ("sss", "sssplus"):
             for source in ("official", "submitted"):
                 for mode, _ in tiers.MODES:
-                    boards, _, identity = tiers.cohort(self.context[-1], goal, source, mode)
+                    boards, identity = tiers.cohort(self.context[-1], goal, source, mode)
                     self.store.put_json(tiers.fit_path(identity), {"identity": identity,
                         "fit": fit_for(boards, identity["target"])})
 
@@ -62,7 +56,7 @@ class RequiredScoringGoalsTests(unittest.TestCase):
             "summary": {"method": {}}}
 
     def advance(self, created=None, progress=None, first=None):
-        return tiers.build_hosted_tiers([], {}, first or {}, {}, store=self.store,
+        return tiers.build_hosted_tiers([], {}, first or {}, store=self.store,
             arguments={"official_scoring_manifest": {"_captures": {"Phoenix2": {}}}},
             generated_at_utc=created or self.timestamp, on_progress=progress)
 

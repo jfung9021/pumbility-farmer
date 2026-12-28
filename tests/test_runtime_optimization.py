@@ -169,9 +169,22 @@ class BatchedPublicationTests(unittest.TestCase):
         return BatchStore()
 
     def publish(self, store):
-        publish_recommendation_model_artifacts(store, index={"generationKey": "test"}, model={"numeric": 1},
-            score_model_bytes=b"model", phoenix1_shards=[{"rows": [n]} for n in range(10)], phoenix2_shards=[],
-            index_path="latest", artifact_manifest={"sections": {}})
+        from pumbility_contract import (
+            MODEL_ARTIFACT_SCHEMA_VERSION, PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+            RECOMMENDATION_SCHEMA_VERSION,
+        )
+        publish_recommendation_model_artifacts(
+            store,
+            index={"generationKey": "test", "method": {"mix": "Phoenix2"},
+                   "schemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+                   "storageSchemaVersion": PLAYER_REFRESH_STORAGE_SCHEMA_VERSION,
+                   "modelArtifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION},
+            model={"generationKey": "test", "method": {"mix": "Phoenix2"},
+                   "recommendationSchemaVersion": RECOMMENDATION_SCHEMA_VERSION,
+                   "artifactSchemaVersion": MODEL_ARTIFACT_SCHEMA_VERSION},
+            score_model_bytes=b"model", phoenix2_shards=[{"rows": [n]} for n in range(10)],
+            index_path="latest",
+        )
 
     def test_batches_are_bounded_and_index_is_committed_last(self):
         store = self.store()

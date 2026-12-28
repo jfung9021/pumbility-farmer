@@ -68,12 +68,14 @@ from api_service import app
 
 class Store:
     def get_json(self, pathname):
-        if pathname.endswith("/latest.json") and "recommendations" not in pathname:
-            return {"mix": {"key": "phoenix2"}, "summary": {}}
-        if pathname == "analysis/combined/latest.json":
-            return {"tiers": []}
-        if pathname == "analysis/recommendations/latest.json":
-            return {"players": [], "method": {}}
+        from pumbility_contract import TIER_CONTRACT, TIER_MIX, combined_tier_blob_path, recommendation_blob_path
+        if pathname == "analysis/phoenix2/latest.json":
+            return {"mix": TIER_MIX, "summary": {}}
+        if pathname == combined_tier_blob_path():
+            return {"mix": TIER_MIX, "tierContract": TIER_CONTRACT, "singles": [], "doubles": []}
+        if pathname == recommendation_blob_path():
+            return {"schemaVersion": 31, "modelArtifactSchemaVersion": 10, "storageSchemaVersion": 4,
+                    "players": [], "method": {"mix": "Phoenix2"}}
         return None
 
 store = Store()
@@ -177,25 +179,15 @@ print(json.dumps({
 
     def test_lightweight_contract_matches_compatibility_exports(self) -> None:
         from piu_misgrade_analyzer import SCRIPT_VERSION as analyzer_version
-        from piu_recommendations import (
-            combined_tier_blob_path as legacy_tier_path,
-            recommendation_blob_path as legacy_index_path,
-            recommendation_shard_path as legacy_shard_path,
-        )
         from pumbility_contract import (
-            SCRIPT_VERSION,
-            combined_tier_blob_path,
-            recommendation_blob_path,
-            recommendation_shard_path,
+            SCRIPT_VERSION, combined_tier_blob_path, recommendation_blob_path,
+            recommendation_phoenix2_shard_path,
         )
-
         self.assertEqual(SCRIPT_VERSION, analyzer_version)
-        self.assertEqual(combined_tier_blob_path(), legacy_tier_path())
-        self.assertEqual(recommendation_blob_path(), legacy_index_path())
-        self.assertEqual(
-            recommendation_shard_path("generation", 3),
-            legacy_shard_path("generation", 3),
-        )
+        self.assertEqual(combined_tier_blob_path(), "analysis/tiers/phoenix2/latest.json")
+        self.assertEqual(recommendation_blob_path(), "analysis/recommendations/phoenix2/latest.json")
+        self.assertEqual(recommendation_phoenix2_shard_path("generation", 3),
+                         "analysis/private/recommendation-inputs/generation/phoenix2/0003.json")
 
 
 if __name__ == "__main__":

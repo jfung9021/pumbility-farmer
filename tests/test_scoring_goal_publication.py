@@ -28,14 +28,12 @@ class GoalPublicationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = production_fixture()
         cls.artifacts = {goal: artifact_fixture(cls.base, goal) for goal in ("ss", "ssplus")}
-        cls.policy_hash = cls.base["summary"]["method"]["sourceAwareTiers"]["sourcePolicy"]["effectivePolicySha256"]
 
     def test_real_goal_overlay_survives_public_projection_and_detail_shards(self):
         full = apply_goal_artifacts(self.base, self.artifacts, expected_input_identity=INPUTS)
         # Historical fixtures use an opaque Co-op preservation sentinel. New
         # target publication applies only to the actual Singles/Doubles charts.
-        with patch("chart_source_exclusions.load_exclusions", return_value=SimpleNamespace(semantic_hash=lambda: self.policy_hash)), \
-             patch("tier_public.MODES", ("singles", "doubles")):
+        with patch("tier_public.MODES", ("singles", "doubles")):
             public = tiers.public_tiers(full, private_path="analysis/private/synthetic-goals.json.gz",
                 input_identity=INPUTS, computation_identity=INPUTS)
             self.assertEqual(public["summary"]["scriptVersion"], "6.22.0-scoring-goals")
@@ -61,7 +59,7 @@ class GoalPublicationTests(unittest.TestCase):
         for goal in ("sss", "sssplus"):
             for source in ("official", "submitted"):
                 for mode, _ in tiers.MODES:
-                    boards, _, identity = tiers.cohort(context[-1], goal, source, mode)
+                    boards, identity = tiers.cohort(context[-1], goal, source, mode)
                     store.put_json(tiers.fit_path(identity), {"identity": identity, "fit": fit_for(boards, identity["target"])})
 
         def finish(stage, predecessor, *args):
@@ -73,7 +71,7 @@ class GoalPublicationTests(unittest.TestCase):
         def complete(created):
             for _ in range(25):
                 try:
-                    return tiers.build_hosted_tiers([], {}, {}, {}, store=store, arguments=arguments,
+                    return tiers.build_hosted_tiers([], {}, {}, store=store, arguments=arguments,
                                                     generated_at_utc=created)
                 except tiers.TierAnalysisPending:
                     pass
@@ -85,7 +83,6 @@ class GoalPublicationTests(unittest.TestCase):
             stack.enter_context(patch("tier_public.MODES", ("singles", "doubles")))
             stack.enter_context(patch("production_tiers.load_context", return_value=context))
             stack.enter_context(patch("official_scoring_sources.canonical_scoring_manifest_sha256", return_value="official"))
-            stack.enter_context(patch("chart_source_exclusions.load_exclusions", return_value=SimpleNamespace(semantic_hash=lambda: self.policy_hash)))
             general = stack.enter_context(patch("scoring_percentile.build_production_tier_payload", return_value={
                 "schemaVersion": 48, "generatedAtUtc": first_time}))
             fitter = stack.enter_context(patch("sss_scoring_model.fit_target_model", side_effect=AssertionError("Unnecessary refit")))

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { CENTERED_SSS_LOCAL_RESULTS_PATH, REFINED_SSS_LOCAL_RESULTS_PATH, localCombinedResultsPath, validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { CENTERED_SSS_LOCAL_RESULTS_PATH, REFINED_SSS_LOCAL_RESULTS_PATH, localTierResultsPath, validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { recoverUncenteredSss, sssCenteringFolders, validateCenteredAnalysisPayload } from "../lib/sss-centering-validation.ts";
 import { hasSssScoringVariants, projectScoringGoal } from "../lib/scoring-variants.ts";
 import { hasMidpointCompression } from "../lib/tier-postprocessing.ts";
@@ -51,13 +51,13 @@ test("centering keeps below20 values and General/Clearing projections while expo
 test("schema51 privacy is checked before any baseline snapshots are stripped",()=>{
   const bad=structuredClone(fixture.centered);
   Object.assign(bad.singles[0].sssCenteringBaseline!.scoring,{gameTag:"private"});
-  assert.throws(()=>validateLocalAnalysisPayload(bad,"combined"),/private/);
+  assert.throws(()=>validateLocalTierPayload(bad),/private/);
 });
 
 test("centered local selection preserves refined rollback and compression recognition",()=>{
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-centered"}),CENTERED_SSS_LOCAL_RESULTS_PATH);
-  assert.notEqual(localCombinedResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-centered"}),CENTERED_SSS_LOCAL_RESULTS_PATH);
-  assert.equal(localCombinedResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-centered"}),CENTERED_SSS_LOCAL_RESULTS_PATH);
+  assert.notEqual(localTierResultsPath({PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-centered"}),CENTERED_SSS_LOCAL_RESULTS_PATH);
+  assert.equal(localTierResultsPath({PIU_LOCAL_ANALYSIS:"1",PIU_LOCAL_SCORING_VARIANT_EXPERIMENT:"sss-refined"}),REFINED_SSS_LOCAL_RESULTS_PATH);
   const p=structuredClone(fixture.centered);
   p.summary.method.ratingPostprocessing={version:1,method:"official-midpoint-compression",factor:.5,reference:"current-official-level-plus-0.5",metrics:["scoring","clearing"],baseAnalysisSchemaVersion:46};
   assert.equal(hasMidpointCompression(p),true);

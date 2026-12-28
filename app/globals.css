@@ -172,41 +172,6 @@ main { min-height: 100vh; overflow: hidden; position: relative; }
   text-transform: uppercase;
 }
 
-.mix-switcher {
-  background: rgba(10, 14, 11, 0.86);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  display: inline-grid;
-  gap: 4px;
-  grid-template-columns: 1fr 1fr;
-  margin-bottom: 24px;
-  padding: 4px;
-}
-
-.mix-switcher button {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  color: #778079;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  min-width: 108px;
-  padding: 9px 15px;
-  text-transform: uppercase;
-}
-
-.mix-switcher button:hover { color: var(--ink); }
-.mix-switcher button.active {
-  background: var(--acid);
-  border-color: #a9c3a6;
-  color: #11150d;
-}
-.mix-switcher button:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 2px;
-}
-
 .refresh-meta {
   align-items: center;
   color: #7b877d;
@@ -479,11 +444,6 @@ main { min-height: 100vh; overflow: hidden; position: relative; }
 .chart-copy { min-width: 0; }
 .chart-heading { align-items: center; display: flex; gap: 8px; }
 .chart-heading h3 { font-size: 14px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-rerate { align-items: center; border: 1px solid; border-radius: 999px; display: inline-flex; font-size: 9px; gap: 5px; margin-top: 5px; padding: 3px 7px; }
-.chart-rerate b { font-size: 8px; letter-spacing: 0.05em; text-transform: uppercase; }
-.chart-rerate span { color: #aeb7af; }
-.rerate-uprated { background: rgb(180 91 35 / 12%); border-color: #7a4a2c; color: #f0a267; }
-.rerate-downrated { background: rgb(53 129 164 / 12%); border-color: #315d70; color: #78c9e9; }
 .chart-copy > p { color: #697169; font-size: 10px; margin: 6px 0 8px; }
 .chart-meta { color: #737c73; display: flex; flex-wrap: wrap; font-size: 10px; gap: 15px; }
 .chart-meta b { color: #b6beb6; font-weight: 750; }
@@ -853,8 +813,6 @@ footer b { color: #929b93; }
   .hero { padding: 28px 18px 30px; }
   .page-title-hero { padding-block: 14px; }
   .page-title-hero h1 { font-size: clamp(14px, 4.8vw, 20px); letter-spacing: -0.04em; overflow-wrap: normal; white-space: nowrap; }
-  .mix-switcher { display: grid; width: 100%; }
-  .mix-switcher button { min-width: 0; }
   .run-status { align-items: flex-start; line-height: 1.5; }
   .refresh-meta { align-items: flex-start; gap: 4px; }
   .refresh-meta-group { align-items: flex-start; flex-direction: column; gap: 4px; }

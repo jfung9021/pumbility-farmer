@@ -11,20 +11,6 @@ from pathlib import Path
 from canonical_json import canonical_json_sha256 as digest
 
 ROOT = Path(__file__).resolve().parent
-F395_SOURCES = {
-    "sss_scoring_model.py": "b68fbc620320fb88fb8bd61645697b7cead54b117a7337dade67ed926c0b4d78",
-    "official_player_scoring.py": "aa60e73de2a947d0e9bd835202097b1cafb0ba76a4387ac1315eaefde7327fad",
-    "scoring_targets.py": "2a5f48fc54d3fbeb09309a0356082f9b9382fdf5748e1b1bca0116aac2f0ce72",
-    "target_fit_cache.py": "a46481986deec5c6df93376ea8b8df021830e45aef8b1471db1e704102e9ba29",
-}
-# The original outer producer hashed raw bytes. Retain the previously recorded
-# Windows checkout as a separate, explicit candidate; its cache module was LF.
-F395_WINDOWS_SOURCES = {
-    "sss_scoring_model.py": "004b6941a1ee40378c50f8bf6475342edc1987e1e4709da10aa0c31b1c273ded",
-    "official_player_scoring.py": "3943aa8c73ed6500bb2d9221ab3844ad742a44e2a06497686661d83bf875d2d4",
-    "scoring_targets.py": "38b91f443d35693e9ff32334c89dcc6509d3ad4500e3dd8f5c2305c4568db673",
-    "target_fit_cache.py": "a46481986deec5c6df93376ea8b8df021830e45aef8b1471db1e704102e9ba29",
-}
 # These complete-module ASTs have identical canonical JSON bytes and digests.
 # Preserve the original reachable producer symbols only for this reviewed pair;
 # an unknown transport implementation must keep its own recipe dependencies.
@@ -83,7 +69,7 @@ def numerical_runtime(*libraries):
 
 
 def target_kernel_recipe():
-    return {"recipe": "target-observed-best-v1", "source": compatible_target_source(),
+    return {"recipe": "target-observed-best-v1", "source": source_recipe("sss_scoring_model.py"),
             **numerical_runtime("numpy", "scipy")}
 
 
@@ -107,10 +93,6 @@ def producer_dependencies(roots, *, stage=None):
     def module_tree(filename):
         if filename not in parsed:
             source = (ROOT / filename).read_bytes()
-            if filename == "sss_scoring_model.py":
-                source = reviewed_target_dependency_source(source)
-            elif filename == "numeric_recipe.py":
-                source = reviewed_recipe_dependency_source(source)
             if filename == "canonical_json.py":
                 reviewed = compatible_canonical_source(source)
                 if reviewed is None:
@@ -211,89 +193,3 @@ def finish_producer_recipe(stage):
     return {"version": 1, "stage": stage, "dependencies": digest(producer_dependencies({
         "production_tiers.py": {"_finish_stage", "SAMPLES", "SEED", "MODES"}}, stage=stage)),
         **numerical_runtime("numpy", "scipy", "pandas")}
-
-
-def legacy_outer_identity():
-    """The original Git/Linux outer producer, retained for singular callers."""
-    candidates = legacy_outer_identities()
-    return candidates[0] if candidates else None
-
-
-def legacy_outer_identities():
-    """Only the reviewed f395 numerical producer can adopt its old byte keys."""
-    if (compatible_target_source() != F395_TARGET_RECIPE
-            or source_recipe("official_player_scoring.py") != F395_BENCHMARK_RECIPE):
-        return ()
-    runtime = numerical_runtime("numpy", "scipy", "pandas")
-    return tuple(digest({"sources": sources, **runtime})
-                 for sources in (F395_SOURCES, F395_WINDOWS_SOURCES))
-
-
-def compatible_target_source():
-    current = source_recipe("sss_scoring_model.py")
-    # The sole alias below preserves every mathematical operation, draw, CV and
-    # initial vector. Interrupted/full-200 parity is verified against f395.
-    return F395_TARGET_RECIPE if current in {
-        F395_TARGET_RECIPE, BATCH_TARGET_RECIPE, BUDGET_TARGET_RECIPE} else current
-
-
-def reviewed_target_dependency_source(source):
-    """Preserve producer dependencies only for the exact reviewed deadline guard."""
-    if _ast_recipe(source) != BUDGET_TARGET_RECIPE:
-        return source
-    tree = ast.parse(source)
-    function = next(node for node in tree.body
-                    if isinstance(node, ast.FunctionDef) and node.name == "fit_target_model")
-    function.body = [node for node in function.body if not (
-        isinstance(node, ast.ImportFrom) and node.module == "analysis_budget")]
-    loop = next(node for node in function.body if isinstance(node, ast.For)
-                and isinstance(node.target, ast.Name) and node.target.id == "replicate")
-    expected = ast.parse("if _bootstrap_checkpoint is not None and not work_budget_available():\n"
-                         "    checkpoint(replicate)").body[0]
-    if ast.dump(loop.body[0], include_attributes=False) != ast.dump(expected, include_attributes=False):
-        raise ValueError("The reviewed target deadline guard differs.")
-    loop.body.pop(0)
-    restored = ast.unparse(tree).encode("utf-8")
-    if _ast_recipe(restored) != BATCH_TARGET_RECIPE:
-        raise ValueError("The reviewed target producer does not restore its exact predecessor.")
-    return restored
-
-
-def reviewed_recipe_dependency_source(source):
-    """Keep the reviewed alias addition from invalidating unchanged consumers."""
-    target = _ast_recipe((ROOT / "sss_scoring_model.py").read_bytes())
-    if target not in {F395_TARGET_RECIPE, BATCH_TARGET_RECIPE, BUDGET_TARGET_RECIPE}:
-        return source
-    tree = ast.parse(source)
-    function = next(node for node in tree.body
-                    if isinstance(node, ast.FunctionDef) and node.name == "compatible_target_source")
-    expected = ast.parse("def compatible_target_source():\n"
-        "    current = source_recipe('sss_scoring_model.py')\n"
-        "    return F395_TARGET_RECIPE if current in {F395_TARGET_RECIPE, BATCH_TARGET_RECIPE, BUDGET_TARGET_RECIPE} else current").body[0]
-    budget = next(node for node in tree.body if isinstance(node, ast.Assign)
-                  and any(isinstance(name, ast.Name) and name.id == "BUDGET_TARGET_RECIPE" for name in node.targets))
-    if (ast.dump(function, include_attributes=False) != ast.dump(expected, include_attributes=False)
-            or not isinstance(budget.value, ast.Constant) or budget.value.value != BUDGET_TARGET_RECIPE):
-        return source
-    function.body[-1] = ast.parse("return F395_TARGET_RECIPE if current in "
-                                 "{F395_TARGET_RECIPE, BATCH_TARGET_RECIPE} else current").body[0]
-    return ast.unparse(tree).encode("utf-8")
-
-
-def legacy_component_code():
-    if legacy_outer_identity() is None:
-        return None
-    # Unlike the outer fit key, the original component producer normalized LF.
-    return digest({"model": F395_SOURCES["sss_scoring_model.py"],
-        "cache": F395_SOURCES["target_fit_cache.py"],
-        "numpy": metadata.version("numpy"), "scipy": metadata.version("scipy")})
-
-
-# Filled with the reviewed f395 AST recipes; registry/storage changes cannot
-# authorize adopting a different mathematical producer.
-F395_TARGET_RECIPE = "422e031a89528f5d0260113a85003f8193ea1c6e5f3d112262f54ab20c0f7f5d"
-F395_BENCHMARK_RECIPE = "1f18807c301fc4b0abab9c19126119e6fc2ab692400c586086d24f835d1a5198"
-BATCH_TARGET_RECIPE = "2982f8d9bbef904d0c7aa9e7c2d8d34b459890f8162c043c2be4d506fee97bf8"
-# Exact additional producer: only checkpoint before the next RNG draw when a
-# worker deadline expires. Full/interrupted 200-sample parity stays mandatory.
-BUDGET_TARGET_RECIPE = "0607e9066c4f83e03e02d4fea80b1d29dbd057ac0df08e85248063a970961594"

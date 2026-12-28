@@ -1,7 +1,7 @@
 # Saved-input recovery operator runbook
 
 This is an explicit operator recovery. Ordinary daily refreshes continue to fetch
-Phoenix 2 and use the Phoenix 1 archive. No recurring monitor is enabled.
+only Phoenix 2 data. No recurring monitor is enabled.
 
 All endpoints below use the existing `X-Jonathan-Password` header. Keep its value
 in the normal secret provider; never put it in a URL, committed file or log.

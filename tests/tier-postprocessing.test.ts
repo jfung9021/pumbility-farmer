@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { validateLocalAnalysisPayload } from "../lib/local-analysis.ts";
+import { validateLocalTierPayload } from "../lib/local-analysis.ts";
 import { compressDemoPayload, compressDifficulty, recoverInitialFitPayload, compressionFactor } from "../lib/tier-postprocessing.ts";
 import { demoPayload } from "../lib/demo-data.ts";
 import { formatEstimatedDifficulty } from "../lib/format-difficulty.ts";
@@ -10,9 +10,9 @@ import type { AnalysisPayload } from "../lib/types.ts";
 const fixture = JSON.parse(await readFile(new URL("./fixtures/midpoint-compressed-tier.json",import.meta.url),"utf8")) as AnalysisPayload;
 
 test("midpoint processing preserves original calibration and reads historical generations",()=>{
-  const p=validateLocalAnalysisPayload(fixture,"combined");
+  const p=validateLocalTierPayload(fixture);
   assert.equal(p.schemaVersion,44);
-  assert.equal(validateLocalAnalysisPayload(recoverInitialFitPayload(p),"combined").schemaVersion,41);
+  assert.equal(validateLocalTierPayload(recoverInitialFitPayload(p)).schemaVersion,41);
   for(const row of [...p.singles,...p.doubles]){
     assert.equal(row.estimatedDifficulty,compressDifficulty(row.initialFit!.estimatedDifficulty as number|null,row.level));
     assert.equal(row.tierMetrics!.pumbility.estimatedDifficulty,row.estimatedDifficulty===null||row.tierMetrics!.clearing.estimatedDifficulty===null?null:Math.max(row.estimatedDifficulty,row.tierMetrics!.clearing.estimatedDifficulty));
@@ -27,7 +27,7 @@ test("wrong factor, stale values, interval tampering, missing fits and stale com
     (p:AnalysisPayload)=>{delete p.singles[0].initialFit;},
     (p:AnalysisPayload)=>{p.singles[0].tierMetrics!.pumbility.estimatedDifficulty=99;},
     (p:AnalysisPayload)=>{[p.singles[0].modeRank,p.singles[1].modeRank]=[p.singles[1].modeRank,p.singles[0].modeRank];},
-  ]){const p=structuredClone(fixture);mutate(p);assert.throws(()=>validateLocalAnalysisPayload(p,"combined"),/incompatible/);}
+  ]){const p=structuredClone(fixture);mutate(p);assert.throws(()=>validateLocalTierPayload(p),/incompatible/);}
 });
 
 test("display truncates only after full precision processing and demo uses the same rule",()=>{

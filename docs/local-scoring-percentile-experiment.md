@@ -9,8 +9,7 @@ skill and recommendation projections remain separate from the profile tier model
 ## Observations and profiles
 
 Use the current Phoenix 2 Singles/Doubles catalog, published official levels 16+.
-For each player/chart, retain the best valid successful score within each source,
-normalize Phoenix 1 by current note count, and use Phoenix 2 for overlapping records.
+For each player and chart, retain the best valid successful Phoenix 2 score.
 All retained players have equal weight, including zero-Pumbility clears. There are
 no skill adjustments, history minimums, or contribution windows. Scores are cached
 best records, not complete attempt histories.

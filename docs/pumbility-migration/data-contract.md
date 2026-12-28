@@ -1,3 +1,5 @@
+> Historical Supabase migration record. For the current source policy, rollout and cleanup, use the [Phoenix 2 plan](../phoenix2-only-implementation-plan.md).
+
 # Stored-data contract
 
 The migration is a representation change. These logical records, invariants, orderings, and lineage fields must survive unchanged.
