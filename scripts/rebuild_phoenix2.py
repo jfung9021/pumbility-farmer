@@ -47,6 +47,11 @@ class CandidateStore:
         body = self.get_bytes(key)
         return json.loads(body) if body is not None else None
 
+    def put_json_batch(self, artifacts):
+        # Serialize local shard creation so path validation never races mkdir on Windows.
+        for key, artifact in artifacts.items():
+            self.put_json(key, artifact)
+
     def put_json(self, key, obj, **_):
         _atomic_json(self.path(key), obj)
 
