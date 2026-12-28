@@ -156,6 +156,12 @@ export function chartEvidenceLines(chart: ChartResult, metric: TierMetricKey, op
       : "Compares players' scores with their results on other charts.");
     lines.push(scoringCountLine(chart));
   }
+  const clearingCalibration = chart.tierMetrics?.clearing.clearingCalibration;
+  if (metric !== "scoring" && clearingCalibration) {
+    lines.push(clearingCalibration.usesScoring
+      ? "General and SSS+ help set this folder’s Clearing range. Clearers’ play histories determine the order."
+      : `The Clearing range is narrower so at least 70% of rated charts display within level ${chart.level}.`);
+  }
   const calibration = chart.scoringCalibration;
   if (metric !== "clearing" && calibration) {
     if (calibration.debutAdjustment > 0) {

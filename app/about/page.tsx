@@ -135,6 +135,9 @@ export default function AboutPage() {
 
           <section className={styles.section} id="clearing" aria-labelledby="clearing-title">
             <h2 id="clearing-title">Clearing methods</h2>
+            <h3>How to read Clearing ratings</h3>
+            <p>Clearers’ play histories determine the order of charts. We then widen or narrow each Singles and Doubles folder’s Clearing range toward the ranges of General and SSS+ in the same folder. This keeps the midpoint, order and ties intact. Switching scoring goals leaves Clearing unchanged.</p>
+            <p>We measure how far ratings sit from the midpoint at three points in each list, covering 70%, 90% and 100% of the charts. At each point, General and SSS+ contribute 40% each and Clearing contributes 20%. We interpolate between those points and keep at least 70% of rated charts within the official level. If any list has fewer than two ratings, we only narrow the range when needed to meet that minimum.</p>
             <h3>Submitted cross-level and hybrid Clearing</h3>
             <p>Player skill averages the current official levels of the 30 hardest unique clears. Players need the published minimum number of distinct valid score records in the same Phoenix 2 mode: current generations use 100 and earlier generations use 200. Duplicates count once; history below level 16 contributes. These tier requirements do not change personal skill ratings.</p>
             <p>A chart uses the linearly interpolated 10th percentile of qualified clearers&apos; skills. Reference charts need 20 qualified clearers and comparable metadata; each supported folder needs five reference charts. Median folder thresholds map to official level + 0.5.</p>

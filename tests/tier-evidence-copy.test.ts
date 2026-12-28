@@ -26,6 +26,17 @@ test("chart evidence explains applied scoring adjustments only", () => {
   assert.doesNotMatch(chartEvidenceLines(row, "scoring").join(" "), /debut|70%/);
 });
 
+test("Clearing and its composite explain the folder range separately from ranking", () => {
+  const row = chart();
+  row.tierMetrics!.clearing.clearingCalibration = { before: 21.2, usesScoring: true };
+  for (const metric of ["clearing", "pumbility"] as const) {
+    assert.match(chartEvidenceLines(row, metric).join(" "), /General and SSS\+.*Clearing range.*determine the order/);
+  }
+  assert.doesNotMatch(chartEvidenceLines(row, "scoring").join(" "), /Clearing range/);
+  row.tierMetrics!.clearing.clearingCalibration.usesScoring = false;
+  assert.match(chartEvidenceLines(row, "clearing").join(" "), /at least 70%/);
+});
+
 function target(goal: Exclude<ScoringGoal, "general">): ChartResult {
   const row = chart();
   Object.assign(row, { scoringMethod: "target-attainment-rasch-v1", scoringGoal: goal,

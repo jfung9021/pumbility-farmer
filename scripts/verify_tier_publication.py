@@ -25,9 +25,11 @@ def verify(base_url: str) -> dict:
     method = payload["summary"]["method"]
     publication = method["productionTierPublication"]
     from scoring_calibration import validate_public_calibration
+    from clearing_calibration import map_clearing, validate_public_clearing
     from production_tiers import APPROVED_VERSION
     assert publication["method"] == APPROVED_VERSION
     validate_public_calibration(payload)
+    validate_public_clearing(payload)
     assert publication["scoreFetches"] == publication["recommendationFits"] == 0
     assert method["submittedSssplusCalibration"]["localOnly"] is False
     folders = {}
@@ -54,6 +56,14 @@ def verify(base_url: str) -> dict:
         require_current_tiers(evidence)
         assert evidence["generatedAtUtc"] == payload["generatedAtUtc"]
         chart = evidence["chart"]
+        clearing = chart["tierMetrics"]["clearing"]
+        assert clearing["estimatedDifficulty"] == row["tierMetrics"]["clearing"]["estimatedDifficulty"]
+        folder = method["clearingCalibration"]["folders"][row["type"]][str(row["level"])]
+        if clearing["estimatedDifficulty"] is not None and any(x != y for x, y in folder["knots"]):
+            adjustment = clearing["clearingCalibration"]
+            assert adjustment["usesScoring"] == folder["usesScoring"]
+            assert math.isclose(map_clearing(adjustment["before"], row["level"], folder["knots"]),
+                                clearing["estimatedDifficulty"], rel_tol=0, abs_tol=1e-8)
         for goal in ("general", "sssplus"):
             metric = chart["scoringVariants"][goal]
             listed = row["scoringVariants"][goal]
