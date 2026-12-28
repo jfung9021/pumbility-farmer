@@ -174,7 +174,15 @@ export interface SubmittedSssplusChartCalibration {
   initialCompressionApplications: 1;
 }
 
+export interface ScoringCalibration {
+  before: number;
+  debutAdjustment: number;
+  folderOffset: number;
+  scale: number;
+}
+
 export interface ScoringVariant extends TierMetricResult {
+  scoringCalibration?: ScoringCalibration;
   scoringLevel20Width?: Level20ScoringWidthEvidence;
   scoringSubmittedCalibration?: SubmittedSssplusChartCalibration;
   finalFolderWidth?: FinalFolderWidthEvidence;
@@ -455,6 +463,7 @@ export interface PumbilityTierMetric extends TierMetricResult {
 }
 
 export interface ChartResult {
+  scoringCalibration?: ScoringCalibration;
   submittedSssplusCalibrationBaseline?: {
     scoring: { changed: Record<string, unknown>; added: string[] };
     pumbility: { changed: Record<string, unknown>; added: string[] };

@@ -156,6 +156,16 @@ export function chartEvidenceLines(chart: ChartResult, metric: TierMetricKey, op
       : "Compares players' scores with their results on other charts.");
     lines.push(scoringCountLine(chart));
   }
+  const calibration = chart.scoringCalibration;
+  if (metric !== "clearing" && calibration) {
+    if (calibration.debutAdjustment > 0) {
+      const amount = calibration.debutAdjustment < .005 ? "less than 0.01" : calibration.debutAdjustment.toFixed(2);
+      lines.push(`This Phoenix 2 debut reached more players than usual. Comparing their scores on older charts raised Scoring by ${amount} levels before the folder adjustment.`);
+    }
+    if (calibration.scale < 1) {
+      lines.push(`This folder keeps ${(100 * calibration.scale).toFixed(1)}% of each Scoring rating’s distance from ${(chart.level + .5).toFixed(1)} to bring at least 70% of charts into level ${chart.level}.`);
+    }
+  }
   const limitations = [...(metric !== "clearing" ? scoringLimitations(chart) : []),
     ...(metric !== "scoring" ? clearingLimitations(chart) : [])];
   const limited = plainTierDataWarning(chart, metric);

@@ -15,6 +15,17 @@ function chart(): ChartResult {
   return row;
 }
 
+test("chart evidence explains applied scoring adjustments only", () => {
+  const row = chart();
+  row.scoringCalibration = { before: 20.1, debutAdjustment: .25, folderOffset: -.02, scale: .6 };
+  const copy = chartEvidenceLines(row, "scoring").join(" ");
+  assert.match(copy, /Phoenix 2 debut.*0.25 levels/);
+  assert.match(copy, /60.0%.*at least 70%/);
+  assert.doesNotMatch(chartEvidenceLines(row, "clearing").join(" "), /debut|70%/);
+  row.scoringCalibration = { before: 20.1, debutAdjustment: 0, folderOffset: 0, scale: 1 };
+  assert.doesNotMatch(chartEvidenceLines(row, "scoring").join(" "), /debut|70%/);
+});
+
 function target(goal: Exclude<ScoringGoal, "general">): ChartResult {
   const row = chart();
   Object.assign(row, { scoringMethod: "target-attainment-rasch-v1", scoringGoal: goal,
@@ -138,5 +149,5 @@ test("the shared chart panel renders only concise copy and keeps lazy detail loa
   assert.match(TIER_INTERVAL_TOOLTIP, /does not include every source of uncertainty/);
   assert.match(page, /const level20Width = Boolean\(payload\?\.summary.method.level20ScoringWidth\)/);
   const about = readFileSync(new URL("../app/about/page.tsx", import.meta.url), "utf8");
-  assert.match(about, /S20 and D20 ratings aim to keep most charts near their official level/);
+  assert.match(about, /final 70% check runs after this step for both scoring goals at every level/);
 });
