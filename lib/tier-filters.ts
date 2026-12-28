@@ -1,14 +1,14 @@
 import { displayBpmRange, focalBpm, type SongBpm } from "./song-bpm.ts";
-import phoenix2DebutCharts from "../config/phoenix2-debut-charts.json" with { type: "json" };
+import launchCatalog from "../config/phoenix2-debut-charts.json" with { type: "json" };
 
 export type BpmRange = { min: number; max: number };
 type ChartBpm = SongBpm;
-const phoenix2DebutChartIds = new Set(phoenix2DebutCharts.chartIds);
+// The catalog records chart identity at launch, independent of song or game of origin.
+// A chart first added in a later update automatically qualifies, even after this build.
+const inheritedAtLaunch = new Set(launchCatalog.inheritedChartIds);
 
 export function matchesTierPhoenix2Debut(chart: { chartId: string; originalMix?: string }, selected: boolean): boolean {
-  if (!selected) return true;
-  if (chart.originalMix !== undefined) return chart.originalMix === "Phoenix2";
-  return phoenix2DebutChartIds.has(chart.chartId);
+  return !selected || (Boolean(chart.chartId) && !inheritedAtLaunch.has(chart.chartId));
 }
 
 export function matchesTierLevel(chart: { level: number; type: string }, selected: string): boolean {

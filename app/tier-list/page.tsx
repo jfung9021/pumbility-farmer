@@ -757,7 +757,7 @@ export default function TierListPage() {
         <div className="tier-filter-disclosure" hidden={!filtersOpen} id="tier-more-filters">
           <label className="tier-phoenix2-toggle">
             <input checked={filter.newPhoenix2Only} onChange={(event) => updateFilter({ newPhoenix2Only: event.target.checked })} type="checkbox" />
-            <span>New Phoenix 2 charts only<small>Includes new charts for older songs.</small></span>
+            <span>New Phoenix 2 charts only<small>Includes new steps for older songs and charts added in updates.</small></span>
           </label>
           <BpmRangeFilter bounds={bpmBounds} onChange={(bpm) => updateFilter({ bpm })} selected={selectedBpm} />
         </div>
