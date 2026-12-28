@@ -2477,29 +2477,6 @@ class PumbilityArtifactStore:
                 "delete from pumbility.artifacts where object_key = any(%s)", (targets,)
             )
 
-    def delete_unreferenced(self, pathnames: str | Sequence[str]) -> None:
-        """Delete cleanup candidates while retaining typed-model FK targets."""
-        targets = [pathnames] if isinstance(pathnames, str) else list(pathnames)
-        if not targets:
-            return
-        with _connect(self.database_url) as connection, connection.cursor() as cursor:
-            _assert_schema(cursor)
-            cursor.execute(
-                """
-                select artifact.object_key
-                from pumbility.artifacts artifact
-                where artifact.object_key = any(%s)
-                  and not exists (
-                      select 1 from pumbility.model_generations generation
-                      where generation.artifact_id = artifact.id
-                  )
-                """,
-                (targets,),
-            )
-            deletable = [str(row[0]) for row in cursor.fetchall()]
-        if deletable:
-            self.delete(deletable)
-
     def list(self, prefix: str) -> list[StoredObject]:
         with _connect(self.database_url) as connection, connection.cursor() as cursor:
             _assert_schema(cursor)

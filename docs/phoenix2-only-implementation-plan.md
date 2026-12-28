@@ -136,6 +136,21 @@ The schema is owned by the adjacent `bite-open-card-draw` repository. Its `supab
 
 **Gate** — The live schema has only the current game version, active pointers and rollback generations have verified Phoenix 2 lineage, and no public route, runtime query, build input or queued task accesses the retired version.
 
+## Retention after cutover
+
+Keep one verified Phoenix 2 snapshot. Continue serving it while the next refresh
+runs. The initial cutover fetches all data from scratch. Routine daily refreshes
+merge score deltas into the current complete snapshot. A failed or cancelled
+refresh must leave the published snapshot intact.
+
+After successful publication, check the live model, tier, player and capture
+references before retiring older runs, expired revisions and superseded objects.
+Keep any inputs still required for serving, the original consent records, shared
+accounts, videos and song aliases. Defer cleanup during active jobs or recovery.
+Commit database cleanup first, then retry unreferenced private file deletion
+from a durable pending list. Exercise rollback, overlapping jobs, duplicate
+deliveries and storage failure on an isolated database before deployment.
+
 ## Verification checklist for implementation
 
 | Area | Required proof |

@@ -385,9 +385,6 @@ TYPED_CHECKPOINT_DATABASE_POINTERS_PHASE = "database-pointers"
 MAX_PUBLICATION_ATTEMPTS = 5
 ANALYSIS_CONTINUATION_FIELD = "_analysisContinuation"
 ANALYSIS_CONTINUATION_SEQUENCE_FIELD = "_analysisContinuationSequence"
-RUN_RETENTION = 10
-RECOMMENDATION_GENERATION_MIN_RETENTION = 2
-RECOMMENDATION_GENERATION_MAX_AGE = timedelta(hours=48)
 BLOB_DELETE_BATCH_SIZE = 100
 
 
@@ -1542,19 +1539,10 @@ def publish_success(
 def _delete_cleanup_batches(
     blobs: JsonBlobStore,
     paths: Sequence[str],
-    *,
-    retain_typed_references: bool = False,
 ) -> None:
-    deleter = (
-        getattr(blobs, "delete_unreferenced", None)
-        if retain_typed_references
-        else None
-    )
-    if not callable(deleter):
-        deleter = blobs.delete
     unique_paths = sorted(set(paths))
     for offset in range(0, len(unique_paths), BLOB_DELETE_BATCH_SIZE):
-        deleter(unique_paths[offset : offset + BLOB_DELETE_BATCH_SIZE])
+        blobs.delete(unique_paths[offset : offset + BLOB_DELETE_BATCH_SIZE])
 
 
 def _post_publish_cleanup(
@@ -1567,33 +1555,24 @@ def _post_publish_cleanup(
     """Run bounded, idempotent maintenance without changing publication success."""
     started = time.perf_counter()
     warnings: list[BaseException] = []
-    if recommendations is not None:
-        generation_key = str(recommendations.get("generationKey") or "").strip()
-        storage_schema = int(recommendations.get("storageSchemaVersion") or 0)
-        operations: list[Callable[[], None]] = []
-        if storage_schema == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION and generation_key:
-            operations.extend(
-                (
-                    lambda: _cleanup_recommendation_generations(blobs, generation_key),
-                    lambda: _cleanup_revoked_player_artifacts(blobs, recommendations),
-                )
-            )
-        for operation in operations:
-            try:
-                operation()
-            except Exception as error:
-                warnings.append(error)
-                _publication_event(
-                    "post-publish-cleanup", "warning", started, error=error
-                )
-    try:
-        runs = sorted(
-            blobs.list(runs_prefix(mix)), key=lambda item: item.pathname, reverse=True
-        )
-        _delete_cleanup_batches(blobs, [item.pathname for item in runs[RUN_RETENTION:]])
-    except Exception as error:
-        warnings.append(error)
-        _publication_event("post-publish-cleanup", "warning", started, error=error)
+    # In production the queued retention task resolves live pointers and removes
+    # superseded runs and models in one locked transaction. In-memory publications
+    # have no worker or typed database, so trim their history here.
+    if isinstance(blobs, MemoryBlobStore):
+        try:
+            if recommendations is not None:
+                generation = str(recommendations.get("generationKey") or "").strip()
+                if generation and recommendations.get("storageSchemaVersion") == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION:
+                    _cleanup_recommendation_generations(blobs, generation)
+                    _cleanup_revoked_player_artifacts(blobs, recommendations)
+            latest = blobs.get_json(latest_blob_path(mix))
+            runs = sorted(blobs.list(runs_prefix(mix)), key=lambda item: item.pathname, reverse=True)
+            current = next((item.pathname for item in runs if blobs.get_json(item.pathname) == latest), None)
+            if current:
+                _delete_cleanup_batches(blobs, [item.pathname for item in runs if item.pathname != current])
+        except Exception as error:
+            warnings.append(error)
+            _publication_event("post-publish-cleanup", "warning", started, error=error)
     if checkpoint_paths:
         try:
             _delete_cleanup_batches(blobs, checkpoint_paths)
@@ -1609,54 +1588,19 @@ def _post_publish_cleanup(
     return len(warnings)
 
 
-def _cleanup_recommendation_generations(
-    blobs: JsonBlobStore, current_generation: str, *, now: datetime | None = None
-) -> None:
-    effective_now = now or utc_now()
-    indexes = sorted(
-        blobs.list("analysis/recommendations/indexes/"),
-        key=lambda item: item.uploaded_at or datetime.min.replace(tzinfo=timezone.utc),
-        reverse=True,
+def _cleanup_recommendation_generations(blobs: MemoryBlobStore, current_generation: str) -> None:
+    stale = [
+        item.pathname
+        for prefix in ("analysis/recommendations/indexes/", "analysis/recommendations/models/")
+        for item in blobs.list(prefix)
+        if Path(item.pathname).stem != current_generation
+    ]
+    stale.extend(
+        item.pathname
+        for item in blobs.list("analysis/private/recommendation-inputs/")
+        if item.pathname.split("/")[3] != current_generation
     )
-    keep = {current_generation}
-    current_indexes: list[BlobObject] = []
-    for item in indexes:
-        generation = Path(item.pathname).stem
-        try:
-            stored_index = blobs.get_json(item.pathname)
-        except Exception:
-            # Retain unreadable historical indexes for operator repair. They must
-            # never block promotion of a fully validated current generation.
-            keep.add(generation)
-            continue
-        if int((stored_index or {}).get("storageSchemaVersion") or 0) == PLAYER_REFRESH_STORAGE_SCHEMA_VERSION:
-            current_indexes.append(item)
-        else:
-            # Superseded generations are retired separately after cutover.
-            keep.add(generation)
-    keep.update(
-        Path(item.pathname).stem
-        for item in current_indexes[:RECOMMENDATION_GENERATION_MIN_RETENTION]
-    )
-    keep.update(
-        Path(item.pathname).stem
-        for item in current_indexes
-        if item.uploaded_at is not None
-        and effective_now - item.uploaded_at <= RECOMMENDATION_GENERATION_MAX_AGE
-    )
-    stale: list[str] = []
-    for item in blobs.list("analysis/recommendations/models/"):
-        if Path(item.pathname).stem not in keep:
-            stale.append(item.pathname)
-    for item in blobs.list("analysis/private/recommendation-inputs/"):
-        parts = item.pathname.split("/")
-        generation = parts[3] if len(parts) > 3 else ""
-        if generation not in keep:
-            stale.append(item.pathname)
-    for item in indexes:
-        if Path(item.pathname).stem not in keep:
-            stale.append(item.pathname)
-    _delete_cleanup_batches(blobs, stale, retain_typed_references=True)
+    _delete_cleanup_batches(blobs, stale)
 
 
 def _cleanup_revoked_player_artifacts(
