@@ -28,6 +28,7 @@
     "observedCappedClearing",
     "scopedTierWidth",
     "finalFolderCentering",
+    "scoringCalibration",
     "centeredMaximumPumbility"
   ],
   "browserMethodFields": {
@@ -210,6 +211,7 @@
     "observedCappedClearing",
     "scopedTierWidth",
     "finalFolderCentering",
+    "scoringCalibration",
     "centeredMaximumPumbility"
   ]
 }

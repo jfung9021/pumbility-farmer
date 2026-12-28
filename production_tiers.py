@@ -23,7 +23,7 @@ TAIL_VERSION = "6.23.0-sss-bounded-tails"
 WIDTH_VERSION = "6.24.0-level20-target-width"
 RETAINED_VERSION = "6.25.0-retained-goals"
 RETAINED_PRODUCER = "retained-goals-v1"
-APPROVED_VERSION = "6.28.0-half-downward-pumbility"
+APPROVED_VERSION = "6.29.0-scoring-concentration"
 APPROVED_SCHEMA = 162
 PREFIX = "analysis/private/source-aware-tiers/"
 SEED = 20261018
@@ -83,7 +83,8 @@ STAGE_FILES = {
     "observed-clearing": ("observed_capped_clearing.py",),
     "scoped-width": ("scoped_tier_width.py",),
     "folder-centering": ("final_folder_centering.py",),
-    "centered-maximum": ("centered_maximum_pumbility.py", "approved_tier_ratings.py"),
+    "centered-maximum": ("centered_maximum_pumbility.py", "approved_tier_ratings.py",
+                         "scoring_calibration.py", "config/phoenix2-debut-charts.json"),
     "archive": ("tier_pipeline_checkpoints.py",),
     "public": ("production_tiers.py", "tier_public.py", "config/tier-public-fields.json", "sss_tail_tiers.py",
                "level20_scoring_width.py"),
@@ -138,6 +139,9 @@ def numerical_pipeline_recipe(retained=False):
     stages = {}
     for stage in (RETAINED_FINISH_STAGES if retained else FINISH_STAGES):
         predecessor = digest({"predecessor": predecessor, "producer": finish_producer_recipe(stage)})
+        if stage == "centered-maximum":
+            from scoring_calibration import inherited_ids
+            predecessor = digest({"predecessor": predecessor, "inherited": sorted(inherited_ids())})
         stages[stage] = predecessor
     return {"version": 1, "general": general_producer_recipe(), "stages": stages,
             "targets": [SSSPLUS.public()] if retained else [SSS.public(), SSSPLUS.public()], "kernel": target_kernel_recipe(),
@@ -502,6 +506,8 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
         return apply_final_folder_centering(result)[0]
     if stage == "centered-maximum":
         from centered_maximum_pumbility import apply_centered_maximum_pumbility
+        from scoring_calibration import apply_scoring_calibration
+        result = apply_scoring_calibration(result, prepared["submitted"]["boards"])
         return apply_centered_maximum_pumbility(result)[0]
     raise ValueError("Unknown tier publication phase.")
 
@@ -1619,7 +1625,7 @@ def _load_phase_inputs(store, state, stage):
             identity=digest({"generation": state["generation"], "kind": name}))
     provenance = load("provenance")
     merged, prepared = provenance["merged"], {}
-    if stage in ("centered-sss", "sssplus"):
+    if stage in ("centered-sss", "sssplus", "centered-maximum"):
         prepared = load("model")["prepared"]
     if stage in ("official-clearing", "centered-sss", "spread", "extended-clearing"):
         merged = load("official")["merged"]

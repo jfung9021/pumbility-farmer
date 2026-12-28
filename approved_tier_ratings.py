@@ -26,6 +26,9 @@ def approved_publication_version(payload):
                 or maximum.get("downwardAdjustmentScale") != .5
                 or maximum.get("upwardAdjustmentScale") != 1):
             raise ValueError("Approved half-downward Pumbility policy differs.")
+        if "scoringCalibration" in method:
+            from production_tiers import APPROVED_VERSION
+            return APPROVED_VERSION
         return "6.28.0-half-downward-pumbility"
     if (maximum.get("version") != 1
             or maximum.get("method") != "folder-centered-maximum-pumbility-v1"):
@@ -42,8 +45,11 @@ def validate_approved_rating_chain(payload):
     from level20_scoring_width import validate_level20_scoring_width
     if payload.get("schemaVersion") != SCHEMA_VERSION:
         raise ValueError("Approved ratings require schema 162.")
-    base = payload
-    for validate in (validate_centered_maximum_pumbility, validate_final_folder_centering,
+    base = validate_centered_maximum_pumbility(payload)
+    if "scoringCalibration" in base["summary"]["method"]:
+        from scoring_calibration import validate_scoring_calibration
+        base = validate_scoring_calibration(base)
+    for validate in (validate_final_folder_centering,
                      validate_scoped_tier_width, validate_observed_capped_clearing,
                      validate_extended_official_clearing):
         base = validate(base)
@@ -55,6 +61,9 @@ def validate_approved_rating_chain(payload):
 def validate_public_approved_ratings(payload):
     method = payload["summary"]["method"]
     approved_publication_version(payload)
+    if "scoringCalibration" in method:
+        from scoring_calibration import validate_public_calibration
+        validate_public_calibration(payload)
     maximum = method["centeredMaximumPumbility"]
     half_downward = maximum["version"] == 2
     expected = {"extendedOfficialClearing": (61, "official-clearer-ability-phoenix2-v1"),

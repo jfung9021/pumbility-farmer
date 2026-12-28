@@ -24,6 +24,10 @@ def verify(base_url: str) -> dict:
     assert len(response.content) <= 12_000_000, "Expanded list exceeds 12 MB"
     method = payload["summary"]["method"]
     publication = method["productionTierPublication"]
+    from scoring_calibration import validate_public_calibration
+    from production_tiers import APPROVED_VERSION
+    assert publication["method"] == APPROVED_VERSION
+    validate_public_calibration(payload)
     assert publication["scoreFetches"] == publication["recommendationFits"] == 0
     assert method["submittedSssplusCalibration"]["localOnly"] is False
     folders = {}
@@ -54,6 +58,12 @@ def verify(base_url: str) -> dict:
             metric = chart["scoringVariants"][goal]
             listed = row["scoringVariants"][goal]
             assert metric["estimatedDifficulty"] == listed["estimatedDifficulty"]
+            if metric["estimatedDifficulty"] is not None:
+                adjustment = metric["scoringCalibration"]
+                moved = adjustment["before"] + adjustment["debutAdjustment"] + adjustment["folderOffset"]
+                midpoint = row["level"] + .5
+                assert math.isclose(midpoint + (moved - midpoint) * adjustment["scale"],
+                                    metric["estimatedDifficulty"], rel_tol=0, abs_tol=1e-8)
             # The browser list projects points. Optional intervals live in chart details.
             low, high = metric.get("difficultyCi95Low"), metric.get("difficultyCi95High")
             if low is not None or high is not None:
