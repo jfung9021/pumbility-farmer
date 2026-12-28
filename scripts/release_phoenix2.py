@@ -101,7 +101,8 @@ def entries(candidate):
             name = base + "players/" + key + ".json"
             path = folder / name
             row = json.loads(path.read_bytes())
-            if row["playerKey"] != key or row["generation"] != ix["generation"]:
+            player = row["player"] if pro else row
+            if player["playerKey"] != key or row["generation"] != ix["generation"]:
                 raise ValueError("Player profile generation mismatch")
             yield prefix + "/" + name, path, False
         if pro:

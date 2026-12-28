@@ -516,7 +516,10 @@ $tierList = Invoke-DeploymentRequest `
     -RequestLabel "tier-list API" `
     -ParseJson
 Assert-Status $tierList @(200) "tier-list API"
-Assert-ResponseWithinLimit $tierList "tier-list API"
+# Check the compressed transfer and the decoded list independently, as in tier_public.py.
+if ($tierList.WireBytes -gt 4000000 -or $tierList.BodyBytes -gt 12000000) {
+    throw "The tier-list API exceeded its compressed or decoded size budget."
+}
 $tierSchemaVersion = [int](Get-PropertyValue $tierList.Payload "schemaVersion")
 if ($tierSchemaVersion -ne 162 -or (Get-PropertyValue $tierList.Payload "tierContract") -ne "phoenix2-tiers-v1") {
     throw "The active tier contract is incompatible."

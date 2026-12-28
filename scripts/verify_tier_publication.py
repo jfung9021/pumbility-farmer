@@ -40,18 +40,32 @@ def verify(base_url: str) -> dict:
                     assert math.isclose(statistics.median(rated), level + .5, abs_tol=1e-8)
                 folders[f"{key}-{level}-{goal}"] = len(rated)
             examples.append(rows[0])
+    intervals = 0
     for row in examples:
         detail = requests.get(base_url.rstrip("/") + "/api/tier-list/chart",
                               params={"chartId": row["chartId"], "generatedAtUtc": payload["generatedAtUtc"]},
                               timeout=60)
         detail.raise_for_status()
-        require_current_tiers(detail.json())
-        chart = detail.json()["chart"]
+        evidence = detail.json()
+        require_current_tiers(evidence)
+        assert evidence["generatedAtUtc"] == payload["generatedAtUtc"]
+        chart = evidence["chart"]
         for goal in ("general", "sssplus"):
-            for field in (("estimatedDifficulty",) if goal == "general" else ("estimatedDifficulty", "difficultyCi95Low", "difficultyCi95High")):
-                assert chart["scoringVariants"][goal].get(field) == row["scoringVariants"][goal].get(field)
+            metric = chart["scoringVariants"][goal]
+            listed = row["scoringVariants"][goal]
+            assert metric["estimatedDifficulty"] == listed["estimatedDifficulty"]
+            # The browser list projects points. Optional intervals live in chart details.
+            low, high = metric.get("difficultyCi95Low"), metric.get("difficultyCi95High")
+            if low is not None or high is not None:
+                assert low is not None and high is not None
+                assert math.isfinite(low) and math.isfinite(high) and low <= high
+                intervals += 1
+            for field in ("difficultyCi95Low", "difficultyCi95High"):
+                if field in listed:
+                    assert metric.get(field) == listed[field]
         assert chart["chartId"] == row["chartId"]
-    return {"schemaVersion": 162, "generatedAtUtc": payload["generatedAtUtc"],
+    assert intervals > 0, "No chart confidence intervals returned"
+    return {"intervalsVerified": intervals, "schemaVersion": 162, "generatedAtUtc": payload["generatedAtUtc"],
             "responseBytes": len(response.content), "seconds": round(time.perf_counter()-started, 2),
             "folders": folders, "centeredMaximumPolicyVerified": True, "chartDetailsVerified": len(examples),
             "publication": publication}
