@@ -23,7 +23,7 @@ Track job status through completion, then read public tier and recommendation
 generations. Check one chart detail, player recommendation and Radar response.
 An HTTP 200 or Celery task-success log also describes incomplete work; neither
 alone establishes successful publication. Confirm scheduled operation separately
-with a genuine daily run at 15:00 JST.
+with a scheduled run on Saturday at 8 p.m. Eastern (America/New_York).
 
 Focused tests cover preparation crash boundaries, stale-progress detection,
 protected live owners and the pinned Vercel adapter's visibility and acknowledgment

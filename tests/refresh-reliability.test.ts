@@ -49,6 +49,14 @@ test("reused models retain their computation date while a successful source chec
   assert.equal(globalRefreshMessage(status, "model", now, availableRecommendationModel(cached, index)), null);
 });
 
+test("production runs one Saturday evening refresh in Eastern time", async () => {
+  const config = JSON.parse(await readFile("vercel.json", "utf8"));
+  assert.equal(config.crons, undefined);
+  assert.deepEqual(Object.values(config.schedules), [{
+    schedule: "0 20 * * 6", timezone: "America/New_York", path: "/api/cron/phoenix2", requestMethod: "GET",
+  }]);
+});
+
 test("global failure and delayed suggestions stay visible independently of personal score freshness", () => {
   const now = Date.parse("2026-10-19T06:30:00Z");
   const status: RefreshStatus = {
@@ -58,7 +66,14 @@ test("global failure and delayed suggestions stay visible independently of perso
   };
   assert.match(globalRefreshMessage(status, "tier", now)!, /failed/);
   assert.match(globalRefreshMessage(status, "model", now)!, /failed/);
-  assert.match(globalRefreshMessage({ ...status, latestRefresh: null }, "tier", now)!, /delayed/);
+  const completed = { ...status, latestRefresh: null };
+  assert.equal(globalRefreshMessage(completed, "tier", now), null);
+  assert.equal(globalRefreshMessage(completed, "model", now), null);
+  const fallBackWeek = Date.parse("2026-11-01T00:00:00Z");
+  assert.equal(globalRefreshMessage({ ...completed, tierGeneratedAtUtc: new Date(fallBackWeek).toISOString() },
+    "tier", Date.parse("2026-11-08T02:59:59Z")), null);
+  assert.match(globalRefreshMessage({ ...completed, tierGeneratedAtUtc: new Date(fallBackWeek).toISOString() },
+    "tier", Date.parse("2026-11-08T03:00:01Z"))!, /weekly data refresh is delayed/);
   assert.equal(globalRefreshMessage({ ...status, tierGeneratedAtUtc: new Date(now).toISOString() }, "tier", now), null);
   assert.equal(globalRefreshMessage({ ...status, tierGeneratedAtUtc: new Date(now - MODEL_DELAY_THRESHOLD_MS).toISOString(), latestRefresh: null }, "tier", now), null);
 });
@@ -66,13 +81,13 @@ test("global failure and delayed suggestions stay visible independently of perso
 test("a newer loaded tier immediately supersedes an earlier failed status snapshot", () => {
   const status: RefreshStatus = {
     checkedAtUtc: "2026-10-19T06:30:00Z",
-    tierGeneratedAtUtc: "2026-10-16T02:11:43Z", modelGeneratedAtUtc: null,
-    latestRefresh: { status: "failed", stage: "analysis", updatedAtUtc: "2026-10-17T06:24:00Z", completedAtUtc: null, failureCode: "analysis-no-progress" },
+    tierGeneratedAtUtc: "2026-10-09T02:11:43Z", modelGeneratedAtUtc: null,
+    latestRefresh: { status: "failed", stage: "analysis", updatedAtUtc: "2026-10-10T06:24:00Z", completedAtUtc: null, failureCode: "analysis-no-progress" },
   };
   const now = Date.parse("2026-10-19T06:30:00Z");
   assert.match(globalRefreshMessage(status, "tier", now)!, /failed/);
   // The list arrives after status. Its own age can still be delayed; the obsolete failure cannot survive.
-  assert.equal(globalRefreshMessage(status, "tier", now, "2026-10-18T02:11:43Z"), "The daily data refresh is delayed. Showing saved data.");
+  assert.equal(globalRefreshMessage(status, "tier", now, "2026-10-11T02:11:43Z"), "The weekly data refresh is delayed. Showing saved data.");
   // Reconciliation also applies while the replacement status request is pending or unavailable.
   assert.equal(globalRefreshMessage(status, "tier", now, "2026-10-19T06:29:00Z"), null);
   assert.equal(globalRefreshMessage({ ...status, latestRefresh: null }, "tier", now, "2026-10-19T06:29:00Z"), null);
@@ -83,9 +98,9 @@ test("a newer loaded tier immediately supersedes an earlier failed status snapsh
 test("older loaded data cannot override a newer status publication", () => {
   const now = Date.parse("2026-10-19T06:30:00Z");
   const status: RefreshStatus = { checkedAtUtc: new Date(now).toISOString(), tierGeneratedAtUtc: new Date(now).toISOString(), modelGeneratedAtUtc: null, latestRefresh: null };
-  assert.equal(globalRefreshMessage(status, "tier", now, "2026-10-16T00:00:00Z"), null);
-  const oldRunning = { ...status, tierGeneratedAtUtc: "2026-10-16T00:00:00Z", latestRefresh: { status: "running" as const, stage: "analysis", updatedAtUtc: "2026-10-17T00:00:00Z", completedAtUtc: null, failureCode: null } };
-  assert.equal(globalRefreshMessage(oldRunning, "tier", now, "2026-10-18T00:00:00Z"), "The daily data refresh is delayed. Showing saved data.");
+  assert.equal(globalRefreshMessage(status, "tier", now, "2026-10-09T00:00:00Z"), null);
+  const oldRunning = { ...status, tierGeneratedAtUtc: "2026-10-09T00:00:00Z", latestRefresh: { status: "running" as const, stage: "analysis", updatedAtUtc: "2026-10-10T00:00:00Z", completedAtUtc: null, failureCode: null } };
+  assert.equal(globalRefreshMessage(oldRunning, "tier", now, "2026-10-11T00:00:00Z"), "The weekly data refresh is delayed. Showing saved data.");
 });
 
 test("recommendation freshness uses the available model while the result keeps its cached model label", () => {

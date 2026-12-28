@@ -1,4 +1,4 @@
-"""Daily recommendation-model artifacts and lightweight player-only refreshes."""
+"""Weekly recommendation-model artifacts and lightweight player-only refreshes."""
 
 from __future__ import annotations
 
@@ -376,7 +376,7 @@ def _merged_player_state(
         [row for row in live.get("scores", []) if isinstance(row, Mapping)],
         player_id=player_id or None,
     )
-    # A newer daily score shard does not include metadata discovered by a
+    # A newer weekly score shard does not include metadata discovered by a
     # selected-player refresh. Retain that metadata until the model catches up.
     for field in ("catalog", "catalogSyncedAtUtc", "pendingCatalogChartIds"):
         if field in live:
@@ -565,7 +565,7 @@ def refresh_player_recommendations(
     model_started = perf_counter()
     index = store.get_json(index_path)
     if index is None:
-        raise ValueError("The daily recommendation model is not available yet.")
+        raise ValueError("The weekly recommendation model is not available yet.")
     require_current_index(index)
     metadata = find_player_metadata(index, player_key)
     if metadata is None:
@@ -583,7 +583,7 @@ def refresh_player_recommendations(
     player_id = str(metadata["internalPlayerId"])
     base_state = _find_shard_player(p2_shard, player_id)
     if base_state is None:
-        raise RuntimeError("The selected player's daily score state is unavailable.")
+        raise RuntimeError("The selected player's weekly score state is unavailable.")
     live_state = store.get_json(recommendation_player_state_path(player_key))
     state = _merged_player_state(base_state, live_state)
     # A selected-player refresh is deliberately complete. PIU Scores can expose
@@ -597,7 +597,7 @@ def refresh_player_recommendations(
     if timings is not None:
         timings["upstreamFetchMs"] = round((perf_counter() - fetch_started) * 1000, 3)
 
-    # If the daily generation changed during the network request, switch all
+    # If the weekly generation changed during the network request, switch all
     # selected-player inputs together once before merging and publishing.
     latest_index = store.get_json(index_path) or index
     if latest_index.get("generationKey") != generation:

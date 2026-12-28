@@ -532,9 +532,9 @@ Every continuation validates immutable generation and input digests before reusi
 - `analysis/phoenix2/latest.json` — current Phoenix 2 aggregate.
 - `analysis/tiers/phoenix2/latest.json` — current Phoenix 2 tier-list aggregate.
 - `analysis/private/phoenix2-current.json` — private, privacy-minimized incremental snapshot.
-- `analysis/recommendations/phoenix2/latest.json` — compact player index and atomic pointer to the current daily model generation.
+- `analysis/recommendations/phoenix2/latest.json` — compact player index and atomic pointer to the current weekly model generation.
 - `analysis/recommendations/indexes/<generation>.json` — immutable index for the active generation.
-- `analysis/recommendations/models/<generation>.json` — daily catalog, plate-population, recommendation-method, and score-model metadata.
+- `analysis/recommendations/models/<generation>.json` — weekly catalog, plate-population, recommendation-method, and score-model metadata.
 - `analysis/recommendations/models/<generation>.npz` — compressed, non-pickle population score surfaces and chart-indexed all-score peer cohorts.
 - `analysis/private/recommendation-inputs/<generation>/phoenix2/*.json` — private ten-player input shards used by player-only refreshes.
 - `analysis/private/recommendation-player-state/phoenix2/<playerKey>.json` — newest incrementally merged Phoenix 2 state for one player.
@@ -544,7 +544,7 @@ Every continuation validates immutable generation and input digests before reusi
 
 Recommendation schema 31 uses model schema 10 and hosted storage schema 4. Each generation contains an index, a model description, a numeric peer model and one set of Phoenix 2 player input shards. Account eligibility, plate codes and live score updates use the current generation. Old cached responses need a fresh player refresh.
 
-The population models and frozen per-player inputs are rebuilt once in the daily background run.
+The population models and frozen per-player inputs are rebuilt once in the weekly background run.
 Opening or selecting a player on `/recommendations` first renders any cached result for the active
 mode, then requests
 only that player's scores newer than the last successful player sync. The lightweight worker loads
@@ -562,7 +562,7 @@ end-to-end timings for percentile monitoring.
 
 ### Latest verified snapshot
 
-The daily refresh fetches the current chart and consent lists and merges changed scores
+The weekly refresh fetches the current chart and consent lists and merges changed scores
 into the complete Phoenix 2 snapshot. A full sync refetches every consenting player's
 entire score history. The published snapshot stays available while its replacement builds.
 
@@ -598,13 +598,18 @@ Configure these server-side variables:
 - `PUMBILITY_DATABASE_URL` — required transaction-pooler URL for PostgreSQL JSON, job, checkpoint, and publication state.
 - `PUMBILITY_SUPABASE_URL` and `PUMBILITY_SUPABASE_SERVICE_ROLE_KEY` — required server-only access for private model artifacts; never expose either through `NEXT_PUBLIC_*`.
 - `PUMBILITY_STORAGE_BUCKET` — private Supabase Storage bucket, normally `pumbility-artifacts`.
-- `CRON_SECRET` — required; a sensitive random value of at least 16 characters used for the secured daily cron route.
+- `CRON_SECRET` — required; a sensitive random value of at least 16 characters used for the secured weekly schedule endpoint.
 - `JONATHAN_PASSWORD` — required for the unlinked `/jonathan` operator page. It is validated only by the Python service and must not use a `NEXT_PUBLIC_` prefix.
 - `ANALYSIS_BOOTSTRAP_SAMPLES` — optional; defaults to 500.
 - `PLAYER_RECOMMENDATION_REFRESH_ENABLED` — optional rollout switch; defaults to false in source and is set to true for the validated production rollout.
 - `VERCEL_DEPLOY_WEBHOOK_SECRET` — optional compatibility secret only if an old project-scoped deployment webhook still targets `/api/deploy`.
 
-The only daily cron in `vercel.json` refreshes Phoenix 2 and rebuilds the global recommendation model at `06:00 UTC`. The protected administrator trigger starts the same global workflow. Deployments do not start analysis. The five-minute failed-retry rule remains in place, while the one-hour successful-run cooldown is temporarily disabled. The global worker has an 800-second function backstop.
+The `phoenix2-weekly` schedule in `vercel.json` starts the global Phoenix 2 refresh
+every Saturday at 8 p.m. Eastern (`America/New_York`). Vercel sends an authenticated
+GET to `/api/cron/phoenix2`. The timezone handles daylight saving automatically.
+The site serves the last verified snapshot until the new one is published.
+An explicit failure appears immediately. The age warning allows a 169-hour week
+and two hours for processing. The protected administrator trigger starts the same global workflow. Deployments do not start analysis. The five-minute failed-retry rule remains in place, while the one-hour successful-run cooldown is temporarily disabled. The global worker has an 800-second function backstop.
 
 ### Cost controls
 
@@ -618,7 +623,7 @@ retention to limit Supabase Storage and database usage.
 Before enabling the interactive switch, review the project under **Dashboard → Usage** and configure
 **Team Settings → Billing → Spend Management**. For a strict $20-plan budget, set a small on-demand
 spend threshold (for example, $1) with notifications; enable automatic production pausing only if a
-hard $21 total ceiling is preferable to availability. Disable the switch to return to daily-only
+hard $21 total ceiling is preferable to availability. Disable the switch to return to weekly-only
 global work. Deployment, environment activation, manual analysis triggers, and rollback are operator
 actions and are never performed by the application automatically.
 
@@ -634,7 +639,7 @@ return raw player IDs or complete score histories.
 
 ## Synchronization behavior
 
-The daily global worker fetches the consented `/api/v2/players` list and the complete Phoenix 2 catalog. Six score workers share a 125 ms request-start limiter and any `Retry-After` backoff. Known players use their last successful app-sync checkpoint (`lastSyncedAtUtc`) minus seven days as the `recordedAfter` cutoff; the newest cached score does not determine this cutoff. Per the [PIUScores v2 API documentation](https://piuscores.arroweclip.se/swagger/index.html), `recordedAt` is when PIUScores wrote the record, not the play time. Newly imported old plays therefore qualify by their PIUScores write time. The overlap also recovers records with delayed visibility within seven days; older omissions require a full refresh or a complete selected-player refresh. New players receive a full fetch, and previously empty players are rechecked only after 24 hours. Revoked players are removed immediately. It then fits and serializes the population models once; it no longer computes every player's full recommendation candidate list.
+The weekly global worker fetches the consented `/api/v2/players` list and the complete Phoenix 2 catalog. Six score workers share a 125 ms request-start limiter and any `Retry-After` backoff. Known players use their last successful app-sync checkpoint (`lastSyncedAtUtc`) minus seven days as the `recordedAfter` cutoff; the newest cached score does not determine this cutoff. Per the [PIUScores v2 API documentation](https://piuscores.arroweclip.se/swagger/index.html), `recordedAt` is when PIUScores wrote the record, not the play time. Newly imported old plays therefore qualify by their PIUScores write time. The overlap also recovers records with delayed visibility within seven days; older omissions require a full refresh or a complete selected-player refresh. New players receive a full fetch, and previously empty players are rechecked only after 24 hours. Revoked players are removed immediately. It then fits and serializes the population models once; it no longer computes every player's full recommendation candidate list.
 
 Interactive player work is sent to the separate `player-recommendations` queue. Each job calls only
 `/api/v2/players/<id>/scores`, fetches that player's complete best-score history so older omissions are repaired, merges best scores,
