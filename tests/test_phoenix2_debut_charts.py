@@ -27,18 +27,26 @@ OLD_ID = "00000000-0000-4000-8000-000000000001"
 
 class DebutCatalogTests(unittest.TestCase):
     def catalog(self):
-        return [{"id": NEW_ID, "mix": "Phoenix2", "originalMix": "Phoenix2", "songName": "New"},
-                {"id": OLD_ID, "mix": "Phoenix2", "originalMix": "Rise", "songName": "Older"}]
+        return [{"id": NEW_ID, "mix": "Phoenix2", "addedInVersion": "1.00.0", "originalMix": "Phoenix2", "songName": "New"},
+                {"id": OLD_ID, "mix": "Phoenix2", "addedInVersion": "1.00.0", "originalMix": "Rise", "songName": "Older"}]
 
     def test_uses_debut_metadata_and_is_order_independent(self):
         rows = self.catalog()
         document = build(rows, captured_at_utc=CAPTURED_AT)
         self.assertEqual(document, build(list(reversed(rows)), captured_at_utc=CAPTURED_AT))
-        self.assertEqual(document["chartIds"], [NEW_ID])
+        self.assertEqual(document["inheritedChartIds"], [OLD_ID])
         self.assertEqual(document["source"]["catalogCharts"], 2)
         self.assertEqual(len(document["source"]["catalogSha256"]), 64)
-        self.assertEqual(set(document), {"schemaVersion", "source", "chartIds"})
+        self.assertEqual(set(document), {"schemaVersion", "source", "inheritedChartIds"})
         self.assertNotIn("songName", render(document))
+
+    def test_later_additions_are_new_in_phoenix2_even_when_imported(self):
+        rows = self.catalog()
+        rows[1]["addedInVersion"] = "1.02.0"
+        self.assertEqual(build(rows, captured_at_utc=CAPTURED_AT)["inheritedChartIds"], [])
+        del rows[1]["addedInVersion"]
+        with self.assertRaisesRegex(ValueError, "addedInVersion"):
+            build(rows, captured_at_utc=CAPTURED_AT)
 
     def test_rejects_missing_metadata_duplicates_and_wrong_mix(self):
         for mutation, message in ((lambda rows: rows[0].pop("originalMix"), "originalMix"),
