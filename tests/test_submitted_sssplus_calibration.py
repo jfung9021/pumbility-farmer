@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from statistics import median
 
+from retained_tiers import NAMESPACE as PRODUCER_KEY, PRODUCER
 from sss_scoring import payload_sha256
 from submitted_sssplus_calibration import (
     METHOD, NAMESPACE, POLICY, STAGE, apply_submitted_sssplus_calibration,
@@ -95,6 +96,52 @@ class SubmittedSssplusCalibrationTests(unittest.TestCase):
         self.assertFalse(production["summary"]["method"][NAMESPACE]["localOnly"])
         self.assertEqual(production["doubles"], local["doubles"])
         self.assertEqual(validate_submitted_sssplus_calibration(production, self.base, fit=self.fit), self.base)
+
+    def test_retained_production_projects_regularized_effects_without_changing_references(self):
+        self.base["summary"]["method"][PRODUCER_KEY] = {"producer": PRODUCER}
+        single = self.base["singles"][0]
+        single_metric = single["scoringVariants"]["sssplus"]
+        single_rating = single_metric["estimatedDifficulty"]
+        single_metric.update(estimatedDifficulty=None, nContributors=4, scoringTargetSuccesses=1,
+            scoringBelowTarget=3, evidenceStatus="Unrated", scoringUnratedReason="At least five usable contributors are required.")
+        single_metric["initialFit"]["estimatedDifficulty"] = None
+        for cid, n, hits in (("mixed", 10, 1), ("one-sided", 10, 0), ("limited", 9, 0), ("no-data", 0, 0)):
+            reference = self.base["doubles"][0]
+            row = copy.deepcopy(reference)
+            row["chartId"] = cid
+            self.base["doubles"].append(row)
+            row["scoringVariants"]["sssplus"].update(estimatedDifficulty=None, nContributors=n,
+                scoringTargetSuccesses=hits, scoringBelowTarget=n-hits, evidenceStatus="Unrated",
+                scoringUnratedReason="Frozen SSS+ median-anchor calibration is unavailable.")
+            raw = self.fit["charts"][cid] = copy.deepcopy(self.fit["charts"][reference["chartId"]])
+            raw.update(usableContributors=n, targetSuccesses=hits, belowTarget=n-hits, ratingEligible=bool(hits))
+
+        legacy = self.apply()
+        saved = copy.deepcopy(self.base)
+        candidate = apply_submitted_sssplus_calibration(self.base, self.fit, local_only=False)
+        self.assertEqual(self.base, saved)
+        self.assertEqual(validate_submitted_sssplus_calibration(candidate), saved)
+        marker = candidate["summary"]["method"][NAMESPACE]
+        self.assertEqual(marker["version"], 2)
+        self.assertEqual(marker["folders"], legacy["summary"]["method"][NAMESPACE]["folders"])
+        self.assertEqual(marker["sharedScale"], legacy["summary"]["method"][NAMESPACE]["sharedScale"])
+        self.assertIsNone(legacy["singles"][0]["scoringVariants"]["sssplus"]["estimatedDifficulty"])
+        self.assertEqual(candidate["singles"][0]["scoringVariants"]["sssplus"]["estimatedDifficulty"], single_rating)
+        rows = {r["chartId"]: r for r in candidate["doubles"]}
+        self.assertIsNone(rows["no-data"]["scoringVariants"]["sssplus"]["estimatedDifficulty"])
+        for row in [candidate["singles"][0], rows["mixed"], rows["one-sided"], rows["limited"]]:
+            metric = row["scoringVariants"]["sssplus"]
+            self.assertEqual(metric["evidenceStatus"], "Provisional")
+            self.assertIsNone(metric["scoringUnratedReason"])
+            self.assertEqual("fewer-than-ten-usable-contributors" in metric["scoringProvisionalReasons"],
+                             metric["nContributors"] < 10)
+            self.assertTrue(math.isfinite(metric["estimatedDifficulty"]))
+            self.assertIsNotNone(metric["levelRank"])
+            self.assertEqual(row["pumbilityVariants"]["sssplus"]["estimatedDifficulty"],
+                (metric["estimatedDifficulty"] + row["tierMetrics"]["clearing"]["estimatedDifficulty"]) / 2)
+            if row["type"] == "Double":
+                self.assertEqual(metric["estimatedDifficulty"],
+                                 candidate["doubles"][0]["scoringVariants"]["sssplus"]["estimatedDifficulty"])
 
     def test_map_compresses_once_and_centers_every_supported_folder(self):
         candidate = self.apply()

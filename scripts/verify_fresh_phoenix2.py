@@ -340,7 +340,7 @@ def check_tiers(client, reader, candidate, catalog, view, live_file):
     public_fields(compact)
     method = compact["summary"]["method"]
     if RETAINED:
-        need(method["centeredMaximumPumbility"]["downwardAdjustmentScale"] == .5
+        need(method["finalAveragePumbility"]["aggregation"] == "average"
              and method["scopedTierWidth"]["factor"] == .75, "Approved rating policy mismatch")
     store = CandidateStore(candidate / "objects")
     hashes = archived_hashes(store, compact, candidate)

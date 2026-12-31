@@ -16,11 +16,11 @@ from pumbility_contract import require_current_tiers
 
 def verify(base_url: str) -> dict:
     started = time.perf_counter()
-    response = requests.get(base_url.rstrip("/") + "/api/tier-list", timeout=120)
+    response = requests.get(base_url.rstrip("/") + "/api/tier-list", params={"fresh": 1}, timeout=120)
     response.raise_for_status()
     payload = response.json()
     require_current_tiers(payload)
-    assert payload["schemaVersion"] == 162, "Expected current centered maximum ratings"
+    assert payload["schemaVersion"] == 162, "Expected current average Pumbility ratings"
     assert len(response.content) <= 12_000_000, "Expanded list exceeds 12 MB"
     method = payload["summary"]["method"]
     publication = method["productionTierPublication"]
@@ -32,9 +32,10 @@ def verify(base_url: str) -> dict:
     validate_public_clearing(payload)
     assert publication["scoreFetches"] == publication["recommendationFits"] == 0
     assert method["submittedSssplusCalibration"]["localOnly"] is False
+    assert method["submittedSssplusCalibration"]["version"] == 2
     folders = {}
     examples = []
-    assert method["centeredMaximumPumbility"]["downwardAdjustmentScale"] == .5
+    assert method["finalAveragePumbility"]["aggregation"] == "average"
     assert method["scopedTierWidth"]["factor"] == .75
     for key in ("singles", "doubles"):
         for level in sorted({row["level"] for row in payload[key]}):
@@ -44,6 +45,11 @@ def verify(base_url: str) -> dict:
                          if r["scoringVariants"][goal]["estimatedDifficulty"] is not None]
                 if rated:
                     assert math.isclose(statistics.median(rated), level + .5, abs_tol=1e-8)
+                for row in rows:
+                    scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
+                    clearing = row["tierMetrics"]["clearing"]["estimatedDifficulty"]
+                    expected = None if scoring is None or clearing is None else (scoring + clearing) / 2
+                    assert row["pumbilityVariants"][goal]["estimatedDifficulty"] == expected, (row["chartId"], goal)
                 folders[f"{key}-{level}-{goal}"] = len(rated)
             examples.append(rows[0])
     intervals = 0
@@ -68,6 +74,8 @@ def verify(base_url: str) -> dict:
             metric = chart["scoringVariants"][goal]
             listed = row["scoringVariants"][goal]
             assert metric["estimatedDifficulty"] == listed["estimatedDifficulty"]
+            assert (chart["pumbilityVariants"][goal]["estimatedDifficulty"]
+                    == row["pumbilityVariants"][goal]["estimatedDifficulty"])
             if metric["estimatedDifficulty"] is not None:
                 adjustment = metric["scoringCalibration"]
                 moved = adjustment["before"] + adjustment["debutAdjustment"] + adjustment["folderOffset"]
@@ -87,7 +95,7 @@ def verify(base_url: str) -> dict:
     assert intervals > 0, "No chart confidence intervals returned"
     return {"intervalsVerified": intervals, "schemaVersion": 162, "generatedAtUtc": payload["generatedAtUtc"],
             "responseBytes": len(response.content), "seconds": round(time.perf_counter()-started, 2),
-            "folders": folders, "centeredMaximumPolicyVerified": True, "chartDetailsVerified": len(examples),
+            "folders": folders, "averagePumbilityVerified": True, "chartDetailsVerified": len(examples),
             "publication": publication}
 
 

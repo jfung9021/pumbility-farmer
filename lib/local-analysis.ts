@@ -1,4 +1,4 @@
-import { validateCenteredMaximumPayload } from "./centered-maximum-pumbility-validation.ts";
+import { validateFinalPumbilityPayload } from "./centered-maximum-pumbility-validation.ts";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { enrichBpmPayload } from "./server-song-bpm.ts";
@@ -735,7 +735,7 @@ export function validateLocalTierPayload(value: unknown): AnalysisPayload {
 function validateTierStages(payload: AnalysisPayload): AnalysisPayload {
   if (payload.schemaVersion === 162) {
     try {
-      return validateCenteredMaximumPayload(payload);
+      return validateFinalPumbilityPayload(payload);
     } catch (error) {
       throw new LocalAnalysisValidationError((error as Error).message);
     }

@@ -2,12 +2,46 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import {resolvePumbilityPolicy,pumbilityReference} from "../lib/pumbility-policy.ts";
+import {validateLocalTierPayload} from "../lib/local-analysis.ts";
 import {hasMidpointCompression} from "../lib/tier-postprocessing.ts";
 import {scoringTargetForPayload,projectScoringGoal} from "../lib/scoring-variants.ts";
 import {chartEvidenceLines} from "../lib/tier-evidence-copy.ts";
 import {tierChartDetails,tierBrowserPayload} from "../lib/tier-browser-payload.ts";
 import type {AnalysisPayload} from "../lib/types.ts";
 const p=JSON.parse(readFileSync(new URL("./fixtures/approved-tier-ratings.json",import.meta.url),"utf8")).candidate as AnalysisPayload;
+test("current production averages final components without a folder adjustment", () => {
+  const intervalMethod = "conditional-scoring-fixed-clearing-average-v1";
+  const calculation = "(scoring difficulty + clearing difficulty) / 2 before rounding";
+  const policy = {aggregation: "average", requiresBoth: true, calculation};
+  const method = {
+    tierMetrics: {pumbility: {...policy, version: 8}},
+    finalAveragePumbility: {...policy, version: 1, method: "final-average-pumbility-v1", baseSchemaVersion: 161,
+      localOnly: false, goals: ["general", "sssplus"], intervalMethod},
+  };
+  const general = {aggregation: "average", intervalMethod, estimatedDifficulty: 16.25, difficultyDelta: .75,
+    effectBandRank: 7, effectBand: "Underrated", levelRank: 1, levelComparisonCharts: 1,
+    difficultyCi95Low: 16, difficultyCi95High: 16.5, difficultyDeltaCi95Low: .5, difficultyDeltaCi95High: 1};
+  const row = {level: 15, chartId: "d15", type: "Double",
+    scoringVariants: {
+      general: {estimatedDifficulty: 17, difficultyCi95Low: 16.5, difficultyCi95High: 17.5},
+      sssplus: {estimatedDifficulty: 15.5},
+    },
+    tierMetrics: {clearing: {estimatedDifficulty: 15.5}, pumbility: general},
+    pumbilityVariants: {general, sssplus: {...general, estimatedDifficulty: 15.5, difficultyDelta: 0,
+      effectBandRank: 4, effectBand: "Medium", difficultyCi95Low: null, difficultyCi95High: null,
+      difficultyDeltaCi95Low: null, difficultyDeltaCi95High: null}},
+  };
+  const value = {...p, relativeGroups: [], effectBands: [], singles: [], doubles: [row], summary: {method}};
+  const payload = validateLocalTierPayload(value);
+  const browser = tierBrowserPayload(payload);
+  assert.equal(resolvePumbilityPolicy(browser)?.aggregation, "average");
+  assert.equal(browser.doubles[0].tierMetrics?.pumbility.estimatedDifficulty, 16.25);
+  assert.equal(browser.doubles[0].pumbilityVariants?.sssplus?.estimatedDifficulty, 15.5);
+  row.pumbilityVariants.sssplus.estimatedDifficulty = 16;
+  assert.throws(() => validateLocalTierPayload(value), /point or band/);
+  method.finalAveragePumbility.aggregation = "maximum";
+  assert.equal(resolvePumbilityPolicy(payload), null);
+});
 test("production schema 162 resolves the maximum policy and retains the SSS+ target",()=>{
   const width=p.summary.method.scopedTierWidth as Record<string,unknown>;
   assert.equal(width.factor,.75);

@@ -30,7 +30,8 @@
     "finalFolderCentering",
     "scoringCalibration",
     "clearingCalibration",
-    "centeredMaximumPumbility"
+    "centeredMaximumPumbility",
+    "finalAveragePumbility"
   ],
   "browserMethodFields": {
     "scoring": [
@@ -214,6 +215,7 @@
     "finalFolderCentering",
     "scoringCalibration",
     "clearingCalibration",
-    "centeredMaximumPumbility"
+    "centeredMaximumPumbility",
+    "finalAveragePumbility"
   ]
 }

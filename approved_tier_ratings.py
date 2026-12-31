@@ -19,6 +19,17 @@ def approved_publication_version(payload):
     version = WIDTH_PUBLICATION_VERSIONS.get((marker.get("version"), marker.get("method"), marker.get("factor")))
     if version is None:
         raise ValueError("Approved width policy differs.")
+    if "finalAveragePumbility" in method:
+        from final_average_pumbility import METRIC_POLICY, POLICY
+        from production_tiers import APPROVED_VERSION
+        average = method["finalAveragePumbility"]
+        declared = method.get("tierMetrics", {}).get("pumbility")
+        if (version != "6.27.0-uniform-width" or "centeredMaximumPumbility" in method
+                or "scoringCalibration" not in method or "clearingCalibration" not in method
+                or any(average.get(k) != v for k, v in POLICY.items())
+                or declared is not None and any(declared.get(k) != v for k, v in METRIC_POLICY.items())):
+            raise ValueError("Approved final average Pumbility policy differs.")
+        return APPROVED_VERSION
     maximum = method.get("centeredMaximumPumbility", {})
     if maximum.get("version") == 2:
         if (version != "6.27.0-uniform-width"
@@ -29,8 +40,7 @@ def approved_publication_version(payload):
         if "clearingCalibration" in method:
             if "scoringCalibration" not in method:
                 raise ValueError("Clearing calibration requires calibrated Scoring.")
-            from production_tiers import APPROVED_VERSION
-            return APPROVED_VERSION
+            return "6.30.0-clearing-range"
         if "scoringCalibration" in method:
             return "6.29.0-scoring-concentration"
         return "6.28.0-half-downward-pumbility"
@@ -49,7 +59,11 @@ def validate_approved_rating_chain(payload):
     from level20_scoring_width import validate_level20_scoring_width
     if payload.get("schemaVersion") != SCHEMA_VERSION:
         raise ValueError("Approved ratings require schema 162.")
-    base = validate_centered_maximum_pumbility(payload)
+    if "finalAveragePumbility" in payload["summary"]["method"]:
+        from final_average_pumbility import validate_final_average_pumbility
+        base = validate_final_average_pumbility(payload)
+    else:
+        base = validate_centered_maximum_pumbility(payload)
     if "clearingCalibration" in base["summary"]["method"]:
         from clearing_calibration import validate_clearing_calibration
         base = validate_clearing_calibration(base)
@@ -74,14 +88,16 @@ def validate_public_approved_ratings(payload):
     if "scoringCalibration" in method:
         from scoring_calibration import validate_public_calibration
         validate_public_calibration(payload)
-    maximum = method["centeredMaximumPumbility"]
-    half_downward = maximum["version"] == 2
+    average = "finalAveragePumbility" in method
+    maximum = method.get("centeredMaximumPumbility", {})
+    half_downward = maximum.get("version") == 2
     expected = {"extendedOfficialClearing": (61, "official-clearer-ability-phoenix2-v1"),
         "observedCappedClearing": (158, "official-clearer-ability-observed-capped-v1"),
         "scopedTierWidth": (159, method["scopedTierWidth"]["method"]),
-        "finalFolderCentering": (160, "final-all-rated-folder-median-centering-v1"),
-        "centeredMaximumPumbility": (161, "folder-centered-maximum-pumbility-v2" if half_downward
-                                     else "folder-centered-maximum-pumbility-v1")}
+        "finalFolderCentering": (160, "final-all-rated-folder-median-centering-v1")}
+    if not average:
+        expected["centeredMaximumPumbility"] = (161, "folder-centered-maximum-pumbility-v2" if half_downward
+                                               else "folder-centered-maximum-pumbility-v1")
     for name, (schema, identity) in expected.items():
         marker = method.get(name, {})
         expected_version = 2 if (name == "scopedTierWidth" and identity == "scoped-final-component-width-v2"
@@ -89,8 +105,7 @@ def validate_public_approved_ratings(payload):
         if (marker.get("version") != expected_version or marker.get("method") != identity
                 or marker.get("localOnly") is not False or marker.get("baseSchemaVersion") != schema):
             raise ValueError("Approved production rating policy differs: " + name)
-    if (method["centeredMaximumPumbility"].get("aggregation") != "centered-maximum"
-            or method["centeredMaximumPumbility"].get("goals") != list(GOALS)):
+    if not average and (maximum.get("aggregation") != "centered-maximum" or maximum.get("goals") != list(GOALS)):
         raise ValueError("Approved width or maximum policy differs.")
     groups = defaultdict(list)
     for key in ("singles", "doubles"):
@@ -108,6 +123,17 @@ def validate_public_approved_ratings(payload):
         centered([r["tierMetrics"]["clearing"]["estimatedDifficulty"] for r in rows])
         for goal in GOALS:
             centered([r["scoringVariants"][goal]["estimatedDifficulty"] for r in rows])
+            if average:
+                for row in rows:
+                    scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
+                    clearing = row["tierMetrics"]["clearing"]["estimatedDifficulty"]
+                    mean = None if scoring is None or clearing is None else (scoring + clearing) / 2
+                    variant = row["pumbilityVariants"][goal]
+                    metric = row["tierMetrics"]["pumbility"] if goal == "general" else variant
+                    if (metric.get("aggregation") != "average" or metric["estimatedDifficulty"] != mean
+                            or variant["estimatedDifficulty"] != mean):
+                        raise ValueError("Approved Pumbility differs from its component mean.")
+                continue
             raw = [max(r["scoringVariants"][goal]["estimatedDifficulty"],r["tierMetrics"]["clearing"]["estimatedDifficulty"])
                 for r in rows if r["scoringVariants"][goal]["estimatedDifficulty"] is not None
                 and r["tierMetrics"]["clearing"]["estimatedDifficulty"] is not None]
