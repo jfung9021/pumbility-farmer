@@ -19,6 +19,10 @@ def approved_publication_version(payload):
     version = WIDTH_PUBLICATION_VERSIONS.get((marker.get("version"), marker.get("method"), marker.get("factor")))
     if version is None:
         raise ValueError("Approved width policy differs.")
+    if "tierOverflow" in method:
+        from tier_overflow import POLICY as overflow_policy
+        if method["tierOverflow"] != overflow_policy or "finalAveragePumbility" not in method:
+            raise ValueError("Approved tier overflow policy differs.")
     if "finalAveragePumbility" in method:
         from final_average_pumbility import METRIC_POLICY, POLICY
         from production_tiers import APPROVED_VERSION
@@ -29,7 +33,7 @@ def approved_publication_version(payload):
                 or any(average.get(k) != v for k, v in POLICY.items())
                 or declared is not None and any(declared.get(k) != v for k, v in METRIC_POLICY.items())):
             raise ValueError("Approved final average Pumbility policy differs.")
-        return APPROVED_VERSION
+        return APPROVED_VERSION if "tierOverflow" in method else "6.31.0-average-pumbility"
     maximum = method.get("centeredMaximumPumbility", {})
     if maximum.get("version") == 2:
         if (version != "6.27.0-uniform-width"
@@ -64,6 +68,9 @@ def validate_approved_rating_chain(payload):
         base = validate_final_average_pumbility(payload)
     else:
         base = validate_centered_maximum_pumbility(payload)
+    if "tierOverflow" in base["summary"]["method"]:
+        from tier_overflow import validate_tier_overflow
+        base = validate_tier_overflow(base)
     if "clearingCalibration" in base["summary"]["method"]:
         from clearing_calibration import validate_clearing_calibration
         base = validate_clearing_calibration(base)
@@ -80,14 +87,16 @@ def validate_approved_rating_chain(payload):
 
 
 def validate_public_approved_ratings(payload):
+    from tier_overflow import calibration_points
     method = payload["summary"]["method"]
     approved_publication_version(payload)
+    calibrated = calibration_points(payload)
     if "clearingCalibration" in method:
         from clearing_calibration import validate_public_clearing
-        validate_public_clearing(payload)
+        validate_public_clearing(calibrated)
     if "scoringCalibration" in method:
         from scoring_calibration import validate_public_calibration
-        validate_public_calibration(payload)
+        validate_public_calibration(calibrated)
     average = "finalAveragePumbility" in method
     maximum = method.get("centeredMaximumPumbility", {})
     half_downward = maximum.get("version") == 2

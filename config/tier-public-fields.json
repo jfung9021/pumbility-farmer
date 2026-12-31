@@ -30,6 +30,7 @@
     "finalFolderCentering",
     "scoringCalibration",
     "clearingCalibration",
+    "tierOverflow",
     "centeredMaximumPumbility",
     "finalAveragePumbility"
   ],
@@ -215,6 +216,7 @@
     "finalFolderCentering",
     "scoringCalibration",
     "clearingCalibration",
+    "tierOverflow",
     "centeredMaximumPumbility",
     "finalAveragePumbility"
   ]
