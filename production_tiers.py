@@ -23,7 +23,7 @@ TAIL_VERSION = "6.23.0-sss-bounded-tails"
 WIDTH_VERSION = "6.24.0-level20-target-width"
 RETAINED_VERSION = "6.25.0-retained-goals"
 RETAINED_PRODUCER = "retained-goals-v1"
-APPROVED_VERSION = "6.31.0-average-pumbility"
+APPROVED_VERSION = "6.32.0-tier-overflow"
 APPROVED_SCHEMA = 162
 PREFIX = "analysis/private/source-aware-tiers/"
 SEED = 20261018
@@ -84,7 +84,8 @@ STAGE_FILES = {
     "scoped-width": ("scoped_tier_width.py",),
     "folder-centering": ("final_folder_centering.py",),
     "final-average": ("final_average_pumbility.py", "centered_maximum_pumbility.py", "approved_tier_ratings.py",
-                      "scoring_calibration.py", "clearing_calibration.py", "config/phoenix2-debut-charts.json"),
+                      "scoring_calibration.py", "clearing_calibration.py", "tier_overflow.py",
+                      "config/phoenix2-debut-charts.json"),
     "archive": ("tier_pipeline_checkpoints.py",),
     "public": ("production_tiers.py", "tier_public.py", "config/tier-public-fields.json", "sss_tail_tiers.py",
                "level20_scoring_width.py"),
@@ -508,8 +509,10 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
         from final_average_pumbility import apply_final_average_pumbility
         from scoring_calibration import apply_scoring_calibration
         from clearing_calibration import apply_clearing_calibration
+        from tier_overflow import apply_tier_overflow
         result = apply_scoring_calibration(result, prepared["submitted"]["boards"])
         result = apply_clearing_calibration(result)
+        result = apply_tier_overflow(result)
         return apply_final_average_pumbility(result)
     raise ValueError("Unknown tier publication phase.")
 

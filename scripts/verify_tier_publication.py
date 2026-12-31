@@ -24,12 +24,13 @@ def verify(base_url: str) -> dict:
     assert len(response.content) <= 12_000_000, "Expanded list exceeds 12 MB"
     method = payload["summary"]["method"]
     publication = method["productionTierPublication"]
-    from scoring_calibration import validate_public_calibration
-    from clearing_calibration import map_clearing, validate_public_clearing
+    from approved_tier_ratings import validate_public_approved_ratings
+    from clearing_calibration import map_clearing
     from production_tiers import APPROVED_VERSION
+    from tier_overflow import POLICY, expand_rating
     assert publication["method"] == APPROVED_VERSION
-    validate_public_calibration(payload)
-    validate_public_clearing(payload)
+    assert method["tierOverflow"] == POLICY
+    validate_public_approved_ratings(payload)
     assert publication["scoreFetches"] == publication["recommendationFits"] == 0
     assert method["submittedSssplusCalibration"]["localOnly"] is False
     assert method["submittedSssplusCalibration"]["version"] == 2
@@ -51,7 +52,11 @@ def verify(base_url: str) -> dict:
                     expected = None if scoring is None or clearing is None else (scoring + clearing) / 2
                     assert row["pumbilityVariants"][goal]["estimatedDifficulty"] == expected, (row["chartId"], goal)
                 folders[f"{key}-{level}-{goal}"] = len(rated)
-            examples.append(rows[0])
+            examples.append(max(rows, key=lambda r: sum(
+                v is not None and abs(v - level - .5) > .5 for v in (
+                    r["scoringVariants"]["general"]["estimatedDifficulty"],
+                    r["scoringVariants"]["sssplus"]["estimatedDifficulty"],
+                    r["tierMetrics"]["clearing"]["estimatedDifficulty"]))))
     intervals = 0
     for row in examples:
         detail = requests.get(base_url.rstrip("/") + "/api/tier-list/chart",
@@ -68,7 +73,8 @@ def verify(base_url: str) -> dict:
         if clearing["estimatedDifficulty"] is not None and any(x != y for x, y in folder["knots"]):
             adjustment = clearing["clearingCalibration"]
             assert adjustment["usesScoring"] == folder["usesScoring"]
-            assert math.isclose(map_clearing(adjustment["before"], row["level"], folder["knots"]),
+            calibrated = map_clearing(adjustment["before"], row["level"], folder["knots"])
+            assert math.isclose(expand_rating(calibrated, row["level"]),
                                 clearing["estimatedDifficulty"], rel_tol=0, abs_tol=1e-8)
         for goal in ("general", "sssplus"):
             metric = chart["scoringVariants"][goal]
@@ -80,7 +86,8 @@ def verify(base_url: str) -> dict:
                 adjustment = metric["scoringCalibration"]
                 moved = adjustment["before"] + adjustment["debutAdjustment"] + adjustment["folderOffset"]
                 midpoint = row["level"] + .5
-                assert math.isclose(midpoint + (moved - midpoint) * adjustment["scale"],
+                calibrated = midpoint + (moved - midpoint) * adjustment["scale"]
+                assert math.isclose(expand_rating(calibrated, row["level"]),
                                     metric["estimatedDifficulty"], rel_tol=0, abs_tol=1e-8)
             # The browser list projects points. Optional intervals live in chart details.
             low, high = metric.get("difficultyCi95Low"), metric.get("difficultyCi95High")

@@ -6,6 +6,7 @@ from centered_maximum_pumbility import apply_centered_maximum_pumbility
 from final_average_pumbility import NAME, apply_final_average_pumbility, validate_final_average_pumbility
 from production_tiers import APPROVED_VERSION, RETAINED_FINISH_STAGES, _finish_stage, _public_copy
 from tests.test_approved_tier_ratings import fixture
+from tier_overflow import validate_tier_overflow
 from tier_public import compact_tier_payload, tier_browser_payload
 
 
@@ -63,7 +64,11 @@ class FinalAverageTests(unittest.TestCase):
 
     def test_public_projections_validate_means_and_keep_previous_generation_readable(self):
         result = self.result
-        previous, _ = apply_centered_maximum_pumbility(validate_final_average_pumbility(result))
+        calibrated = validate_tier_overflow(validate_final_average_pumbility(result))
+        average = apply_final_average_pumbility(calibrated)
+        self.assertEqual(approved_publication_version(average), "6.31.0-average-pumbility")
+        validate_public_approved_ratings(average)
+        previous, _ = apply_centered_maximum_pumbility(calibrated)
         self.assertEqual(approved_publication_version(previous), "6.30.0-clearing-range")
         validate_public_approved_ratings(previous)
         compact = compact_tier_payload(_public_copy(result))
@@ -71,6 +76,7 @@ class FinalAverageTests(unittest.TestCase):
         browser = tier_browser_payload(compact)
         validate_public_approved_ratings(browser)
         for mutate in (
+            lambda p: p["summary"]["method"]["tierOverflow"].update(factor=3),
             lambda p: p["summary"]["method"][NAME].update(aggregation="maximum"),
             lambda p: p["summary"]["method"].update(centeredMaximumPumbility={}),
             lambda p: p["singles"][0]["tierMetrics"]["pumbility"].update(estimatedDifficulty=99),
