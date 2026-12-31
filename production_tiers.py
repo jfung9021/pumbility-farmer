@@ -23,7 +23,7 @@ TAIL_VERSION = "6.23.0-sss-bounded-tails"
 WIDTH_VERSION = "6.24.0-level20-target-width"
 RETAINED_VERSION = "6.25.0-retained-goals"
 RETAINED_PRODUCER = "retained-goals-v1"
-APPROVED_VERSION = "6.30.0-clearing-range"
+APPROVED_VERSION = "6.31.0-average-pumbility"
 APPROVED_SCHEMA = 162
 PREFIX = "analysis/private/source-aware-tiers/"
 SEED = 20261018
@@ -58,11 +58,11 @@ def model_code_identity() -> str:
 FINISH_STAGES = ("centered-sss", "sssplus", "median", "spread",
                  "source-aware", "submitted-calibration")
 RETAINED_FINISH_STAGES = ("official-clearing", *FINISH_STAGES[1:], "retained-width",
-    "extended-clearing", "observed-clearing", "scoped-width", "folder-centering", "centered-maximum")
+    "extended-clearing", "observed-clearing", "scoped-width", "folder-centering", "final-average")
 STAGE_SCHEMAS = dict(zip(FINISH_STAGES, (51, 52, 53, 54, 56, 57)))
 STAGE_SCHEMAS["official-clearing"] = 148
 STAGE_SCHEMAS.update({"retained-width":61,"extended-clearing":158,"observed-clearing":159,
-    "scoped-width":160,"folder-centering":161,"centered-maximum":162})
+    "scoped-width":160,"folder-centering":161,"final-average":162})
 GENERAL_FILES = ("scoring_percentile.py", "official_cross_level_scoring.py", "official_player_scoring.py",
                  "official_scoring_calibration.py", "cross_level_clearing.py", "cross_level_clearing_calibration.py",
                  "hybrid_tiers.py", "pumbility_average.py", "tier_postprocessing.py", "tier_difficulty.py",
@@ -83,8 +83,8 @@ STAGE_FILES = {
     "observed-clearing": ("observed_capped_clearing.py",),
     "scoped-width": ("scoped_tier_width.py",),
     "folder-centering": ("final_folder_centering.py",),
-    "centered-maximum": ("centered_maximum_pumbility.py", "approved_tier_ratings.py",
-                         "scoring_calibration.py", "clearing_calibration.py", "config/phoenix2-debut-charts.json"),
+    "final-average": ("final_average_pumbility.py", "centered_maximum_pumbility.py", "approved_tier_ratings.py",
+                      "scoring_calibration.py", "clearing_calibration.py", "config/phoenix2-debut-charts.json"),
     "archive": ("tier_pipeline_checkpoints.py",),
     "public": ("production_tiers.py", "tier_public.py", "config/tier-public-fields.json", "sss_tail_tiers.py",
                "level20_scoring_width.py"),
@@ -139,7 +139,7 @@ def numerical_pipeline_recipe(retained=False):
     stages = {}
     for stage in (RETAINED_FINISH_STAGES if retained else FINISH_STAGES):
         predecessor = digest({"predecessor": predecessor, "producer": finish_producer_recipe(stage)})
-        if stage == "centered-maximum":
+        if stage == "final-average":
             from scoring_calibration import inherited_ids
             predecessor = digest({"predecessor": predecessor, "inherited": sorted(inherited_ids())})
         stages[stage] = predecessor
@@ -369,7 +369,7 @@ def validate_public_tiers(payload):
             actual = row["pumbilityVariants"][goal]["estimatedDifficulty"]
             expected = None if scoring is None or clearing is None else (
                 max(scoring, clearing) + method["centeredMaximumPumbility"]["folders"][row["type"]][str(row["level"])][goal]["offset"]
-                if schema == APPROVED_SCHEMA else (scoring + clearing) / 2)
+                if schema == APPROVED_SCHEMA and "centeredMaximumPumbility" in method else (scoring + clearing) / 2)
             if actual != expected or any(v is not None and not math.isfinite(v) for v in (scoring, clearing, actual)):
                 raise ValueError("Public Pumbility must average its finite final components.")
         if row["estimatedDifficulty"] != row["scoringVariants"]["general"]["estimatedDifficulty"]:
@@ -504,13 +504,13 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
     if stage == "folder-centering":
         from final_folder_centering import apply_final_folder_centering
         return apply_final_folder_centering(result)[0]
-    if stage == "centered-maximum":
-        from centered_maximum_pumbility import apply_centered_maximum_pumbility
+    if stage == "final-average":
+        from final_average_pumbility import apply_final_average_pumbility
         from scoring_calibration import apply_scoring_calibration
         from clearing_calibration import apply_clearing_calibration
         result = apply_scoring_calibration(result, prepared["submitted"]["boards"])
         result = apply_clearing_calibration(result)
-        return apply_centered_maximum_pumbility(result)[0]
+        return apply_final_average_pumbility(result)
     raise ValueError("Unknown tier publication phase.")
 
 
@@ -1627,7 +1627,7 @@ def _load_phase_inputs(store, state, stage):
             identity=digest({"generation": state["generation"], "kind": name}))
     provenance = load("provenance")
     merged, prepared = provenance["merged"], {}
-    if stage in ("centered-sss", "sssplus", "centered-maximum"):
+    if stage in ("centered-sss", "sssplus", "final-average"):
         prepared = load("model")["prepared"]
     if stage in ("official-clearing", "centered-sss", "spread", "extended-clearing"):
         merged = load("official")["merged"]

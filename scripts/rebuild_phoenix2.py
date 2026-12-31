@@ -148,8 +148,9 @@ def build_tiers(run, candidate):
             generation = pending.generation
             print("Checkpoint", pending.stage, pending.progress_ordinal, flush=True)
             continue
-        if compact.get("schemaVersion") != 162:
-            raise ValueError("Production tiers require the complete centered maximum policy.")
+        if (compact.get("schemaVersion") != 162
+                or compact["summary"]["method"].get("finalAveragePumbility", {}).get("aggregation") != "average"):
+            raise ValueError("Production tiers require the final Scoring and Clearing average.")
         validate_public_tiers(compact)
         require_current_tiers(compact)
         _atomic_json(candidate / "compact.json", compact)

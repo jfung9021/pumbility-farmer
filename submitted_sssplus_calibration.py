@@ -1,4 +1,4 @@
-"""Recoverable submitted Double 16--19 SSS+ scale over the frozen schema 56.
+"""Recoverable submitted 16--19 SSS+ scale over the frozen schema 56.
 
 This is a rating-scale calibration, not a player-model refit.  Measured folder
 effects may overlap or reverse; nominal folder distances never divide by those
@@ -16,6 +16,8 @@ from typing import Any, Mapping
 import numpy as np
 
 from final_folder_width import POLICY as WIDTH_POLICY, width_parameters, width_value
+from official_cross_level_calibration import inverse_chart_cost
+from retained_tiers import is_retained
 from sss_scoring import _composite, _derived, payload_sha256, rank_variants
 from sssplus_spread import SCALE, spread_value
 from target_tail_policy import TAIL_METHOD, TAIL_PARAMETERS, finite, tail_value
@@ -43,6 +45,9 @@ POLICY = {"version": 1, "method": METHOD,
           "tailPolicy": copy.deepcopy(TAIL_PARAMETERS),
           "newTailExceptions": False, "intervalMethod": INTERVAL_METHOD,
           "meaning": "declared-folder-relative-scale-not-independent-between-folder-identification"}
+RECOVERY = {"method": "submitted-regularized-sssplus-v1", "minimumSupportedContributors": 10,
+            "belowMinimum": "provisional-limited-evidence", "referencePopulation": "unchanged",
+            "Single": "submitted-target-curve", "Double": METHOD}
 
 
 def _json(value: Any) -> str:
@@ -53,18 +58,23 @@ def _lower(row: Mapping[str, Any]) -> bool:
     return row.get("type") == "Double" and row.get("level") in (16, 17, 18, 19)
 
 
+def _rows(payload: Mapping[str, Any]):
+    yield from payload["doubles"]
+    if is_retained(payload):
+        yield from payload["singles"]
+
+
 def _copy_overlay(payload: Mapping[str, Any]) -> dict:
     """Copy only fields this overlay writes; large historical stages are shared."""
     result = dict(payload)
     result["summary"] = dict(payload["summary"])
     result["summary"]["method"] = dict(payload["summary"]["method"])
-    result["doubles"] = []
-    for old in payload.get("doubles", []):
-        row = dict(old)
+    for key in (("doubles", "singles") if is_retained(payload) else ("doubles",)):
+        result[key] = [dict(old) for old in payload[key]]
+    for row in _rows(result):
         for container in ("scoringVariants", "pumbilityVariants"):
-            row[container] = dict(old[container])
-            row[container]["sssplus"] = copy.deepcopy(old[container]["sssplus"])
-        result["doubles"].append(row)
+            row[container] = dict(row[container])
+            row[container]["sssplus"] = copy.deepcopy(row[container]["sssplus"])
     return result
 
 
@@ -124,6 +134,49 @@ def _eligible(row: Mapping[str, Any], value: Mapping[str, Any]) -> bool:
             and min(value.get("targetSuccesses") or 0, value.get("belowTarget") or 0) >= POLICY["minimumPerOutcome"])
 
 
+def _recoverable(row: Mapping[str, Any]) -> bool:
+    """A fitted effect can be projected without qualifying as a scale reference."""
+    m = row["scoringVariants"]["sssplus"]
+    return (16 <= row["level"] <= 19 and m["estimatedDifficulty"] is None
+            and m.get("scoringSource") == "submitted" and m.get("scoringTarget") == 995000
+            and m.get("scoringFitConverged") and m.get("scoringMainComponent")
+            and finite(m.get("scoringChartEffect")) and m.get("nContributors", 0) > 0)
+
+
+def _recovered(metric: dict) -> None:
+    reasons = set(metric["scoringProvisionalReasons"])
+    reasons.add("submitted-regularized-target-effect")
+    if metric["nContributors"] < RECOVERY["minimumSupportedContributors"]:
+        reasons.add("fewer-than-ten-usable-contributors")
+    metric.update(evidenceStatus="Provisional", scoringProvisional=True, scoringUnratedReason=None,
+                  scoringProvisionalReasons=sorted(reasons))
+
+
+def _recover_singles(result: dict) -> list[str]:
+    curve = result["summary"]["method"]["sssplusScoring"]["calibration"]["submitted"]["Single"]
+    recovered = []
+    if curve:
+        for row in result["singles"]:
+            if not _recoverable(row):
+                continue
+            metric, level = row["scoringVariants"]["sssplus"], row["level"]
+            effect = metric["scoringChartEffect"]
+            raw = inverse_chart_cost(effect, curve)
+            before = compress_difficulty(raw, level, compression_factor(result))
+            final = tail_value(before, level)
+            metric["initialFit"].update(_derived(raw, level))
+            metric.update(_derived(final, level), scoringExtrapolated=not (
+                curve["anchors"][0]["cost"] <= effect <= curve["anchors"][-1]["cost"]))
+            _recovered(metric)
+            metric["scoringTailPolicy"].update(preTailDifficulty=before, finalDifficulty=final,
+                ordinaryDifficulty=final, rejectionReasons=["submitted-calibration-no-new-exceptions"])
+            row["pumbilityVariants"]["sssplus"] = _composite(row, metric)
+            recovered.append(str(row["chartId"]))
+    if recovered:
+        rank_variants(result["singles"], goal="sssplus")
+    return recovered
+
+
 def _fit_policy(fit: Mapping[str, Any]) -> dict:
     return {name: copy.deepcopy(fit.get("policy", {}).get(name)) for name in
             ("scoreTarget", "bootstrapSamples", "selectedRegularization", "modelVersion", "weighting")}
@@ -153,7 +206,8 @@ def _set_endpoints(metric: dict, values: Mapping[str, Any], level: int) -> None:
 
 
 def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping[str, Any], fit_hash: str,
-           fit_policy: Mapping[str, Any], diagnostics: Mapping[str, Any], *, local_only: bool = True) -> dict:
+           fit_policy: Mapping[str, Any], diagnostics: Mapping[str, Any], *, local_only: bool = True,
+           recover_effects: bool = False) -> dict:
     if base.get("schemaVersion") != BASE_SCHEMA_VERSION or NAMESPACE in base.get("summary", {}).get("method", {}):
         raise ValueError("Submitted calibration requires the frozen schema-56 predecessor and cannot run twice.")
     identity = _source_identity(base, identity)
@@ -161,10 +215,12 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
         raise ValueError("Submitted calibration cached target or bootstrap policy differs.")
     _check_inputs(base, inputs, diagnostics)
     result = _copy_overlay(base)
-    groups = defaultdict(list)
+    groups, projections = defaultdict(list), defaultdict(list)
     for row in result["doubles"]:
         if _lower(row) and _eligible(row, inputs[str(row["chartId"])]):
             groups[int(row["level"])].append(row)
+        elif recover_effects and _recoverable(row):
+            projections[int(row["level"])].append(row)
     supported = {level: rows for level, rows in groups.items() if len(rows) >= POLICY["minimumFolderCharts"]}
     folders = {}
     for level, rows in sorted(supported.items()):
@@ -176,8 +232,9 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
     scale = float(median(folder["residualQ90"] for folder in folders.values())) if folders else None
     if not finite(scale) or scale <= POLICY["minimumPositiveScale"]:
         raise ValueError("Submitted calibration needs supported folders and a finite positive shared residual scale.")
-    modified = []
-    for level, rows in sorted(supported.items()):
+    modified = _recover_singles(result) if recover_effects else []
+    for level, references in sorted(supported.items()):
+        rows = references + projections[level]
         folder = folders[str(level)]
         center = folder["centerEffect"]
         for row in rows:
@@ -197,6 +254,8 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
                 scoringProvisionalReasons=sorted(reasons), scoringExtrapolated=False,
                 scoringChartEffectCi95Low=raw["effectLow"], scoringChartEffectCi95High=raw["effectHigh"],
                 scoringBootstrapValidReplicates=int(raw.get("bootstrapUsableSamples") or 0), intervalMethod=INTERVAL_METHOD)
+            if cid not in folder["populationChartIds"]:
+                _recovered(metric)
             metric.pop("intervalUnavailableReason", None)
             metric["scoringSubmittedCalibration"] = {"version": 1, "method": METHOD, "folder": str(level),
                 "effect": raw["effect"], "effectCi95Low": raw["effectLow"], "effectCi95High": raw["effectHigh"],
@@ -209,10 +268,10 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
                    zip(FIELDS, ("Difficulty", "DifficultyCi95Low", "DifficultyCi95High"))}}
             modified.append(cid)
         params = width_parameters([{"id": row["chartId"], "value": row["scoringVariants"]["sssplus"]["estimatedDifficulty"]}
-                                   for row in rows], level)
+                                   for row in references], level)
         folder["widthParameters"] = params
-        ordered_effects = sorted(inputs[str(row["chartId"])]["effect"] for row in rows)
-        central_effects = {ordered_effects[(len(rows)-1)//2], ordered_effects[len(rows)//2]}
+        ordered_effects = sorted(inputs[str(row["chartId"])]["effect"] for row in references)
+        central_effects = {ordered_effects[(len(references)-1)//2], ordered_effects[len(references)//2]}
         final_values = []
         for row in rows:
             metric = row["scoringVariants"]["sssplus"]
@@ -239,7 +298,8 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
                 "lower": min(final_values), "upper": max(final_values)}
     rank_variants(result["doubles"], goal="sssplus")
     result["schemaVersion"] = SCHEMA_VERSION
-    result["summary"]["method"][NAMESPACE] = {"version": 1, "method": METHOD, "localOnly": local_only,
+    result["summary"]["method"][NAMESPACE] = {"version": 2 if recover_effects else 1,
+        **({"recovery": dict(RECOVERY)} if recover_effects else {}), "method": METHOD, "localOnly": local_only,
         "baseSchemaVersion": BASE_SCHEMA_VERSION, "basePayloadSha256": payload_sha256(base),
         "policy": {**copy.deepcopy(POLICY), "compressionFactor": compression_factor(base)}, "fitIdentity": identity, "fitSha256": fit_hash,
         "fitPolicy": copy.deepcopy(fit_policy),
@@ -247,7 +307,7 @@ def _build(base: Mapping[str, Any], inputs: Mapping[str, Any], identity: Mapping
         "chartInputsSha256": payload_sha256(inputs), "folders": folders, "sharedScale": scale,
         "modifiedChartIds": sorted(modified), "unsupportedFolders": sorted(level for level in groups if level not in supported),
         "modelRefits": 0, "dataFetches": 0, "compressionApplications": 1, "stageOrder": list(STAGE_ORDER)}
-    for row, old in zip(result["doubles"], base.get("doubles", [])):
+    for row, old in zip(_rows(result), _rows(base)):
         patches = {name: _patch(old[container]["sssplus"], row[container]["sssplus"])
                    for name, container in (("scoring", "scoringVariants"), ("pumbility", "pumbilityVariants"))}
         if any(value["changed"] or value["added"] for value in patches.values()):
@@ -259,7 +319,8 @@ def apply_submitted_sssplus_calibration(payload: Mapping[str, Any], fit: Mapping
                                        fit_identity: Mapping[str, Any] | None = None,
                                        local_only: bool = True) -> dict:
     identity = _source_identity(payload, fit_identity)
-    result = _build(payload, _inputs(payload, fit), identity, payload_sha256(fit), _fit_policy(fit), _fit_diagnostics(fit), local_only=local_only)
+    result = _build(payload, _inputs(payload, fit), identity, payload_sha256(fit), _fit_policy(fit),
+                    _fit_diagnostics(fit), local_only=local_only, recover_effects=is_retained(payload) and not local_only)
     validate_submitted_sssplus_calibration(result, payload, fit=fit, fit_identity=identity)
     return result
 
@@ -270,7 +331,7 @@ def recover_submitted_sssplus_calibration(payload: Mapping[str, Any]) -> dict:
     result = _copy_overlay(payload)
     result["schemaVersion"] = BASE_SCHEMA_VERSION
     result["summary"]["method"].pop(NAMESPACE)
-    for row in result["doubles"]:
+    for row in _rows(result):
         patches = row.pop(STAGE, None)
         if patches is None:
             continue
@@ -304,10 +365,12 @@ def validate_submitted_sssplus_calibration(payload: Mapping[str, Any], original:
         raise ValueError("Submitted calibration source provenance or aggregate fit inputs differ.")
     if fit is not None and (payload_sha256(fit) != marker.get("fitSha256") or _json(_inputs(base, fit)) != _json(marker["chartInputs"])):
         raise ValueError("Submitted calibration cached fit or endpoints differ.")
-    expected = _build(base, marker["chartInputs"], identity, marker["fitSha256"], marker["fitPolicy"], marker["fitDiagnostics"], local_only=marker["localOnly"])
+    expected = _build(base, marker["chartInputs"], identity, marker["fitSha256"], marker["fitPolicy"],
+                      marker["fitDiagnostics"], local_only=marker["localOnly"],
+                      recover_effects=is_retained(base) and not marker["localOnly"] and marker["version"] == 2)
     if _json(expected["summary"]["method"][NAMESPACE]) != _json(marker):
         raise ValueError("Submitted calibration folder parameters or declared provenance differ.")
-    for row, replay in zip(payload.get("doubles", []), expected["doubles"]):
+    for row, replay in zip(_rows(payload), _rows(expected)):
         for container in ("scoringVariants", "pumbilityVariants"):
             if _json(row[container]["sssplus"]) != _json(replay[container]["sssplus"]):
                 raise ValueError("Submitted calibration points, evidence, intervals, component means or ranks differ.")

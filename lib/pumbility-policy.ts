@@ -10,12 +10,32 @@ export interface PumbilityPolicy {
 
 export const MAXIMUM_PUMBILITY_CALCULATION = "max(scoring difficulty, clearing difficulty) before rounding";
 export const AVERAGE_PUMBILITY_CALCULATION = "(scoring difficulty + clearing difficulty) / 2 before rounding";
+export const FINAL_AVERAGE_INTERVAL = "conditional-scoring-fixed-clearing-average-v1";
 export const CENTERED_MAXIMUM_CALCULATION = "max(scoring difficulty, clearing difficulty) + per-folder median offset before rounding";
 export const HALF_DOWNWARD_PUMBILITY_CALCULATION = "max(scoring difficulty, clearing difficulty) + per-folder median offset with half downward adjustment before rounding";
 
 /** Resolve declared generations; tier-method 11 alone does not identify the rule. */
 export function resolvePumbilityPolicy(payload: Partial<AnalysisPayload> | null | undefined): PumbilityPolicy | null {
   if (payload?.schemaVersion === 162) {
+    const average = payload.summary?.method.finalAveragePumbility as {
+      version?: number; method?: string; aggregation?: string; requiresBoth?: boolean;
+      calculation?: string; intervalMethod?: string; baseSchemaVersion?: number; localOnly?: boolean;
+      goals?: string[];
+    } | undefined;
+    if (average !== undefined) {
+      const declared = (payload.summary?.method.tierMetrics as {pumbility?: {
+        version?: number; aggregation?: string; requiresBoth?: boolean; calculation?: string;
+      }} | undefined)?.pumbility;
+      return average?.version === 1 && average.method === "final-average-pumbility-v1"
+        && average.aggregation === "average" && average.requiresBoth === true
+        && average.baseSchemaVersion === 161 && average.localOnly === false
+        && average.calculation === AVERAGE_PUMBILITY_CALCULATION && average.intervalMethod === FINAL_AVERAGE_INTERVAL
+        && average.goals?.length === 2 && average.goals[0] === "general" && average.goals[1] === "sssplus"
+        && payload.summary?.method.centeredMaximumPumbility === undefined
+        && (!declared || (declared.version === 8 && declared.aggregation === "average"
+          && declared.requiresBoth === true && declared.calculation === AVERAGE_PUMBILITY_CALCULATION))
+        ? {aggregation:"average", requiresRowMarker:true} : null;
+    }
     const marker = payload.summary?.method.centeredMaximumPumbility as {
       version?: number; method?: string; aggregation?: string;
       downwardAdjustmentScale?: number; upwardAdjustmentScale?: number;
