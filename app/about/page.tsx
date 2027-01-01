@@ -70,13 +70,13 @@ export default function AboutPage() {
             <dl className={styles.metricList}>
               <div><dt>Scoring</dt><dd>How difficult it is to achieve scores in General, or the SSS+ target, in the observed best-score records.</dd></div>
               <div><dt>Clearing</dt><dd>Difficulty inferred from the skills of successful players.</dd></div>
-              <div><dt>Pumbility</dt><dd>The average of the selected Scoring rating and the Clearing rating. Both contribute equally.</dd></div>
+              <div><dt>Pumbility</dt><dd>We average Scoring and Clearing before doubling any part of the average outside the official level.</dd></div>
             </dl>
             <h3 id="tier-bands">Reading tier bands</h3>
             <p>Within each band, charts are sorted by estimated difficulty − (official level + 0.5), from smallest difference to largest. The folder reference is the official midpoint: an S20 folder anchors at 20.5. Estimates can cross official levels, so an S20 can receive 19.2.</p>
             <h3>Midpoint adjustment and evidence</h3>
             <p>Current tiers retain 75% of the initial Scoring and Clearing distances from official level + 0.5 during midpoint compression. Earlier generations used 50%.</p>
-            <p>After calibration, we double only the part of a Scoring or Clearing rating that extends more than 0.5 levels from the midpoint. For D22, the midpoint is 22.5. Ratings from 22.0 through 23.0 stay the same, 21.9 becomes 21.8, and 23.1 becomes 23.2. Pumbility averages the two adjusted ratings before rounding.</p>
+            <p>We calculate Scoring, Clearing and their average first. Then, for each rating independently, we double only the part that extends more than 0.5 levels from the midpoint. For D22, the midpoint is 22.5. Ratings from 22.0 through 23.0 stay the same, 21.9 becomes 21.8, and 23.1 becomes 23.2.</p>
             <p>Limited, provisional, and Unrated describe different evidence conditions. Missing records are unknown. Observed successful best scores are not attempt logs and cannot isolate practice effort or establish first-attempt pass probabilities. Chart details summarize the records used and any data limitations, including support counts and available intervals. The method notes below retain the detailed calculation descriptions.</p>
             <p>Earlier calibration steps can widen narrow sides of SSS+ Scoring at level 20+ and official D26+ Clearing. Four-chart folder calibration remains provisional.</p>
             <div className={styles.sectionLinks}><Link href={profileHref("/tier-list")}>Open Tier Lists ↗</Link><Link href="#scoring">Scoring</Link><Link href="#clearing">Clearing</Link><Link href="#pumbility">Pumbility</Link></div>
@@ -166,9 +166,10 @@ export default function AboutPage() {
 
           <section className={styles.section} id="pumbility" aria-labelledby="pumbility-title">
             <h2 id="pumbility-title">Pumbility methods</h2>
-            <p>Choose General or SSS+ to select the Scoring rating. We add that rating to Clearing and divide by two. For example, a chart with D16.6 Scoring and D15.8 Clearing gets D16.2 Pumbility. We use the full values before truncating the result to one decimal place. Both ratings are required. Chart details show how many records support each one.</p>
+            <p>We average the full-precision General or SSS+ Scoring rating and the Clearing rating before doubling. Both are required. If the average falls outside the official level, we double only the distance past the nearest boundary. We truncate to one decimal place for display.</p>
+            <p>For example, a D22 chart with Scoring of 21.8 and Clearing of 22.6 averages 22.2. Pumbility stays at 22.2 even though Scoring displays as 21.6. If the average were 21.9, Pumbility would be 21.8.</p>
             <dl className={styles.metricList}>
-              <div><dt>SSS+ Pumbility</dt><dd>The arithmetic mean of the SSS+ Scoring estimate, after applicable calibration and tail policy, and selected Clearing. Levels 16–19 use the submitted target model and folder-centered Clearing. Levels 20+ use the independent official target model with submitted Clearing calibrated on 20+ anchors, except official D26+ variants. Missing target estimates never fall back to General or another target.</dd></div>
+              <div><dt>SSS+ Pumbility</dt><dd>We use the calibrated SSS+ Scoring estimate and Clearing. Levels 16–19 use the submitted target model and folder-centered Clearing. Levels 20+ use the independent official target model with submitted Clearing calibrated on 20+ anchors, except official D26+ variants. Missing target estimates never fall back to General or another target.</dd></div>
               <div><dt>Adjusted-average generations and local experiments</dt><dd>Average the displayed Scoring and Clearing difficulties after midpoint adjustment, with no extra compression.</dd></div>
               <div><dt>Earlier centered maximum ratings</dt><dd>These ratings started with the higher of Scoring and Clearing and shifted every rating in an official folder by the same amount. The last version moved the median halfway toward the folder midpoint for downward adjustments and all the way for upward adjustments.</dd></div>
               <div><dt>Maximum generations</dt><dd>Take the higher of Scoring and Clearing. Historical average generations retain their recorded arithmetic-mean policy. A recognized aggregation policy is required.</dd></div>

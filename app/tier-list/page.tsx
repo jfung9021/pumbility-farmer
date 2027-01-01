@@ -228,7 +228,8 @@ function ChartDetails({ chart, metric, headingId, detailsLoaded = false }: { cha
           ) : null}
         </div>
         {listOnly ? <button type="button" onClick={() => detailSource.select(chart)}>Calculation and evidence</button> : <div className="chart-meta metric-details">
-          {chartEvidenceLines(chart, metric, { minimumScoreRecords, pumbilityAggregation, pumbilityDownwardAdjustmentScale }).map((line) => <span key={line}>{line}</span>)}
+          {chartEvidenceLines(chart, metric, { minimumScoreRecords, pumbilityAggregation, pumbilityDownwardAdjustmentScale,
+            averageBeforeOverflow: pumbilityPolicy?.averageBeforeOverflow }).map((line) => <span key={line}>{line}</span>)}
         </div>}
       </div>
       {isCoop ? null : (

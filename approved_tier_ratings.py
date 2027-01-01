@@ -20,8 +20,8 @@ def approved_publication_version(payload):
     if version is None:
         raise ValueError("Approved width policy differs.")
     if "tierOverflow" in method:
-        from tier_overflow import POLICY as overflow_policy
-        if method["tierOverflow"] != overflow_policy or "finalAveragePumbility" not in method:
+        from tier_overflow import LEGACY_POLICY, POLICY as overflow_policy
+        if method["tierOverflow"] not in (LEGACY_POLICY, overflow_policy) or "finalAveragePumbility" not in method:
             raise ValueError("Approved tier overflow policy differs.")
     if "finalAveragePumbility" in method:
         from final_average_pumbility import METRIC_POLICY, POLICY
@@ -33,7 +33,9 @@ def approved_publication_version(payload):
                 or any(average.get(k) != v for k, v in POLICY.items())
                 or declared is not None and any(declared.get(k) != v for k, v in METRIC_POLICY.items())):
             raise ValueError("Approved final average Pumbility policy differs.")
-        return APPROVED_VERSION if "tierOverflow" in method else "6.31.0-average-pumbility"
+        if "tierOverflow" not in method:
+            return "6.31.0-average-pumbility"
+        return "6.32.0-tier-overflow" if method["tierOverflow"] == LEGACY_POLICY else APPROVED_VERSION
     maximum = method.get("centeredMaximumPumbility", {})
     if maximum.get("version") == 2:
         if (version != "6.27.0-uniform-width"
@@ -65,12 +67,14 @@ def validate_approved_rating_chain(payload):
         raise ValueError("Approved ratings require schema 162.")
     if "finalAveragePumbility" in payload["summary"]["method"]:
         from final_average_pumbility import validate_final_average_pumbility
-        base = validate_final_average_pumbility(payload)
+        from tier_overflow import POLICY, validate_tier_overflow
+        overflow = payload["summary"]["method"].get("tierOverflow")
+        base = validate_tier_overflow(payload) if overflow == POLICY else payload
+        base = validate_final_average_pumbility(base)
+        if "tierOverflow" in base["summary"]["method"]:
+            base = validate_tier_overflow(base)
     else:
         base = validate_centered_maximum_pumbility(payload)
-    if "tierOverflow" in base["summary"]["method"]:
-        from tier_overflow import validate_tier_overflow
-        base = validate_tier_overflow(base)
     if "clearingCalibration" in base["summary"]["method"]:
         from clearing_calibration import validate_clearing_calibration
         base = validate_clearing_calibration(base)
@@ -87,7 +91,7 @@ def validate_approved_rating_chain(payload):
 
 
 def validate_public_approved_ratings(payload):
-    from tier_overflow import calibration_points
+    from tier_overflow import POLICY, calibration_points, public_pumbility
     method = payload["summary"]["method"]
     approved_publication_version(payload)
     calibrated = calibration_points(payload)
@@ -98,6 +102,7 @@ def validate_public_approved_ratings(payload):
         from scoring_calibration import validate_public_calibration
         validate_public_calibration(calibrated)
     average = "finalAveragePumbility" in method
+    average_first = method.get("tierOverflow") == POLICY
     maximum = method.get("centeredMaximumPumbility", {})
     half_downward = maximum.get("version") == 2
     expected = {"extendedOfficialClearing": (61, "official-clearer-ability-phoenix2-v1"),
@@ -136,7 +141,10 @@ def validate_public_approved_ratings(payload):
                 for row in rows:
                     scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
                     clearing = row["tierMetrics"]["clearing"]["estimatedDifficulty"]
-                    mean = None if scoring is None or clearing is None else (scoring + clearing) / 2
+                    if average_first:
+                        mean = public_pumbility(scoring, clearing, level)
+                    else:
+                        mean = None if scoring is None or clearing is None else (scoring + clearing) / 2
                     variant = row["pumbilityVariants"][goal]
                     metric = row["tierMetrics"]["pumbility"] if goal == "general" else variant
                     if (metric.get("aggregation") != "average" or metric["estimatedDifficulty"] != mean

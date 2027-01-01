@@ -23,7 +23,7 @@ TAIL_VERSION = "6.23.0-sss-bounded-tails"
 WIDTH_VERSION = "6.24.0-level20-target-width"
 RETAINED_VERSION = "6.25.0-retained-goals"
 RETAINED_PRODUCER = "retained-goals-v1"
-APPROVED_VERSION = "6.32.0-tier-overflow"
+APPROVED_VERSION = "6.33.0-average-before-overflow"
 APPROVED_SCHEMA = 162
 PREFIX = "analysis/private/source-aware-tiers/"
 SEED = 20261018
@@ -368,11 +368,13 @@ def validate_public_tiers(payload):
                     raise ValueError("The public scoring goal has incorrect target or support counts.")
             scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
             actual = row["pumbilityVariants"][goal]["estimatedDifficulty"]
-            expected = None if scoring is None or clearing is None else (
-                max(scoring, clearing) + method["centeredMaximumPumbility"]["folders"][row["type"]][str(row["level"])][goal]["offset"]
-                if schema == APPROVED_SCHEMA and "centeredMaximumPumbility" in method else (scoring + clearing) / 2)
-            if actual != expected or any(v is not None and not math.isfinite(v) for v in (scoring, clearing, actual)):
-                raise ValueError("Public Pumbility must average its finite final components.")
+            if any(v is not None and not math.isfinite(v) for v in (scoring, clearing, actual)):
+                raise ValueError("Public tier ratings must be finite.")
+            # Schema 162 checks its versioned calculation in validate_public_approved_ratings below.
+            if schema != APPROVED_SCHEMA:
+                expected = None if scoring is None or clearing is None else (scoring + clearing) / 2
+                if actual != expected:
+                    raise ValueError("Public Pumbility must average its finite final components.")
         if row["estimatedDifficulty"] != row["scoringVariants"]["general"]["estimatedDifficulty"]:
             raise ValueError("General Scoring compatibility fields differ.")
     if schema == APPROVED_SCHEMA:
@@ -512,8 +514,8 @@ def _finish_stage(stage, result, context, fits, identities, generated_at_utc):
         from tier_overflow import apply_tier_overflow
         result = apply_scoring_calibration(result, prepared["submitted"]["boards"])
         result = apply_clearing_calibration(result)
-        result = apply_tier_overflow(result)
-        return apply_final_average_pumbility(result)
+        result = apply_final_average_pumbility(result)
+        return apply_tier_overflow(result)
     raise ValueError("Unknown tier publication phase.")
 
 
