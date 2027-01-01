@@ -14,9 +14,18 @@ function same(a: any, b: any): boolean {
   return !!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b)
     && Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(key => key in a && same(a[key], b[key]));
 }
-function combine(s: number | null, c: number | null, average: boolean): number | null {
+function scaleOutsideLevel(value: number, level: number, factor: number): number {
+  const boundary = Math.max(level, Math.min(level + 1, value));
+  return boundary + (value - boundary) * factor;
+}
+function combine(s: number | null, c: number | null, average: boolean, overflowLevel?: number): number | null {
   need((s === null || Number.isFinite(s)) && (c === null || Number.isFinite(c)), "Pumbility component is not finite.");
-  return s === null || c === null ? null : average ? (s + c) / 2 : Math.max(s, c);
+  if (s === null || c === null) return null;
+  if (overflowLevel !== undefined) {
+    const mean = (scaleOutsideLevel(s, overflowLevel, .5) + scaleOutsideLevel(c, overflowLevel, .5)) / 2;
+    return scaleOutsideLevel(mean, overflowLevel, 2);
+  }
+  return average ? (s + c) / 2 : Math.max(s, c);
 }
 function median(values: number[]): number | null {
   const sorted = values.toSorted((a, b) => a - b), middle = Math.floor(sorted.length / 2);
@@ -35,7 +44,8 @@ export function validateCenteredMaximumPayload(payload: AnalysisPayload): Analys
 
 /** Independently check a complete aggregate without requiring private rollback copies. */
 export function validateFinalPumbilityPayload(payload: AnalysisPayload): AnalysisPayload {
-  const aggregation = resolvePumbilityPolicy(payload)?.aggregation;
+  const resolved = resolvePumbilityPolicy(payload);
+  const aggregation = resolved?.aggregation;
   need(payload.schemaVersion === 162 && (aggregation === "average" || aggregation === "centered-maximum"),
     "Final Pumbility policy is unsupported.");
   const p = payload as unknown as Obj, average = aggregation === "average";
@@ -53,9 +63,10 @@ export function validateFinalPumbilityPayload(payload: AnalysisPayload): Analysi
     folders[mode] = {};
     for (const level of new Set<number>(p[key].map((row: Obj) => row.level))) {
       const rows: Obj[] = p[key].filter((row: Obj) => row.level === level);
+      const overflowLevel = resolved?.averageBeforeOverflow ? level : undefined;
       folders[mode][String(level)] = {};
       for (const goal of policy.goals) {
-        const raw = rows.map(row => combine(row.scoringVariants[goal].estimatedDifficulty, row.tierMetrics.clearing.estimatedDifficulty, average));
+        const raw = rows.map(row => combine(row.scoringVariants[goal].estimatedDifficulty, row.tierMetrics.clearing.estimatedDifficulty, average, overflowLevel));
         let offset = 0, fullOffset = 0;
         if (!average) {
           const finite = raw.filter((value): value is number => value !== null), center = median(finite);
@@ -81,7 +92,7 @@ export function validateFinalPumbilityPayload(payload: AnalysisPayload): Analysi
             && metric.levelRank === (value === null ? null : ranks.get(row.chartId))
             && metric.levelComparisonCharts === (value === null ? null : ranked.length), "Pumbility row offset or rank differs.");
           for (const side of ["Low", "High"]) {
-            const endpoint = value === null ? null : combine(scoring[`difficultyCi95${side}`] ?? null, row.tierMetrics.clearing.estimatedDifficulty, average);
+            const endpoint = value === null ? null : combine(scoring[`difficultyCi95${side}`] ?? null, row.tierMetrics.clearing.estimatedDifficulty, average, overflowLevel);
             const expected = endpoint === null ? null : endpoint + offset;
             need(same(metric[`difficultyCi95${side}`], expected) && same(metric[`difficultyDeltaCi95${side}`], expected === null ? null : expected - level - .5),
               "Pumbility conditional interval differs.");

@@ -15,6 +15,14 @@ function chart(): ChartResult {
   return row;
 }
 
+test("Pumbility explains when the average precedes doubling", () => {
+  const row = chart();
+  const lines = chartEvidenceLines(row, "pumbility", {averageBeforeOverflow: true}).join(" ");
+  assert.match(lines, /averages Scoring and Clearing before doubling/);
+  assert.match(lines, new RegExp(`below ${row.level}.0 or above ${row.level + 1}.0`));
+  assert.doesNotMatch(lines, /uses their average/);
+});
+
 test("chart evidence explains applied scoring adjustments only", () => {
   const row = chart();
   row.scoringCalibration = { before: 20.1, debutAdjustment: .25, folderOffset: -.02, scale: .6 };
@@ -153,7 +161,7 @@ test("incomplete boards, uncertain metadata, rare attainment and unrated states 
 test("the shared chart panel renders only concise copy and keeps lazy detail loading", () => {
   const page = readFileSync(new URL("../app/tier-list/page.tsx", import.meta.url), "utf8");
   const detail = page.slice(page.indexOf("function ChartDetails"), page.indexOf("function ChartCard"));
-  assert.match(detail, /chartEvidenceLines\(chart, metric, \{ minimumScoreRecords, pumbilityAggregation, pumbilityDownwardAdjustmentScale \}\)/);
+  assert.match(detail, /chartEvidenceLines\(chart, metric, \{ minimumScoreRecords, pumbilityAggregation, pumbilityDownwardAdjustmentScale,\s+averageBeforeOverflow: pumbilityPolicy\?\.averageBeforeOverflow \}\)/);
   assert.match(detail, /TIER_INTERVAL_TOOLTIP/);
   assert.match(page, /<ChartDetails chart=\{loaded\} metric=\{metric\}[^>]*detailsLoaded/);
   assert.doesNotMatch(detail, /latent|bootstrap|asinh|frozen|offset|exception|coefficient|percentile/i);

@@ -8,6 +8,7 @@ export interface EvidenceCopyOptions {
   minimumScoreRecords?: number | null;
   pumbilityAggregation?: PumbilityAggregation | null;
   pumbilityDownwardAdjustmentScale?: number | null;
+  averageBeforeOverflow?: boolean;
 }
 
 function count(value: number | null): string {
@@ -142,6 +143,8 @@ export function chartEvidenceLines(chart: ChartResult, metric: TierMetricKey, op
       : aggregation === "centered-maximum" ? halfDownward
         ? `Pumbility starts with the higher rating, then applies half of any downward adjustment toward this official level's midpoint: ${grade(chart, "pumbility")}.`
         : `Pumbility starts with the higher rating, then centers this official level around ${chart.type === "Single" ? "S" : "D"}${(chart.level+.5).toFixed(1)}: ${grade(chart, "pumbility")}.`
+        : aggregation === "average" && options.averageBeforeOverflow
+          ? `Pumbility averages Scoring and Clearing before doubling. Only the part of that average below ${chart.level}.0 or above ${chart.level + 1}.0 is doubled, giving ${grade(chart, "pumbility")}.`
         : aggregation === "average" ? `Pumbility uses their average, calculated before rounding: ${grade(chart, "pumbility")}.`
         : aggregation === "maximum" ? `Pumbility uses the higher rating: ${grade(chart, "pumbility")}.`
           : `Pumbility rating: ${grade(chart, "pumbility")}.`);

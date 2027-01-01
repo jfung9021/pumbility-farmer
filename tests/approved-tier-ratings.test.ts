@@ -9,7 +9,7 @@ import {chartEvidenceLines} from "../lib/tier-evidence-copy.ts";
 import {tierChartDetails,tierBrowserPayload} from "../lib/tier-browser-payload.ts";
 import type {AnalysisPayload} from "../lib/types.ts";
 const p=JSON.parse(readFileSync(new URL("./fixtures/approved-tier-ratings.json",import.meta.url),"utf8")).candidate as AnalysisPayload;
-test("current production averages final components without a folder adjustment", () => {
+test("production distinguishes averaging before and after doubling, including intervals", () => {
   const intervalMethod = "conditional-scoring-fixed-clearing-average-v1";
   const calculation = "(scoring difficulty + clearing difficulty) / 2 before rounding";
   const policy = {aggregation: "average", requiresBoth: true, calculation};
@@ -37,6 +37,20 @@ test("current production averages final components without a folder adjustment",
   assert.equal(resolvePumbilityPolicy(browser)?.aggregation, "average");
   assert.equal(browser.doubles[0].tierMetrics?.pumbility.estimatedDifficulty, 16.25);
   assert.equal(browser.doubles[0].pumbilityVariants?.sssplus?.estimatedDifficulty, 15.5);
+  const overflow = {version: 2, method: "double-outside-official-level-v2", stage: "after-pumbility-average",
+    components: ["scoring", "clearing", "pumbility"], factor: 2, threshold: .5};
+  const current = structuredClone({...value, summary: {method: {...method, tierOverflow: overflow}}});
+  // D15 Scoring of 17 is 16.5 before doubling. Clearing of 15.5 puts the mean exactly at 16.
+  assert.throws(() => validateLocalTierPayload(current), /point or band/);
+  Object.assign(current.doubles[0].pumbilityVariants.general, {estimatedDifficulty: 16, difficultyDelta: .5,
+    effectBandRank: 6, effectBand: "Very Hard", difficultyCi95Low: 15.875, difficultyCi95High: 16.25,
+    difficultyDeltaCi95Low: .375, difficultyDeltaCi95High: .75});
+  const updated = tierBrowserPayload(validateLocalTierPayload(current));
+  assert.equal(resolvePumbilityPolicy(updated)?.averageBeforeOverflow, true);
+  current.doubles[0].pumbilityVariants.general.difficultyCi95High = 16.5;
+  assert.throws(() => validateLocalTierPayload(current), /interval/);
+  current.summary.method.tierOverflow.stage = "after-calibration-before-pumbility";
+  assert.throws(() => validateLocalTierPayload(current), /policy/);
   row.pumbilityVariants.sssplus.estimatedDifficulty = 16;
   assert.throws(() => validateLocalTierPayload(value), /point or band/);
   method.finalAveragePumbility.aggregation = "maximum";

@@ -6,6 +6,7 @@ export interface PumbilityPolicy {
   aggregation: PumbilityAggregation;
   requiresRowMarker: boolean;
   downwardAdjustmentScale?: number;
+  averageBeforeOverflow?: boolean;
 }
 
 export const MAXIMUM_PUMBILITY_CALCULATION = "max(scoring difficulty, clearing difficulty) before rounding";
@@ -23,6 +24,16 @@ export function resolvePumbilityPolicy(payload: Partial<AnalysisPayload> | null 
       goals?: string[];
     } | undefined;
     if (average !== undefined) {
+      const overflow = payload.summary?.method.tierOverflow as {
+        version?: number; method?: string; threshold?: number; factor?: number; stage?: string; components?: string[];
+      } | undefined;
+      const averageFirst = overflow?.version === 2;
+      if (overflow !== undefined && (overflow?.threshold !== .5 || overflow.factor !== 2
+        || (averageFirst
+          ? overflow.method !== "double-outside-official-level-v2" || overflow.stage !== "after-pumbility-average"
+            || overflow.components?.join(",") !== "scoring,clearing,pumbility"
+          : overflow.version !== 1 || overflow.method !== "double-outside-official-level-v1"
+            || overflow.stage !== "after-calibration-before-pumbility" || overflow.components?.join(",") !== "scoring,clearing"))) return null;
       const declared = (payload.summary?.method.tierMetrics as {pumbility?: {
         version?: number; aggregation?: string; requiresBoth?: boolean; calculation?: string;
       }} | undefined)?.pumbility;
@@ -34,7 +45,7 @@ export function resolvePumbilityPolicy(payload: Partial<AnalysisPayload> | null 
         && payload.summary?.method.centeredMaximumPumbility === undefined
         && (!declared || (declared.version === 8 && declared.aggregation === "average"
           && declared.requiresBoth === true && declared.calculation === AVERAGE_PUMBILITY_CALCULATION))
-        ? {aggregation:"average", requiresRowMarker:true} : null;
+        ? {aggregation:"average", requiresRowMarker:true, ...(averageFirst ? {averageBeforeOverflow: true} : {})} : null;
     }
     const marker = payload.summary?.method.centeredMaximumPumbility as {
       version?: number; method?: string; aggregation?: string;

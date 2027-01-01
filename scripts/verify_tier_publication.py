@@ -27,7 +27,7 @@ def verify(base_url: str) -> dict:
     from approved_tier_ratings import validate_public_approved_ratings
     from clearing_calibration import map_clearing
     from production_tiers import APPROVED_VERSION
-    from tier_overflow import POLICY, expand_rating
+    from tier_overflow import POLICY, expand_rating, public_pumbility
     assert publication["method"] == APPROVED_VERSION
     assert method["tierOverflow"] == POLICY
     validate_public_approved_ratings(payload)
@@ -49,7 +49,7 @@ def verify(base_url: str) -> dict:
                 for row in rows:
                     scoring = row["scoringVariants"][goal]["estimatedDifficulty"]
                     clearing = row["tierMetrics"]["clearing"]["estimatedDifficulty"]
-                    expected = None if scoring is None or clearing is None else (scoring + clearing) / 2
+                    expected = public_pumbility(scoring, clearing, level)
                     assert row["pumbilityVariants"][goal]["estimatedDifficulty"] == expected, (row["chartId"], goal)
                 folders[f"{key}-{level}-{goal}"] = len(rated)
             examples.append(max(rows, key=lambda r: sum(
@@ -98,6 +98,9 @@ def verify(base_url: str) -> dict:
             for field in ("difficultyCi95Low", "difficultyCi95High"):
                 if field in listed:
                     assert metric.get(field) == listed[field]
+                expected = None if metric["estimatedDifficulty"] is None else public_pumbility(
+                    metric.get(field), clearing["estimatedDifficulty"], row["level"])
+                assert chart["pumbilityVariants"][goal].get(field) == expected, (row["chartId"], goal, field)
         assert chart["chartId"] == row["chartId"]
     assert intervals > 0, "No chart confidence intervals returned"
     return {"intervalsVerified": intervals, "schemaVersion": 162, "generatedAtUtc": payload["generatedAtUtc"],

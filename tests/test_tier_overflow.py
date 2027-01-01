@@ -30,7 +30,7 @@ class TierOverflowTests(unittest.TestCase):
             self.assertAlmostEqual(expand_rating(point, 22), expected)
 
     def test_intervals_recovery_and_component_mean(self):
-        base = sample()
+        base = apply_final_average_pumbility(sample())
         saved = copy.deepcopy(base)
         adjusted = apply_tier_overflow(base)
         self.assertEqual(base, saved)
@@ -53,12 +53,11 @@ class TierOverflowTests(unittest.TestCase):
         self.assertAlmostEqual(sssplus["difficultyCi95High"], 23.4)
         self.assertEqual(sssplus["estimatedDifficulty"], 22.9)
         self.assertAlmostEqual(row["tierMetrics"]["clearing"]["capDefaultDifficulty"], 23.2)
-        final = apply_final_average_pumbility(adjusted)
-        means = final["doubles"][0]["pumbilityVariants"]
+        means = row["pumbilityVariants"]
         self.assertAlmostEqual(means["general"]["estimatedDifficulty"], 22.5)
-        self.assertAlmostEqual(means["sssplus"]["estimatedDifficulty"], 23.05)
+        self.assertAlmostEqual(means["sssplus"]["estimatedDifficulty"], 23.)
         self.assertAlmostEqual(means["sssplus"]["difficultyCi95High"], 23.3)
-        public = _public_copy(final)
+        public = _public_copy(adjusted)
         self.assertNotIn(BASELINE, public["doubles"][0])
         original = calibration_points(public)["doubles"][0]
         self.assertAlmostEqual(original["estimatedDifficulty"], 21.9)
@@ -66,3 +65,18 @@ class TierOverflowTests(unittest.TestCase):
         sssplus["difficultyCi95High"] = 23.2
         with self.assertRaises(ValueError):
             validate_tier_overflow(adjusted)
+
+    def test_average_uses_both_undoubled_values_then_doubles_only_its_own_excess(self):
+        for scoring, clearing, expected in ((21.8, 22.6, 22.2), (22.6, 21.8, 22.2),
+                                            (21.5, 22.3, 21.8), (22.7, 23.5, 23.2)):
+            base = sample()
+            with self.assertRaises(ValueError):
+                apply_tier_overflow(base)
+            row = base["doubles"][0]
+            row["tierMetrics"]["clearing"].update(_derived(clearing, 22))
+            for metric in (row, *row["scoringVariants"].values()):
+                metric.update(_derived(scoring, 22))
+            result = apply_tier_overflow(apply_final_average_pumbility(base))["doubles"][0]
+            for metric in (result["tierMetrics"]["pumbility"], *result["pumbilityVariants"].values()):
+                self.assertAlmostEqual(metric["estimatedDifficulty"], expected)
+                self.assertAlmostEqual(metric["difficultyDelta"], expected - 22.5)
